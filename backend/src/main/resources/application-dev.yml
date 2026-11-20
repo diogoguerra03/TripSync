@@ -1,0 +1,12 @@
+logging:
+  level:
+    com.tripsync: DEBUG
+
+spring:
+  jpa:
+    show-sql: false
+
+management:
+  endpoint:
+    health:
+      show-details: always

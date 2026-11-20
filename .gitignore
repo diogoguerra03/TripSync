@@ -1,0 +1,72 @@
+
+# ==========================================
+# TripSync - Git Ignore
+# ==========================================
+
+# Environment variables / Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node.js / Expo / React Native
+node_modules/
+.expo/
+.expo-shared/
+dist/
+web-build/
+coverage/
+*.tsbuildinfo
+
+# Package managers
+package-lock.json
+yarn.lock
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Keep Maven Wrapper
+!.mvn/wrapper/maven-wrapper.properties
+!.mvn/wrapper/maven-wrapper.jar
+
+# Claude / AI tooling
+.claude/
+**/.claude/
+
+# IDE / Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.iml
+*.swp
+*.swo
+
+# Operating systems
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files / Logs
+*.log
+*.tmp
+*.bak
+*.cache
+
+# Testing
+test-results/
+playwright-report/
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db

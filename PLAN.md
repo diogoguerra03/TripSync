@@ -1,0 +1,463 @@
+# TripSync — Plano de desenvolvimento
+
+> **Estado:** Planeamento inicial  
+> **Versão:** 1.0 · 20 de novembro de 2026  
+> **Objetivo:** Projeto de portefólio Full-Stack com aplicação Android, iOS e Web, apoiada por um backend Java/Spring Boot.
+
+## 1. Visão do produto
+
+**TripSync** é uma plataforma colaborativa para planear viagens em grupo. Centraliza destinos, participantes, itinerários e locais a visitar, permitindo que várias pessoas organizem a mesma viagem sem depender de folhas de cálculo, conversas dispersas ou listas separadas.
+
+**Proposta de valor:** criar uma viagem, convidar amigos e construir em conjunto um itinerário organizado por dias, disponível no telemóvel e no browser.
+
+**Público-alvo inicial:** grupos de amigos, casais e pequenos grupos que organizam viagens por conta própria.
+
+### Objetivos de portefólio
+
+- Demonstrar desenvolvimento **Full-Stack** com Java/Spring Boot, React Native/Expo e PostgreSQL.
+- Disponibilizar uma **demo web pública**, acessível ao recrutador sem instalação.
+- Distribuir uma **build Android** e preparar suporte a iOS sem manter duas codebases.
+- Demonstrar modelação de domínio, autenticação, autorização por viagem, APIs REST, testes e CI/CD.
+- Acrescentar, numa fase posterior, colaboração em tempo real e sincronização offline — funcionalidades relevantes para Computação Móvel.
+
+### Princípio orientador
+
+**Um único produto e uma única base de código frontend multiplataforma**, com adaptações pontuais por plataforma. O backend começa como **monólito modular**. Não introduzir microserviços, Kafka, Redis ou IA sem uma necessidade demonstrada.
+
+---
+
+## 2. Âmbito: MVP vs. evolução
+
+### MVP (obrigatório)
+
+- [ ] Registo e início de sessão.
+- [ ] Perfil básico de utilizador.
+- [ ] Criar, consultar, editar e arquivar viagens.
+- [ ] Definir destino, datas, descrição e imagem de capa opcional.
+- [ ] Convidar participantes através de um link com token e validade.
+- [ ] Aceitar convite e consultar viagens partilhadas.
+- [ ] Gerir papéis iniciais: **OWNER** e **MEMBER**.
+- [ ] Criar, editar, mover e remover atividades num itinerário por dia.
+- [ ] Guardar título, data/hora, local, notas e ordem de cada atividade.
+- [ ] Consultar locais num mapa (funcionalidade simples, sem otimização de trajetos).
+- [ ] Interface responsiva em Android, iOS e Web.
+- [ ] Validações, mensagens de erro, estados de carregamento e estados vazios.
+- [ ] Testes automáticos das regras de negócio essenciais.
+- [ ] Publicação da Web + API + base de dados em serviços gratuitos, sujeitos às quotas dos fornecedores.
+- [ ] README com screenshots, arquitetura, instruções de execução e ligação à demo.
+
+### V1.1 — Colaboração
+
+- [ ] Atualizações em tempo real numa viagem aberta (WebSocket ou SSE conforme a necessidade).
+- [ ] Histórico de alterações por atividade.
+- [ ] Sugestões de atividades e votação simples.
+- [ ] Notificações in-app.
+
+### V1.2 — Despesas
+
+- [ ] Registar despesas com moeda, pagador e participantes.
+- [ ] Divisão igual e personalizada.
+- [ ] Balanço por pessoa e registo de liquidações.
+- [ ] Algoritmo de simplificação de dívidas, com testes para arredondamentos monetários.
+
+### V2 — Experiência mobile avançada
+
+- [ ] Cache local de viagens e atividades para consulta offline.
+- [ ] Fila local de alterações pendentes e sincronização quando regressar a ligação.
+- [ ] IDs de operação e controlo de versões para idempotência/conflitos.
+- [ ] Notificações push.
+- [ ] Documentos e reservas, com permissões e limites de armazenamento.
+- [ ] Sugestões inteligentes de itinerário (opcional, apenas se houver valor real).
+
+**Fora do âmbito inicial:** reservas/pagamentos reais, chat completo, navegação turn-by-turn, importação automática de e-mails, algoritmos avançados de otimização de percursos e aplicações desktop nativas.
+
+---
+
+## 3. Experiência do utilizador
+
+### Jornadas principais
+
+**A. Organizar uma viagem**  
+Iniciar sessão → Criar viagem → Escolher destino/datas → Adicionar atividades a cada dia → Ver itinerário e mapa.
+
+**B. Participar numa viagem**  
+Receber convite → Abrir link → Autenticar-se (caso necessário) → Aceitar → Consultar e editar itinerário, conforme permissões.
+
+**C. Planear em conjunto** *(V1.1)*  
+Dois membros abrem a viagem → Um altera uma atividade → O outro vê a alteração sem recarregar a página.
+
+### Ecrãs do MVP
+
+| Ecrã | Conteúdo principal |
+| --- | --- |
+| Boas-vindas / Login | Entrar, registar, recuperar acesso (ou fluxo equivalente) |
+| As minhas viagens | Próximas viagens, anteriores, criar nova |
+| Criar/editar viagem | Destino, intervalo de datas, descrição, capa opcional |
+| Detalhe da viagem | Resumo, participantes, acesso ao itinerário e convite |
+| Itinerário | Dias, lista de atividades, criar/editar/reordenar |
+| Mapa | Marcadores das atividades com coordenadas |
+| Participantes | Lista de membros, convite, permissões básicas |
+| Perfil | Dados pessoais e terminar sessão |
+
+### UX por dispositivo
+
+- **Mobile:** navegação por tabs, cartões, interações táteis e formulários curtos.
+- **Tablet:** grelhas mais largas e possibilidade de mostrar lista + detalhe.
+- **Web desktop:** sidebar e apresentação lado a lado do itinerário/mapa quando houver espaço.
+- **Acessibilidade:** labels, contraste, estados de foco, alvos táteis adequados e navegação por teclado na Web.
+
+---
+
+## 4. Stack tecnológica
+
+| Camada | Tecnologia | Razão |
+| --- | --- | --- |
+| App Android/iOS/Web | **React Native + Expo + TypeScript** | Partilha de lógica e UI entre plataformas |
+| Routing | **Expo Router** | Rotas e deep links multiplataforma |
+| Estado do servidor | **TanStack Query** | Cache, invalidação, loading e erros |
+| Estado local | React Context / estado local | Evitar state management adicional prematuro |
+| Backend | **Java + Spring Boot** | APIs, regras de negócio, validação e persistência |
+| Segurança | Spring Security | Sessões/tokens, controlo de acesso às viagens |
+| Persistência | **PostgreSQL** | Dados relacionais, constraints e transações |
+| Migrações | **Flyway** | Versionamento de schema |
+| Base geográfica | Coordenadas lat/lon no MVP; **PostGIS** apenas se necessário | Evitar complexidade de infraestrutura sem consultas geoespaciais |
+| Mapas | Adaptador por plataforma | Web e nativo poderão precisar de SDKs diferentes |
+| Testes backend | JUnit, Mockito, Spring Boot Test, Testcontainers | Regras de negócio e integração com Postgres |
+| Testes frontend | Jest / React Native Testing Library | Lógica e componentes críticos |
+| Infraestrutura local | Docker Compose | API + PostgreSQL em ambiente repetível |
+| CI/CD | GitHub Actions | Lint, testes, builds e deploy |
+
+**Decisão sobre mapas:** não assumir que um único componente de mapas funciona igualmente em Web e mobile. Criar uma interface `TripMap` partilhada e implementações `.web.tsx` e `.native.tsx` se necessário. Confirmar licença, quotas e compatibilidade do fornecedor antes de integrar geocoding/tiles.
+
+**Autenticação:** escolher no início entre um fornecedor OIDC com plano gratuito e um fluxo gerido pelo próprio backend. Evitar construir um sistema de passwords do zero se existir uma solução bem suportada. A API deve sempre verificar a identidade e as permissões do membro, independentemente dos controlos visuais do frontend.
+
+---
+
+## 5. Arquitetura proposta
+
+```text
+                        ┌──────────────────────────────┐
+                        │       TripSync Frontend      │
+                        │ Expo / React Native / Web    │
+                        │ UI + Queries + API Client    │
+                        └──────────────┬───────────────┘
+                                       │ HTTPS / JSON
+                        ┌──────────────▼───────────────┐
+                        │       Spring Boot API        │
+                        │ Auth / Trips / Members /     │
+                        │ Invites / Itinerary          │
+                        └──────────────┬───────────────┘
+                                       │ JPA / SQL
+                        ┌──────────────▼───────────────┐
+                        │         PostgreSQL           │
+                        └──────────────────────────────┘
+```
+
+**Estilo backend:** monólito modular orientado a funcionalidades. Para cada módulo, separar endpoints, casos de uso/serviços, domínio e persistência, sem criar abstrações vazias.
+
+### Estrutura do repositório
+
+```text
+tripsync/
+├── apps/
+│   └── mobile/                  # Expo: Android + iOS + Web
+│       ├── app/                 # Rotas Expo Router
+│       ├── src/
+│       │   ├── features/
+│       │   │   ├── auth/
+│       │   │   ├── trips/
+│       │   │   ├── itinerary/
+│       │   │   ├── members/
+│       │   │   └── maps/
+│       │   ├── components/
+│       │   ├── api/
+│       │   └── theme/
+│       └── package.json
+├── backend/
+│   ├── src/main/java/.../tripsync/
+│   │   ├── auth/
+│   │   ├── trip/
+│   │   ├── invitation/
+│   │   ├── itinerary/
+│   │   ├── user/
+│   │   └── common/
+│   ├── src/main/resources/db/migration/
+│   ├── src/test/
+│   ├── pom.xml
+│   └── Dockerfile
+├── infra/
+│   └── docker-compose.yml
+├── docs/
+│   ├── architecture.md
+│   ├── api.md
+│   └── decisions/
+├── .github/workflows/
+├── README.md
+└── PLAN.md
+```
+
+---
+
+## 6. Modelo de dados inicial
+
+| Entidade | Campos principais | Observações |
+| --- | --- | --- |
+| `users` | `id`, `display_name`, `email`, `created_at` | Identidade externa referenciada de forma estável, se usar OIDC |
+| `trips` | `id`, `owner_id`, `title`, `destination`, `start_date`, `end_date`, `description`, `status`, `created_at` | Datas válidas; owner obrigatório |
+| `trip_members` | `trip_id`, `user_id`, `role`, `joined_at` | Unique `(trip_id, user_id)` |
+| `trip_invitations` | `id`, `trip_id`, `token_hash`, `expires_at`, `max_uses`, `use_count`, `revoked_at` | Não guardar token em texto simples |
+| `activities` | `id`, `trip_id`, `title`, `description`, `starts_at`, `ends_at`, `latitude`, `longitude`, `sort_order`, `version` | Tempo com timezone/instante bem definido; `version` prepara controlo de concorrência |
+
+### Regras importantes
+
+1. Uma atividade pertence sempre a uma viagem existente.
+2. Só os membros autorizados podem consultar/alterar uma viagem.
+3. `OWNER` gere membros/convites; `MEMBER` pode editar atividades no MVP.
+4. Datas de viagem e de atividade devem ser coerentes; definir comportamento para atividades fora do intervalo.
+5. Convites têm validade, revogação e uso limitado; aceitar convites deve ser transacional.
+6. Reordenação de atividades deve manter uma ordem determinística.
+7. Todas as consultas a recursos privados validam associação à viagem; nunca confiar apenas num `tripId` enviado pelo cliente.
+8. Datas e horas são persistidas sem perder informação de fuso horário; a apresentação usa o fuso da viagem.
+
+---
+
+## 7. API REST — primeira versão
+
+Prefixo: `/api/v1`
+
+```http
+GET    /me
+GET    /trips
+POST   /trips
+GET    /trips/{tripId}
+PATCH  /trips/{tripId}
+POST   /trips/{tripId}/archive
+
+GET    /trips/{tripId}/members
+POST   /trips/{tripId}/invitations
+POST   /invitations/{token}/accept
+
+GET    /trips/{tripId}/activities
+POST   /trips/{tripId}/activities
+PATCH  /trips/{tripId}/activities/{activityId}
+DELETE /trips/{tripId}/activities/{activityId}
+PATCH  /trips/{tripId}/activities/order
+```
+
+**Convenções:** DTOs separados de entidades JPA, erros consistentes (`application/problem+json` quando apropriado), validação no backend, paginação onde fizer sentido, documentação OpenAPI e testes de autorização entre viagens.
+
+**Exemplo de payload:**
+
+```json
+{
+  "title": "Visitar o Coliseu",
+  "startsAt": "2027-04-13T09:30:00+02:00",
+  "endsAt": "2027-04-13T11:00:00+02:00",
+  "location": {
+    "name": "Coliseu, Roma",
+    "latitude": 41.8902,
+    "longitude": 12.4922
+  },
+  "description": "Bilhetes comprados antecipadamente"
+}
+```
+
+---
+
+## 8. Roadmap de execução
+
+> Estimativas aproximadas para trabalho individual em part-time. **MVP: 6–8 semanas**; funcionalidades avançadas fora deste prazo. Ajustar depois da primeira semana de implementação.
+
+### Semana 1 — Fundação
+
+- [ ] Criar monorepo GitHub e estrutura base.
+- [ ] Inicializar Expo (Web, Android e iOS como plataformas-alvo).
+- [ ] Inicializar Spring Boot, PostgreSQL, Flyway e Docker Compose.
+- [ ] Definir layout, tema, componentes-base e navegação.
+- [ ] Configurar lint/formatter, testes e primeiro workflow CI.
+- [ ] Definir autenticação e contrato entre app e API.
+
+**Entrega:** frontend inicial e API `/health` a funcionar localmente.
+
+### Semana 2 — Identidade e viagens
+
+- [ ] Implementar login/autorização.
+- [ ] CRUD de viagens, com validações.
+- [ ] Ecrãs "As minhas viagens", criar e detalhe.
+- [ ] Integração frontend ↔ backend.
+- [ ] Testes unitários e integração dos casos principais.
+
+**Entrega:** criar e consultar viagens autenticadas.
+
+### Semana 3 — Participantes e convites
+
+- [ ] Modelo `trip_members` e permissões.
+- [ ] Criar e aceitar convites por link.
+- [ ] Controlar expiração e reutilização de convites.
+- [ ] Testar acessos cruzados entre utilizadores/viagens.
+
+**Entrega:** duas contas podem partilhar uma viagem.
+
+### Semana 4 — Itinerário
+
+- [ ] CRUD de atividades e associação a dias.
+- [ ] Ordenação por hora e reordenação de atividades.
+- [ ] Ecrã de itinerário mobile e desktop.
+- [ ] Estados vazios, loading, erros e confirmação de ações.
+
+**Entrega:** viagem com itinerário utilizável de ponta a ponta.
+
+### Semana 5 — Localizações e mapa
+
+- [ ] Guardar coordenadas de atividades.
+- [ ] Integrar mapa com implementação compatível por plataforma.
+- [ ] Filtrar marcadores por dia e abrir detalhe da atividade.
+- [ ] Validar UX em ecrã pequeno e browser desktop.
+
+**Entrega:** itinerário e mapa integrados.
+
+### Semana 6 — Qualidade e deployment
+
+- [ ] Publicar export web estático do Expo.
+- [ ] Publicar API e configurar base de dados cloud.
+- [ ] Configurar CORS, variáveis de ambiente e migrations.
+- [ ] Testar fluxos completos em produção.
+- [ ] Adicionar conta/viagem de demonstração sem dados reais.
+- [ ] Documentar setup, stack, arquitetura, limitações e screenshots.
+
+**Entrega:** demo pública e README apresentável.
+
+### Semanas 7–8 — Polimento e robustez (buffer)
+
+- [ ] Corrigir problemas encontrados nas builds Android/Web.
+- [ ] Rever acessibilidade e responsividade.
+- [ ] Adicionar testes E2E ou smoke tests dos fluxos críticos.
+- [ ] Gerar APK de demonstração.
+- [ ] Gravar GIF/vídeo curto para README e portefólio.
+- [ ] Fechar issues críticas e etiquetar release `v1.0.0`.
+
+**Entrega:** MVP pronto para mostrar numa entrevista.
+
+---
+
+## 9. Deployment gratuito (proposta inicial)
+
+| Componente | Plataforma | Plano pretendido | Observações |
+| --- | --- | --- | --- |
+| Web Expo | **Vercel** | Hobby, gratuito | Projeto pessoal/não comercial; verificar quotas e regras |
+| API Spring Boot | **Render** | Free Web Service, gratuito | Deploy via Docker; adormece após inatividade |
+| Base de dados | **Neon** | Free PostgreSQL | Quotas de compute, armazenamento e rede |
+| Código / CI | **GitHub + Actions** | Grátis dentro dos limites | Repositório e pipelines |
+| Android | APK de demonstração | Sem publicação paga em loja | Distribuição direta para testes |
+| iOS | Build para desenvolvimento/testes | Dependente dos requisitos Apple | Publicação/distribuição pública pode ter custos |
+
+**Custo-alvo do MVP:** **0 €/mês**, desde que o uso se mantenha dentro das quotas e não sejam contratados serviços pagos. Não significa disponibilidade ou capacidade ilimitadas.
+
+### Limitações e decisões operacionais
+
+- **Render Free:** após cerca de 15 minutos sem tráfego, o serviço pode adormecer; o primeiro pedido após inatividade pode demorar significativamente. Evitar prometer um SLA.
+- **Spring Boot no Render:** otimizar uso de memória e arranque; testar a imagem Docker no plano gratuito antes de assumir que será suficiente.
+- **Neon:** rever limites de armazenamento, compute e transferência antes da publicação.
+- **Vercel Hobby:** apenas para utilização pessoal/não comercial; se o projeto passar a produto comercial, reavaliar alojamento e plano.
+- **Frontend Expo:** criar export web (`npx expo export --platform web`) e testar **refresh e deep links** nas rotas dinâmicas. Configurar rewrites/static export corretamente na Vercel.
+- **CORS:** autorizar apenas origens necessárias em produção; credenciais e secrets nunca no bundle frontend.
+- **Base de dados:** usar TLS e migrations Flyway no deployment, com estratégia de rollback/backup adequada aos limites do serviço.
+- **Mapas:** verificar termos/licenças dos tiles e geocoding; não usar serviços gratuitos públicos como se fossem infraestrutura ilimitada.
+- **Demo:** evitar expor dados reais; usar contas/viagens fictícias e mecanismo seguro de reset ou dados temporários.
+
+### Endereços ilustrativos
+
+```text
+Web:     https://<nome-do-projeto>.vercel.app
+API:     https://<nome-da-api>.onrender.com
+GitHub:  https://github.com/<utilizador>/tripsync
+```
+
+---
+
+## 10. Qualidade, testes e segurança básica
+
+### Testes obrigatórios
+
+- [ ] Criação de viagem com datas válidas/inválidas.
+- [ ] Utilizador não membro não acede a viagem privada.
+- [ ] Member não pode executar operações reservadas ao owner.
+- [ ] Convite expirado, revogado ou esgotado é rejeitado.
+- [ ] Atividades não podem ser alteradas através do ID de outra viagem.
+- [ ] Criação/edição/reordenação de atividades mantém integridade de dados.
+- [ ] Migrações aplicam com sucesso numa base de dados limpa.
+- [ ] Fluxo completo: criar viagem → convidar → aceitar → adicionar atividade.
+
+### Engenharia de software
+
+- [ ] DTOs de entrada/saída e validação com Bean Validation.
+- [ ] Tratamento consistente de erros, sem divulgar stack traces.
+- [ ] Logs úteis para diagnosticar falhas, sem tokens ou dados sensíveis.
+- [ ] Configuração por ambiente e `.env.example` sem segredos.
+- [ ] Pipeline CI: build, lint, testes e verificação básica de Docker.
+- [ ] API documentada em OpenAPI e decisões arquiteturais em `docs/decisions/`.
+
+---
+
+## 11. Riscos e mitigação
+
+| Risco | Mitigação |
+| --- | --- |
+| Tentar desenvolver demasiadas funcionalidades | Congelar o MVP e mover extras para V1.1/V2 |
+| Componentes mobile não funcionarem na Web | Testar Web e Android desde a semana 1; usar adaptadores específicos |
+| Mapas/geocoding ficarem caros ou limitados | Escolher fornecedor/licença cedo; começar com coordenadas e local manual |
+| Backend gratuito ter arranque lento | Mostrar aviso discreto na demo e otimizar arranque; reavaliar hosting no futuro |
+| Concorrência entre edições de vários membros | No MVP, definir regra simples de atualização; introduzir versionamento/optimistic locking quando necessário |
+| Complexidade excessiva de autenticação | Preferir solução OIDC suportada e testar fluxos de convite autenticado |
+| Offline sync aumentar muito o esforço | Só implementar depois de MVP estabilizado; começar por leitura offline |
+| Incompatibilidade com iOS sem hardware Apple | Validar ao longo do desenvolvimento e usar testes/builds suportadas pelo ecossistema Expo |
+
+---
+
+## 12. Critérios de conclusão do MVP (Definition of Done)
+
+O **TripSync v1.0** estará pronto para o portefólio quando:
+
+1. Um utilizador conseguir abrir a demo no browser, autenticar-se e criar uma viagem.
+2. Conseguir convidar outro utilizador, que aceita o convite e acede à viagem.
+3. Ambos conseguirem criar e alterar atividades num itinerário por dias.
+4. Os locais com coordenadas aparecerem no mapa.
+5. O mesmo frontend funcionar de forma utilizável no browser e em Android; iOS permanece plataforma suportada, sujeita a validação/build própria.
+6. A API não permitir acesso não autorizado a viagens de terceiros.
+7. O código estiver versionado, com testes a passar em CI e instruções locais reproduzíveis.
+8. Houver uma **demo web pública**, screenshots e uma explicação clara das escolhas técnicas.
+
+### O que apresentar a recrutadores
+
+- Link da demo web.
+- Repositório GitHub organizado.
+- Vídeo de 60–90 segundos com o fluxo criar → convidar → planear → mapa.
+- Diagrama simples da arquitetura e das entidades.
+- 2–3 decisões técnicas justificadas (monólito modular; frontend multiplataforma; gestão de convites/permissões).
+- Testes automatizados com evidência de CI.
+
+---
+
+## 13. Primeiras tarefas concretas
+
+1. Criar o repositório `tripsync` e guardar este ficheiro como `PLAN.md`.
+2. Criar o projeto Expo com TypeScript e confirmar que abre no browser e no Android.
+3. Gerar o projeto Spring Boot com Web, Validation, Security, JPA, PostgreSQL e Flyway.
+4. Subir PostgreSQL localmente via Docker Compose.
+5. Implementar `/health` e ligar o frontend à API local.
+6. Esboçar os ecrãs "As minhas viagens", "Criar viagem" e "Itinerário".
+7. Definir a estratégia de autenticação e criar as primeiras migrações.
+8. Abrir as issues da Semana 1 no GitHub e começar pela primeira vertical slice: **criar e listar viagens**.
+
+---
+
+## 14. Referências oficiais consultadas
+
+- Expo — Publicar para Web: https://docs.expo.dev/guides/publishing-websites/
+- Expo Router — Static rendering: https://docs.expo.dev/router/web/static-rendering/
+- Vercel — Hobby Plan: https://vercel.com/docs/plans/hobby
+- Render — Free services: https://render.com/docs/free
+- Render — Java hosting: https://render.com/hosting/java
+- Neon — Free plan: https://neon.com/blog/neon-free-plan-1-gb-per-project
+
+> **Nota:** planos gratuitos, quotas, preços e requisitos de publicação podem mudar. Confirmar novamente antes de criar recursos de produção.
