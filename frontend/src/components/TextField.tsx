@@ -1,0 +1,138 @@
+import { useRef, useState, type Ref } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  type TextInputInstance,
+  type TextInputProps,
+} from 'react-native';
+
+import { Text } from '@/components/Text';
+import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
+
+type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
+  label: string;
+  /** Validation message. Shown under the input, announced as an alert, and read with the input. */
+  error?: string | null;
+  /** Helper text shown under the input while there is no error. */
+  hint?: string;
+  /** Adds a show/hide toggle. Implies secureTextEntry while hidden. */
+  passwordToggle?: boolean;
+  ref?: Ref<TextInputInstance>;
+};
+
+/** Labelled text input with error + hint, 44dp touch target and visible focus ring. */
+export function TextField({
+  label,
+  error,
+  hint,
+  passwordToggle = false,
+  secureTextEntry,
+  editable = true,
+  ref,
+  onFocus,
+  onBlur,
+  ...props
+}: TextFieldProps) {
+  const [focused, setFocused] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const innerRef = useRef<TextInputInstance | null>(null);
+  const description = error ?? hint;
+  const hidden = passwordToggle ? !revealed : secureTextEntry;
+
+  return (
+    <View style={styles.field}>
+      <Text variant="label" onPress={() => innerRef.current?.focus()}>
+        {label}
+      </Text>
+      <View
+        style={[
+          styles.inputRow,
+          focused && styles.focused,
+          error ? styles.invalid : null,
+          !editable && styles.disabled,
+        ]}
+      >
+        <TextInput
+          {...props}
+          ref={(node) => {
+            innerRef.current = node;
+            if (typeof ref === 'function') ref(node);
+            else if (ref) ref.current = node;
+          }}
+          accessibilityLabel={label}
+          accessibilityHint={description}
+          aria-invalid={error ? true : undefined}
+          aria-label={label}
+          secureTextEntry={hidden}
+          editable={editable}
+          placeholderTextColor={colors.muted}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
+          style={styles.input}
+        />
+        {passwordToggle ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+            onPress={() => setRevealed((v) => !v)}
+            style={styles.toggle}
+          >
+            <Text variant="label" color="primary">
+              {revealed ? 'Hide' : 'Show'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {error ? (
+        <Text variant="caption" color="error" role="alert" accessibilityLiveRegion="assertive">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text variant="caption" color="muted">
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  field: { gap: spacing.xs },
+  inputRow: {
+    minHeight: MIN_TOUCH + 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+  },
+  focused: { borderColor: colors.primary, borderWidth: 2 },
+  invalid: { borderColor: colors.error },
+  disabled: { backgroundColor: colors.surfaceMuted },
+  input: {
+    flex: 1,
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: spacing.md,
+    fontSize: 16, // 16+ stops iOS Safari from zooming into the field
+    color: colors.text,
+    // The row draws the focus ring, so drop the browser's own outline.
+    outlineWidth: 0,
+  },
+  toggle: {
+    minHeight: MIN_TOUCH,
+    minWidth: MIN_TOUCH,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+  },
+});
