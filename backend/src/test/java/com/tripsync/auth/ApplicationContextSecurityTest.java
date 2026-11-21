@@ -1,0 +1,53 @@
+package com.tripsync.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+/** Full application context, offline and without a database (JPA/Flyway/DataSource excluded). */
+@SpringBootTest(properties = {
+        "tripsync.auth.supabase-url=https://test-project.supabase.co",
+        "spring.autoconfigure.exclude="
+                + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
+                + "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration,"
+                + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
+                + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration,"
+                + "org.springframework.boot.data.jpa.autoconfigure.JpaRepositoriesAutoConfiguration"
+})
+@AutoConfigureMockMvc
+class ApplicationContextSecurityTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JwtDecoder jwtDecoder;
+
+    @Test
+    void contextLoadsOfflineWithLazyJwks() {
+        assertThat(jwtDecoder).isNotNull();
+    }
+
+    @Test
+    void actuatorHealthIsPublic() throws Exception {
+        mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
+    }
+
+    @Test
+    void apiHealthIsPublic() throws Exception {
+        mockMvc.perform(get("/api/v1/health")).andExpect(status().isOk());
+    }
+
+    @Test
+    void otherActuatorEndpointsAndApiRequireAuth() throws Exception {
+        mockMvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/trips")).andExpect(status().isUnauthorized());
+    }
+}

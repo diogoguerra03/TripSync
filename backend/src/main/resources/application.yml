@@ -27,3 +27,8 @@ tripsync:
   cors:
     # Comma-separated list of allowed origins
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8081,http://localhost:19006}
+  auth:
+    # Supabase project URL (env SUPABASE_URL). Issuer and JWKS URI are derived from it.
+    supabase-url: ${SUPABASE_URL:}
+    audience: authenticated
+    clock-skew: 60s

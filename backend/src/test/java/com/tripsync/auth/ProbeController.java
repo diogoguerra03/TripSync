@@ -1,0 +1,24 @@
+package com.tripsync.auth;
+
+import java.util.Map;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Test-only endpoints to exercise the security rules. */
+@RestController
+@RequestMapping("/api/v1/_test")
+class ProbeController {
+
+    @GetMapping("/protected")
+    Map<String, String> protectedEndpoint() {
+        return Map.of("ok", "true");
+    }
+
+    @GetMapping("/admin")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    Map<String, String> admin() {
+        return Map.of("ok", "true");
+    }
+}
