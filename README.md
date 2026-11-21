@@ -65,6 +65,24 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 - **Navigation**: left sidebar (brand, links, API status badge) from 768px wide, bottom tab bar on
   phones.
 
+## Makefile shortcuts
+
+A root `Makefile` is a single entry point (needs GNU Make and Node.js; works on Windows, Linux and
+macOS through `scripts/dev.mjs`). It does not run `pnpm install` or start Docker: do those first.
+
+| Command                         | What it does                                                    |
+| ------------------------------- | --------------------------------------------------------------- |
+| `make help`                     | List commands                                                   |
+| `make run`                      | Spring Boot + Expo Web together; Ctrl+C stops both              |
+| `make run-backend`              | Spring Boot only (uses `./mvnw`, requires Java 21)              |
+| `make run-frontend TAG=web`     | Expo Web only (`TAG` is `web` (default), `android` or `ios`)    |
+| `make test`                     | Jest + `mvnw verify`                                            |
+| `make lint`                     | `pnpm lint` + `pnpm typecheck`                                  |
+| `make build`                    | Backend jar (`mvnw -DskipTests package`) + `expo export` (web)  |
+
+If either process in `make run` exits, the other is stopped and the exit code is propagated.
+Windows: install Make with `choco install make` or `scoop install make`.
+
 ## Useful commands
 
 | Where    | Command                                                                  |
