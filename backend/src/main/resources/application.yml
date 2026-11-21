@@ -16,6 +16,7 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+    clean-disabled: true # never allow Flyway clean
 
 management:
   endpoints:

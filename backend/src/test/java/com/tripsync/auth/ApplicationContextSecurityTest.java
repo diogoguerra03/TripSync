@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tripsync.user.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Full application context, offline and without a database (JPA/Flyway/DataSource excluded). */
@@ -26,6 +28,10 @@ class ApplicationContextSecurityTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    // UserService needs JPA, which this offline test excludes.
+    @MockitoBean
+    private UserService userService;
 
     @Autowired
     private JwtDecoder jwtDecoder;
