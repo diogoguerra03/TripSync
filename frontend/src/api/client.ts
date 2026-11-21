@@ -3,7 +3,14 @@ import { supabase } from '@/lib/supabase';
 import { API_BASE } from './config';
 import { isDefinitiveSessionError } from './sessionErrors';
 
-export type ApiErrorKind = 'http' | 'network' | 'timeout' | 'session_expired';
+/**
+ * http: the server answered with an error status. network / timeout: no answer arrived.
+ * invalid_response: a 2xx whose body was unreadable or not the expected shape (the server may have
+ * acted on the request). session_expired: the server rejected the session for good.
+ * session_changed: another account signed in while the request was running; nothing was retried.
+ */
+export type ApiErrorKind =
+  'http' | 'network' | 'timeout' | 'invalid_response' | 'session_expired' | 'session_changed';
 
 export type FieldError = { field: string; message: string };
 
@@ -43,12 +50,21 @@ export type ApiRequestInit = Omit<RequestInit, 'body'> & {
   json?: unknown;
   /** Defaults to 15 seconds. */
   timeoutMs?: number;
+  /**
+   * The user this request is made for (the owner of the query key or form that started it). If the
+   * stored session belongs to someone else when the request starts, it is not sent.
+   */
+  expectUserId?: string | null;
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 function sessionExpired() {
   return new ApiError('session_expired', 401, 'Your session has expired. Please sign in again.');
+}
+
+function sessionChanged() {
+  return new ApiError('session_changed', 0, 'The signed-in account changed. Please try again.');
 }
 
 function unreachable() {
@@ -93,7 +109,14 @@ async function sessionFailure(error: unknown): Promise<ApiError> {
   return isDefinitiveSessionError(error) ? expireSession() : unreachable();
 }
 
-async function currentToken(): Promise<string> {
+/** The token and the user it belongs to, always read together from one session object. */
+type Identity = { token: string; userId: string | undefined };
+
+function identityOf(session: { access_token: string; user?: { id?: string } }): Identity {
+  return { token: session.access_token, userId: session.user?.id };
+}
+
+async function currentIdentity(): Promise<Identity> {
   let result;
   try {
     // getSession() refreshes the access token first when it has expired.
@@ -103,38 +126,61 @@ async function currentToken(): Promise<string> {
   }
   if (result.error) throw await sessionFailure(result.error);
   if (!result.data.session) throw await expireSession(); // signed out
-  return result.data.session.access_token;
+  return identityOf(result.data.session);
+}
+
+/**
+ * The server rejected this identity's token twice. End the session on this device only if it still
+ * belongs to that identity: if someone else has signed in meanwhile, their session is not ours to
+ * end.
+ */
+async function expireIfSameIdentity(userId: string | undefined): Promise<ApiError> {
+  let result;
+  try {
+    result = await supabase.auth.getSession();
+  } catch {
+    return unreachable(); // cannot tell whose session this is: leave it alone
+  }
+  if (result.error) return isDefinitiveSessionError(result.error) ? expireSession() : unreachable();
+  const session = result.data.session;
+  if (!session) return sessionExpired();
+  return session.user?.id === userId ? expireSession() : sessionChanged();
 }
 
 type RefreshResult = { token: string } | { error: ApiError };
-let inflightRefresh: Promise<RefreshResult> | null = null;
+const inflightRefresh = new Map<string, Promise<RefreshResult>>();
 
-async function refreshAfterRejection(rejected: string): Promise<RefreshResult> {
+async function refreshAfterRejection(start: Identity): Promise<RefreshResult> {
   try {
     // Another request may have rotated the tokens since this one was sent: use that token
     // instead of rotating again (a second rotation would invalidate the first one's result).
     const current = await supabase.auth.getSession();
     if (current.error) return { error: await sessionFailure(current.error) };
-    if (!current.data.session) return { error: await expireSession() };
-    if (current.data.session.access_token !== rejected) {
-      return { token: current.data.session.access_token };
-    }
+    const session = current.data.session;
+    if (!session) return { error: await expireSession() };
+    // Never carry a request over to another account's token, and never sign that account out.
+    if (session.user?.id !== start.userId) return { error: sessionChanged() };
+    if (session.access_token !== start.token) return { token: session.access_token };
 
     const { data, error } = await supabase.auth.refreshSession();
     if (error) return { error: await sessionFailure(error) };
     if (!data.session) return { error: await expireSession() };
+    if (data.session.user?.id !== start.userId) return { error: sessionChanged() };
     return { token: data.session.access_token };
   } catch (e) {
     return { error: await sessionFailure(e) };
   }
 }
 
-/** Concurrent callers share one refresh, so there is no refresh storm. */
-function refreshToken(rejected: string): Promise<RefreshResult> {
-  inflightRefresh ??= refreshAfterRejection(rejected).finally(() => {
-    inflightRefresh = null;
-  });
-  return inflightRefresh;
+/** Concurrent callers of the same user share one refresh, so there is no refresh storm. */
+function refreshToken(start: Identity): Promise<RefreshResult> {
+  const key = start.userId ?? '';
+  let pending = inflightRefresh.get(key);
+  if (!pending) {
+    pending = refreshAfterRejection(start).finally(() => inflightRefresh.delete(key));
+    inflightRefresh.set(key, pending);
+  }
+  return pending;
 }
 
 async function send(
@@ -143,7 +189,14 @@ async function send(
   init: ApiRequestInit,
   body: string | undefined,
 ): Promise<Response> {
-  const { json: _json, timeoutMs = DEFAULT_TIMEOUT_MS, headers, signal, ...rest } = init;
+  const {
+    json: _json,
+    expectUserId: _expect,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    headers,
+    signal,
+    ...rest
+  } = init;
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -214,20 +267,29 @@ async function toApiError(res: Response): Promise<ApiError> {
  * cleared with a `session_expired` ApiError only when the server definitively rejects it (the auth
  * state change then sends the user to the login screen). Connectivity trouble while reading or
  * refreshing the session becomes a retryable `network` ApiError and keeps the session.
+ *
+ * A request is bound to the user whose session it started with: if the stored session belongs to
+ * someone else before a retry, the retry is not sent, the other account stays signed in, and the
+ * call fails with `session_changed`.
  */
 export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
   const url = `${API_BASE}${path}`;
   const body = init.json === undefined ? undefined : JSON.stringify(init.json);
 
-  const token = await currentToken();
+  // One read: the token sent and the identity checked below come from the same session.
+  const start = await currentIdentity();
+  if (init.expectUserId != null && start.userId !== init.expectUserId) throw sessionChanged();
+  // The caller may have given up while the session was being read: send nothing then.
+  if (init.signal?.aborted) throw unreachable();
 
-  let res = await send(url, token, init, body);
+  let res = await send(url, start.token, init, body);
 
   if (res.status === 401) {
-    const fresh = await refreshToken(token);
+    const fresh = await refreshToken(start);
     if ('error' in fresh) throw fresh.error;
+    if (init.signal?.aborted) throw unreachable();
     res = await send(url, fresh.token, init, body);
-    if (res.status === 401) throw await expireSession();
+    if (res.status === 401) throw await expireIfSameIdentity(start.userId);
   }
 
   if (!res.ok) throw await toApiError(res);
@@ -235,6 +297,6 @@ export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Prom
   try {
     return (await res.json()) as T;
   } catch {
-    throw new ApiError('http', res.status, 'The server sent an unreadable response.');
+    throw new ApiError('invalid_response', res.status, 'The server sent an unreadable response.');
   }
 }

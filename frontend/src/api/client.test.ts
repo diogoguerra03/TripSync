@@ -29,8 +29,8 @@ const rejectedError = {
   message: 'Invalid Refresh Token',
 };
 
-const sessionWith = (token: string) => ({
-  data: { session: { access_token: token } },
+const sessionWith = (token: string, userId = 'user-a') => ({
+  data: { session: { access_token: token, user: { id: userId } } },
   error: null,
 });
 
@@ -262,6 +262,109 @@ describe('apiFetch', () => {
     });
   });
 
+  describe('identity binding (a request never crosses to another account)', () => {
+    const tokenOf = (call: number) => authHeader(call);
+
+    it('does not send a request made for another user than the stored session', async () => {
+      await expect(apiFetch('/thing', { expectUserId: 'user-b' })).rejects.toMatchObject({
+        kind: 'session_changed',
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it('sends it when the stored session is the expected user', async () => {
+      fetchMock.mockResolvedValue(json(200, { ok: 1 }));
+      await expect(apiFetch('/thing', { expectUserId: 'user-a' })).resolves.toEqual({ ok: 1 });
+    });
+
+    it("A's 401 retry never uses B's token and does not sign B out (B already stored)", async () => {
+      // A's request goes out with A's token; by the time it is rejected, B is signed in.
+      auth.getSession
+        .mockResolvedValueOnce(sessionWith('tok-a', 'user-a'))
+        .mockResolvedValue(sessionWith('tok-b', 'user-b'));
+      fetchMock.mockResolvedValue(json(401));
+      const error = (await apiFetch('/thing').catch((e) => e)) as ApiError;
+      expect(error).toMatchObject({ kind: 'session_changed' });
+      expect(error.isSessionExpired).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1); // no retry at all
+      expect(tokenOf(0)).toBe('Bearer tok-a');
+      expect(auth.refreshSession).not.toHaveBeenCalled();
+      expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it('does not use a token that the refresh returned for another user', async () => {
+      // The stored session is still A's when it is read, but B has taken over by the time the
+      // refresh answers.
+      fetchMock.mockResolvedValue(json(401));
+      auth.refreshSession.mockResolvedValue(sessionWith('tok-b', 'user-b'));
+      await expect(apiFetch('/thing')).rejects.toMatchObject({ kind: 'session_changed' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("does not sign B out when A's retried request is rejected again after B signed in", async () => {
+      fetchMock.mockResolvedValue(json(401));
+      auth.refreshSession.mockResolvedValue(sessionWith('tok-a2', 'user-a'));
+      auth.getSession
+        .mockResolvedValueOnce(sessionWith('tok-a', 'user-a')) // request start
+        .mockResolvedValueOnce(sessionWith('tok-a', 'user-a')) // before the refresh
+        .mockResolvedValue(sessionWith('tok-b', 'user-b')); // when the second 401 arrives
+      await expect(apiFetch('/thing')).rejects.toMatchObject({ kind: 'session_changed' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(tokenOf(1)).toBe('Bearer tok-a2');
+      expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it('signs out when the same user is rejected twice', async () => {
+      fetchMock.mockResolvedValue(json(401));
+      auth.refreshSession.mockResolvedValue(sessionWith('tok-a2', 'user-a'));
+      await expect(apiFetch('/thing')).rejects.toMatchObject({ kind: 'session_expired' });
+      expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    });
+
+    it('does not sign out when it cannot tell whose session is stored after the second 401', async () => {
+      fetchMock.mockResolvedValue(json(401));
+      auth.refreshSession.mockResolvedValue(sessionWith('tok-a2', 'user-a'));
+      auth.getSession
+        .mockResolvedValueOnce(sessionWith('tok-a', 'user-a'))
+        .mockResolvedValueOnce(sessionWith('tok-a', 'user-a'))
+        .mockRejectedValue(new Error('storage unavailable'));
+      await expect(apiFetch('/thing')).rejects.toMatchObject({ kind: 'network' });
+      expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it('the same user still retries once with a fresh token', async () => {
+      fetchMock.mockResolvedValueOnce(json(401)).mockResolvedValueOnce(json(200, { ok: 2 }));
+      auth.refreshSession.mockResolvedValue(sessionWith('tok-a2', 'user-a'));
+      await expect(apiFetch('/thing', { expectUserId: 'user-a' })).resolves.toEqual({ ok: 2 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(tokenOf(1)).toBe('Bearer tok-a2');
+      expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it('keeps refreshes of different users apart (the shared refresh is keyed by identity)', async () => {
+      const sessions = [
+        sessionWith('a-1', 'user-a'), // request A starts
+        sessionWith('b-1', 'user-b'), // request B starts
+        sessionWith('a-1', 'user-a'), // A, before its refresh
+        sessionWith('b-1', 'user-b'), // B, before its refresh
+      ];
+      auth.getSession.mockImplementation(async () => sessions.shift() ?? sessionWith('x'));
+      const refreshed = [sessionWith('a-2', 'user-a'), sessionWith('b-2', 'user-b')];
+      auth.refreshSession.mockImplementation(async () => refreshed.shift());
+      fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+        const token = new Headers(init.headers).get('Authorization');
+        return token?.endsWith('-2') ? json(200, { token }) : json(401);
+      });
+      const [a, b] = await Promise.all([apiFetch('/a'), apiFetch('/b')]);
+      expect(a).toEqual({ token: 'Bearer a-2' });
+      expect(b).toEqual({ token: 'Bearer b-2' });
+      expect(auth.refreshSession).toHaveBeenCalledTimes(2);
+      expect(auth.signOut).not.toHaveBeenCalled();
+    });
+  });
+
   describe('errors', () => {
     it('parses problem+json including field errors', async () => {
       fetchMock.mockResolvedValue(
@@ -315,9 +418,12 @@ describe('apiFetch', () => {
       });
     });
 
-    it('rejects with an ApiError when a 2xx body is not JSON', async () => {
-      fetchMock.mockResolvedValue(new Response('nope', { status: 200 }));
-      await expect(apiFetch('/thing')).rejects.toMatchObject({ kind: 'http', status: 200 });
+    it('rejects with an invalid_response ApiError (real status kept) when a 2xx body is not JSON', async () => {
+      fetchMock.mockResolvedValue(new Response('nope', { status: 201 }));
+      await expect(apiFetch('/thing')).rejects.toMatchObject({
+        kind: 'invalid_response',
+        status: 201,
+      });
     });
   });
 });

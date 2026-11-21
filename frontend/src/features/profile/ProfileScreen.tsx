@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ApiStatus } from '@/components/ApiStatus';
-import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
+import { useToast } from '@/components/feedback';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
@@ -18,13 +18,13 @@ import { useProfile } from './useProfile';
 export function ProfileScreen() {
   const { isWide, isReady } = useLayout();
   const { signOut } = useAuth();
+  const toast = useToast();
   const { state, saving, reload, save } = useProfile();
   const [signingOut, setSigningOut] = useState(false);
 
   // null = the user has not edited yet, so the field shows the name stored on the server.
   const [draft, setDraft] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const name = draft ?? (state.status === 'ready' ? state.me.displayName : '');
 
   // The wide layout already shows the API status in the sidebar. Wait until the layout is known so
@@ -33,7 +33,6 @@ export function ProfileScreen() {
 
   async function submit() {
     if (state.status !== 'ready' || saving) return;
-    setSaved(false);
     const problem = validateDisplayName(name);
     setFieldError(problem);
     if (problem) return;
@@ -41,7 +40,7 @@ export function ProfileScreen() {
     const result = await save(normalizeDisplayName(name));
     if (result.ok) {
       setDraft(null); // show the normalised name the server stored
-      setSaved(true);
+      toast.success('Profile updated', { id: 'profile-updated' });
     } else setFieldError(result.message);
   }
 
@@ -79,7 +78,6 @@ export function ProfileScreen() {
             value={name}
             onChangeText={(v) => {
               setDraft(v);
-              setSaved(false);
               setFieldError(null);
             }}
             error={fieldError}
@@ -90,7 +88,6 @@ export function ProfileScreen() {
             returnKeyType="done"
             onSubmitEditing={() => void submit()}
           />
-          {saved ? <Banner tone="success" message="Profile saved." /> : null}
           <Button label="Save changes" onPress={() => void submit()} loading={saving} />
         </Card>
       )}

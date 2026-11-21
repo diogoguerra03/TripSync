@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
+import type { ComponentRef, Ref } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, type View } from 'react-native';
 
 import { Text } from '@/components/Text';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
@@ -7,6 +8,10 @@ type Variant = 'primary' | 'secondary';
 
 type ButtonProps = {
   label: string;
+  /** `danger` paints a primary button in the error color (a destructive action). */
+  tone?: 'default' | 'danger';
+  /** The pressable itself, e.g. to move focus to it. */
+  ref?: Ref<ComponentRef<typeof View>>;
   onPress?: () => void;
   variant?: Variant;
   /** Muted, not pressable, and announced as disabled to screen readers. */
@@ -18,6 +23,8 @@ type ButtonProps = {
 
 export function Button({
   label,
+  tone = 'default',
+  ref,
   onPress,
   variant = 'primary',
   disabled: disabledProp = false,
@@ -26,8 +33,10 @@ export function Button({
 }: ButtonProps) {
   const primary = variant === 'primary';
   const disabled = disabledProp || loading;
+  const danger = primary && tone === 'danger';
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
@@ -37,7 +46,14 @@ export function Button({
       style={({ pressed }) => [
         styles.base,
         primary ? styles.primary : styles.secondary,
-        pressed && !disabled && (primary ? styles.primaryPressed : styles.secondaryPressed),
+        danger && styles.danger,
+        pressed &&
+          !disabled &&
+          (primary
+            ? danger
+              ? styles.dangerPressed
+              : styles.primaryPressed
+            : styles.secondaryPressed),
         disabled && styles.disabled,
       ]}
     >
@@ -64,6 +80,8 @@ const styles = StyleSheet.create({
   spinner: { marginRight: spacing.sm },
   primary: { backgroundColor: colors.primary },
   primaryPressed: { backgroundColor: colors.primaryPressed },
+  danger: { backgroundColor: colors.error },
+  dangerPressed: { backgroundColor: '#991B1B' },
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.primary },
   secondaryPressed: { backgroundColor: colors.primarySoft },
   disabled: {

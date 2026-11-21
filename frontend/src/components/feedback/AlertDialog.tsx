@@ -1,0 +1,207 @@
+import { useEffect, useId, useRef, useState, type ComponentRef } from 'react';
+import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Button } from '@/components/Button';
+import { Icon } from '@/components/Icon';
+import { Text } from '@/components/Text';
+import { useWebDialog } from '@/components/webDialog';
+import { colors, radii, shadows, spacing, useLayout } from '@/theme';
+
+import { initialFocusOf, type AlertOptions, type DialogKind } from './alertTypes';
+import { useReducedMotion } from './useReducedMotion';
+import { variantStyles } from './variants';
+
+const BACKDROP = 'rgba(16, 34, 43, 0.55)';
+const FADE_MS = 150;
+const ALERT_MAX_WIDTH = 440;
+const useNativeDriver = Platform.OS !== 'web';
+
+export type DialogEntry = {
+  key: number;
+  kind: DialogKind;
+  options: AlertOptions;
+  /** Web: the element that had focus when the dialog was requested; focus returns to it. */
+  opener: HTMLElement | null;
+};
+
+type AlertDialogProps = {
+  entry: DialogEntry;
+  /** The topmost dialog: the only one that reacts to the keyboard, the backdrop and Back. */
+  active: boolean;
+  /** Closes the dialog with this answer (true: confirmed). */
+  onSettle: (key: number, confirmed: boolean) => void;
+};
+
+/**
+ * One alert or confirmation: a dimmed backdrop and a centered card with a variant icon, title,
+ * optional description and one or two buttons.
+ *
+ * Accessibility: `alertdialog` named by the title and described by the description, `aria-modal`
+ * (`accessibilityViewIsModal` on iOS), focus starts on the safe button (see `initialFocusOf`),
+ * Tab stays inside and focus returns to the opener on close (web: `useWebDialog`), and native
+ * screen readers get the text announced. A dialog under another one is inert and hidden from
+ * assistive technology until it is the top one again.
+ */
+export function AlertDialog({ entry, active, onSettle }: AlertDialogProps) {
+  const { key, kind, options } = entry;
+  const { variant, title, description } = options;
+  const look = variantStyles[variant];
+  const isConfirm = kind === 'confirm';
+  const dismissible = options.dismissible ?? true;
+  const confirmLabel = options.confirmLabel ?? (isConfirm ? 'Confirm' : 'OK');
+  const cancelLabel = options.cancelLabel ?? 'Cancel';
+  const focusOn = initialFocusOf(kind, options);
+
+  const insets = useSafeAreaInsets();
+  const { isWide } = useLayout();
+  const reducedMotion = useReducedMotion();
+  const titleId = useId();
+  const descriptionId = useId();
+  const dialogRef = useRef<ComponentRef<typeof View>>(null);
+  const confirmRef = useRef<ComponentRef<typeof View>>(null);
+  const cancelRef = useRef<ComponentRef<typeof View>>(null);
+
+  const dismiss = () => {
+    if (active && dismissible) onSettle(key, false);
+  };
+
+  useWebDialog(dialogRef, {
+    onEscape: dismiss,
+    locked: false,
+    initialFocus: focusOn === 'cancel' && isConfirm ? cancelRef : confirmRef,
+    restoreTo: entry.opener,
+  });
+
+  // A dialog below another one cannot be reached by keyboard, pointer or screen reader.
+  useEffect(() => {
+    const element = dialogRef.current as unknown as HTMLElement | null;
+    if (Platform.OS !== 'web' || !element?.setAttribute) return;
+    if (active) element.removeAttribute('inert');
+    else element.setAttribute('inert', '');
+  }, [active]);
+
+  // Native screen readers: read the dialog out when it appears.
+  useEffect(() => {
+    if (Platform.OS === 'web' || !active) return;
+    AccessibilityInfo.announceForAccessibility(description ? `${title}. ${description}` : title);
+  }, [active, title, description]);
+
+  // A short fade in; none when motion is reduced.
+  const [opacity] = useState(() => new Animated.Value(reducedMotion ? 1 : 0));
+  useEffect(() => {
+    if (reducedMotion) {
+      opacity.setValue(1);
+      return;
+    }
+    const fade = Animated.timing(opacity, { toValue: 1, duration: FADE_MS, useNativeDriver });
+    fade.start();
+    return () => fade.stop();
+  }, [opacity, reducedMotion]);
+
+  return (
+    <Animated.View
+      testID="alert-layer"
+      style={[styles.layer, { opacity }]}
+      pointerEvents={active ? 'auto' : 'none'}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+    >
+      <Pressable
+        testID="alert-backdrop"
+        accessible={false}
+        aria-hidden
+        importantForAccessibility="no"
+        onPress={dismiss}
+        style={styles.backdrop}
+      />
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.frame,
+          {
+            paddingTop: Math.max(insets.top, spacing.lg),
+            paddingBottom: Math.max(insets.bottom, spacing.lg),
+            paddingLeft: Math.max(insets.left, spacing.lg),
+            paddingRight: Math.max(insets.right, spacing.lg),
+          },
+        ]}
+      >
+        <View
+          ref={dialogRef}
+          testID="alert-dialog"
+          role="alertdialog"
+          aria-modal={active}
+          aria-labelledby={titleId}
+          aria-describedby={description ? descriptionId : undefined}
+          accessibilityViewIsModal={active}
+          tabIndex={-1}
+          style={[styles.card, shadows.lg]}
+        >
+          <View style={[styles.circle, { backgroundColor: look.tint }]}>
+            <Icon name={look.icon} size={32} color={look.color} />
+          </View>
+          <View style={styles.text}>
+            <Text variant="heading" id={titleId} accessibilityRole="header" style={styles.center}>
+              {title}
+            </Text>
+            {description ? (
+              <Text color="muted" id={descriptionId} style={styles.center}>
+                {description}
+              </Text>
+            ) : null}
+          </View>
+          {/* On phones the answer sits on top, as the thumb expects it. */}
+          <View style={[styles.actions, isWide ? styles.actionsWide : styles.actionsNarrow]}>
+            {isConfirm ? (
+              <View style={isWide ? styles.actionWide : undefined}>
+                <Button
+                  ref={cancelRef}
+                  label={cancelLabel}
+                  variant="secondary"
+                  onPress={() => onSettle(key, false)}
+                />
+              </View>
+            ) : null}
+            <View style={isWide ? styles.actionWide : undefined}>
+              <Button
+                ref={confirmRef}
+                label={confirmLabel}
+                tone={variant === 'danger' ? 'danger' : 'default'}
+                onPress={() => onSettle(key, true)}
+              />
+            </View>
+          </View>
+        </View>
+      </View>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  layer: { ...StyleSheet.absoluteFill },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: BACKDROP, cursor: 'auto' },
+  frame: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  card: {
+    width: '100%',
+    maxWidth: ALERT_MAX_WIDTH,
+    alignItems: 'center',
+    gap: spacing.lg,
+    padding: spacing.xl,
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+  },
+  circle: {
+    width: 64,
+    height: 64,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  text: { alignSelf: 'stretch', gap: spacing.sm },
+  center: { textAlign: 'center' },
+  actions: { alignSelf: 'stretch', gap: spacing.md },
+  actionsWide: { flexDirection: 'row', justifyContent: 'center' },
+  actionsNarrow: { flexDirection: 'column-reverse' },
+  actionWide: { minWidth: 140 },
+});

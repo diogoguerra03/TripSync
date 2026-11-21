@@ -1,7 +1,11 @@
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -11,10 +15,7 @@ import { TripGrid } from './TripGrid';
 import type { TripWithStatus } from './types';
 import { useTrips, type TripsResult } from './useTrips';
 
-function NewTripButton() {
-  // Not wired yet: creating trips needs auth and the trips API.
-  return <Button label="New trip" disabled accessibilityHint="Creating trips is coming soon" />;
-}
+const openNewTrip = () => router.push('/trips/new');
 
 function Section({
   title,
@@ -39,7 +40,15 @@ function Section({
  * Presentational part of the screen: everything it shows comes from props, so loading, error,
  * empty and loaded states can each be rendered without a data source.
  */
-export function MyTripsView({ upcoming, past, isLoading, error, refetch }: TripsResult) {
+export function MyTripsView({
+  upcoming,
+  past,
+  isLoading,
+  error,
+  isRefreshing,
+  refreshFailed,
+  refetch,
+}: TripsResult) {
   const hasTrips = upcoming.length + past.length > 0;
 
   let content;
@@ -58,8 +67,8 @@ export function MyTripsView({ upcoming, past, isLoading, error, refetch }: Trips
       <EmptyState
         icon={<Icon name="airplane-outline" color={colors.primary} size={32} />}
         title="No trips yet"
-        description="Plan your first adventure and invite your friends along."
-        action={<NewTripButton />}
+        description="Your next adventure starts with a name, a place and a few dates."
+        action={<Button label="Create your first trip" onPress={openNewTrip} />}
       />
     );
   } else {
@@ -79,17 +88,76 @@ export function MyTripsView({ upcoming, past, isLoading, error, refetch }: Trips
     <Screen
       title="My Trips"
       subtitle="Plan, share and relive your journeys."
-      action={!isLoading && !error && hasTrips ? <NewTripButton /> : undefined}
+      action={
+        !isLoading && !error && hasTrips ? (
+          <Button label="New trip" onPress={openNewTrip} />
+        ) : undefined
+      }
     >
+      {/* The trips below are the ones saved earlier: say whether they are being refreshed or the
+          refresh failed, so they are never mistaken for an up-to-date list. */}
+      {isRefreshing ? <Banner tone="info" message="Refreshing your trips..." /> : null}
+      {refreshFailed ? (
+        <View style={styles.staleBox}>
+          <Banner tone="error" message="Showing saved results. We couldn't refresh your trips." />
+          <Button label="Retry" variant="secondary" onPress={refetch} />
+        </View>
+      ) : null}
       {content}
     </Screen>
   );
 }
 
+/**
+ * After creating a trip the form comes back here with `?created=<id>`. The id is turned into a
+ * success toast naming the trip (taken from the loaded list, never from the URL text) and then
+ * removed from the URL, so a reload does not repeat it.
+ *
+ * Exactly one toast per creation: it has a stable id (`trip-created:<id>`, so showing it again
+ * while it is on screen only replaces it), and this screen remembers which ids it has already
+ * announced, which covers the effect running twice (strict mode), the list refreshing and the
+ * screen regaining focus.
+ */
 export function MyTripsScreen() {
-  return <MyTripsView {...useTrips()} />;
+  const trips = useTrips();
+  const toast = useToast();
+  // Untyped route params: this screen only needs to clear its own `created`.
+  const navigation = useNavigation() as unknown as {
+    setParams: (params: { created: undefined }) => void;
+  };
+  const { created } = useLocalSearchParams<{ created?: string }>();
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  // The last id taken from the URL: a lingering parameter must not bring a shown one back.
+  const [takenId, setTakenId] = useState<string | null>(null);
+  const announced = useRef(new Set<string>());
+
+  // Adjusting state while rendering (instead of in an effect) keeps the id from the first render.
+  if (created && created !== takenId) {
+    setTakenId(created);
+    setCreatedId(created);
+  }
+  useEffect(() => {
+    // The screen's own navigation object, not the global router: right after the form closes the
+    // global one can still point at the screen that is being dismissed.
+    if (created) navigation.setParams({ created: undefined });
+  }, [created, navigation]);
+
+  const createdTrip = createdId
+    ? [...trips.upcoming, ...trips.past].find((trip) => trip.id === createdId)
+    : undefined;
+  const createdName = createdTrip?.name;
+
+  useEffect(() => {
+    if (!createdId || createdName === undefined || announced.current.has(createdId)) return;
+    announced.current.add(createdId);
+    toast.success('Trip created!', { description: createdName, id: `trip-created:${createdId}` });
+    setCreatedId(null);
+  }, [createdId, createdName, toast]);
+
+  return <MyTripsView {...trips} />;
 }
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
+  staleBox: { gap: spacing.md },
 });

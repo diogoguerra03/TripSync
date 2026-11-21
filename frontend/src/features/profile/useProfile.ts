@@ -1,23 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '@/api/client';
+import { describeError } from '@/api/describeError';
 import { getMe, updateMe, type Me } from '@/api/me';
 
 export type ProfileState =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; me: Me };
 
 export type SaveResult = { ok: true } | { ok: false; message: string };
-
-/** A short, user-facing explanation. Never includes tokens or raw server internals. */
-export function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.kind === 'network') return 'Could not reach the server. Check your connection.';
-    if (error.kind === 'timeout') return 'The server took too long to respond. Try again.';
-    if (error.kind === 'session_expired') return 'Your session has expired. Please sign in again.';
-    if (error.status >= 500) return 'Something went wrong on our side. Try again later.';
-  }
-  return 'Something went wrong. Try again.';
-}
 
 /** Validation message for the displayName field from a 400 problem+json response, if any. */
 function displayNameServerError(error: unknown): string | null {

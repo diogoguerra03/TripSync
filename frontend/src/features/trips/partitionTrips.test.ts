@@ -3,11 +3,12 @@ import type { Trip } from './types';
 
 const trip = (id: string, startDate: string, endDate: string): Trip => ({
   id,
-  destination: id,
-  country: 'X',
+  name: id,
+  destinationCity: id,
+  countryCode: 'PT',
+  country: 'Portugal',
   startDate,
   endDate,
-  participantsCount: 1,
   coverColor: '#000000',
 });
 

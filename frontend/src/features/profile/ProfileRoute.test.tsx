@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react-native';
 
 import ProfileRoute from '@/app/(tabs)/profile';
+import { FeedbackProvider } from '@/components/feedback';
 import { getMe } from '@/api/me';
 import { useAuth } from '@/features/auth/AuthProvider';
 
@@ -22,14 +23,22 @@ describe('profile route', () => {
   it('a different user never sees the previous profile or its unsaved edits', async () => {
     (useAuth as jest.Mock).mockReturnValue({ user: { id: 'u1' }, signOut: jest.fn() });
     (getMe as jest.Mock).mockResolvedValue(meFor('u1', 'Ana'));
-    const view = await render(<ProfileRoute />);
+    const view = await render(
+      <FeedbackProvider>
+        <ProfileRoute />
+      </FeedbackProvider>,
+    );
     expect(screen.getByText('ana@example.com')).toBeTruthy();
 
     // Same screen instance, another user: state starts over and loads that user's profile.
     let release!: (v: unknown) => void;
     (getMe as jest.Mock).mockReturnValue(new Promise((r) => (release = r)));
     (useAuth as jest.Mock).mockReturnValue({ user: { id: 'u2' }, signOut: jest.fn() });
-    await view.rerender(<ProfileRoute />);
+    await view.rerender(
+      <FeedbackProvider>
+        <ProfileRoute />
+      </FeedbackProvider>,
+    );
     expect(screen.queryByText('ana@example.com')).toBeNull();
     expect(screen.getByText('Loading your profile')).toBeTruthy();
 

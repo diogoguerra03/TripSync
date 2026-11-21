@@ -1,4 +1,4 @@
-import { useRef, useState, type Ref } from 'react';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -19,6 +19,12 @@ type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
   hint?: string;
   /** Adds a show/hide toggle. Implies secureTextEntry while hidden. */
   passwordToggle?: boolean;
+  /** Small caption under the input, right-aligned (e.g. "1,950 / 2,000"). Not announced on change. */
+  counter?: string;
+  /** Draws the counter as an error (over the limit). */
+  counterInvalid?: boolean;
+  /** Element inside the input row after the text (e.g. a calendar button). */
+  right?: ReactNode;
   ref?: Ref<TextInputInstance>;
 };
 
@@ -28,6 +34,10 @@ export function TextField({
   error,
   hint,
   passwordToggle = false,
+  counter,
+  counterInvalid = false,
+  right,
+  multiline,
   secureTextEntry,
   editable = true,
   ref,
@@ -66,6 +76,7 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-label={label}
           secureTextEntry={hidden}
+          multiline={multiline}
           editable={editable}
           placeholderTextColor={colors.muted}
           onFocus={(e) => {
@@ -76,7 +87,7 @@ export function TextField({
             setFocused(false);
             onBlur?.(e);
           }}
-          style={styles.input}
+          style={[styles.input, multiline && styles.multiline]}
         />
         {passwordToggle ? (
           <Pressable
@@ -90,6 +101,7 @@ export function TextField({
             </Text>
           </Pressable>
         ) : null}
+        {right}
       </View>
       {error ? (
         <Text variant="caption" color="error" role="alert" accessibilityLiveRegion="assertive">
@@ -98,6 +110,11 @@ export function TextField({
       ) : hint ? (
         <Text variant="caption" color="muted">
           {hint}
+        </Text>
+      ) : null}
+      {counter ? (
+        <Text variant="caption" color={counterInvalid ? 'error' : 'muted'} style={styles.counter}>
+          {counter}
         </Text>
       ) : null}
     </View>
@@ -127,6 +144,8 @@ const styles = StyleSheet.create({
     // The row draws the focus ring, so drop the browser's own outline.
     outlineWidth: 0,
   },
+  multiline: { minHeight: 112, paddingVertical: spacing.md, textAlignVertical: 'top' },
+  counter: { textAlign: 'right' },
   toggle: {
     minHeight: MIN_TOUCH,
     minWidth: MIN_TOUCH,

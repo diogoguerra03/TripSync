@@ -1,4 +1,4 @@
-import { formatDateRange, formatParticipants } from './format';
+import { formatDateRange, formatLongDate, formatShortDate } from './format';
 
 describe('formatDateRange', () => {
   it('omits the start year when both dates are in the same year', () => {
@@ -20,9 +20,15 @@ describe('formatDateRange', () => {
   });
 });
 
-describe('formatParticipants', () => {
-  it('pluralizes', () => {
-    expect(formatParticipants(1)).toBe('1 traveler');
-    expect(formatParticipants(4)).toBe('4 travelers');
+describe('formatShortDate / formatLongDate', () => {
+  it('echoes a date with its weekday', () => {
+    expect(formatShortDate('2027-03-12')).toBe('Fri 12 Mar 2027');
+    expect(formatShortDate('2028-02-29')).toBe('Tue 29 Feb 2028');
+    expect(formatLongDate({ y: 2027, m: 3, d: 12 })).toBe('Friday 12 March 2027');
+  });
+
+  it('is null for text that is not a date', () => {
+    expect(formatShortDate('2027-02-29')).toBeNull();
+    expect(formatShortDate('12/03/2027')).toBeNull();
   });
 });

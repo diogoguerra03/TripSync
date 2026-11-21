@@ -1,4 +1,4 @@
-import { parseDateRange } from './dates';
+import { parseDateRange, parseIsoParts, weekdayOf, type IsoParts } from './dates';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -21,6 +21,41 @@ export function formatDateRange(startIso: string, endIso: string): string {
   return `${formatDay(range.start, !sameYear)} - ${formatDay(range.end, true)}`;
 }
 
-export function formatParticipants(count: number): string {
-  return `${count} ${count === 1 ? 'traveler' : 'travelers'}`;
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+
+export { WEEKDAYS };
+
+/** e.g. "Fri 12 Mar 2027" for an echo under a date field, or null when `iso` is not a date. */
+export function formatShortDate(iso: string): string | null {
+  const p = parseIsoParts(iso);
+  if (!p) return null;
+  return `${WEEKDAYS[weekdayOf(p)]} ${p.d} ${MONTHS[p.m - 1]} ${p.y}`;
+}
+
+/** e.g. "Friday 12 March 2027", the spoken form used as an accessibility label. */
+export function formatLongDate(p: IsoParts): string {
+  return `${WEEKDAY_NAMES[weekdayOf(p)]} ${p.d} ${MONTH_NAMES[p.m - 1]} ${p.y}`;
 }

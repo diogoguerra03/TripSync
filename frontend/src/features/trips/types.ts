@@ -1,18 +1,17 @@
-import type { ImageSourcePropType } from 'react-native';
-
 export type TripStatus = 'upcoming' | 'past';
 
 export type Trip = {
   id: string;
-  destination: string;
+  name: string;
+  destinationCity: string;
+  /** ISO 3166-1 alpha-2 code as the API stores it. */
+  countryCode: string;
+  /** English country name for display (falls back to the code). */
   country: string;
   /** Calendar dates as ISO `YYYY-MM-DD` (no time zone). */
   startDate: string;
   endDate: string;
-  participantsCount: number;
-  /** Optional cover image (bundled asset now, remote `{ uri }` once the API provides one). */
-  coverImage?: ImageSourcePropType;
-  /** Fallback background when there is no (or a broken) cover image. */
+  /** Background of the cover; chosen from the trip id so a trip always looks the same. */
   coverColor: string;
 };
 

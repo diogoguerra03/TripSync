@@ -19,8 +19,19 @@ jest.mock('expo-router', () => {
   }) {
     return guard ? <>{children}</> : null;
   };
-  Stack.Screen = function Screen({ name }: { name: string }) {
-    return <RNText>{`screen:${name}`}</RNText>;
+  Stack.Screen = function Screen({
+    name,
+    options,
+  }: {
+    name: string;
+    options?: { presentation?: string };
+  }) {
+    return (
+      <>
+        <RNText>{`screen:${name}`}</RNText>
+        {options?.presentation ? <RNText>{`${name}:${options.presentation}`}</RNText> : null}
+      </>
+    );
   };
   return { Stack, SplashScreen: { hideAsync: jest.fn().mockResolvedValue(undefined) } };
 });
@@ -57,6 +68,8 @@ describe('RootNavigator', () => {
     setStatus('signedIn');
     await render(<RootNavigator />);
     expect(screen.getByText('screen:(tabs)')).toBeTruthy();
+    // The New trip dialog lives outside the tabs, but behind the same signed-in guard.
+    expect(screen.getByText('screen:trips/new')).toBeTruthy();
     expect(screen.queryByText('screen:(auth)')).toBeNull();
     expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
   });
@@ -66,6 +79,15 @@ describe('RootNavigator', () => {
     await render(<RootNavigator />);
     expect(screen.getByText('screen:(auth)')).toBeTruthy();
     expect(screen.queryByText('screen:(tabs)')).toBeNull();
+    expect(screen.queryByText('screen:trips/new')).toBeNull();
     expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('presents New trip as a transparent modal, so My Trips stays visible behind it', async () => {
+    setStatus('signedIn');
+    await render(<RootNavigator />);
+    expect(screen.getByText('trips/new:transparentModal')).toBeTruthy();
+    // The tabs are an ordinary screen.
+    expect(screen.queryByText(/^\(tabs\):/)).toBeNull();
   });
 });
