@@ -24,6 +24,6 @@
       "bundler": "metro",
       "output": "static"
     },
-    "plugins": ["expo-router", "expo-status-bar"]
+    "plugins": ["expo-router", "expo-status-bar", "@react-native-vector-icons/ionicons"]
   }
 }

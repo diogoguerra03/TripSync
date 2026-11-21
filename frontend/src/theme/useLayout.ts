@@ -1,0 +1,43 @@
+import { useSyncExternalStore } from 'react';
+import { useWindowDimensions } from 'react-native';
+
+import { spacing } from './spacing';
+
+export const SIDEBAR_WIDTH = 248;
+export const MAX_CONTENT_WIDTH = 1120;
+/** Window width from which the sidebar replaces the bottom tab bar. */
+const WIDE_BREAKPOINT = 768;
+
+const subscribe = () => () => {};
+
+/**
+ * False while rendering on the server (static export) and during web hydration, true afterwards.
+ * Always true on native, where there is no hydration.
+ */
+export function useIsReady() {
+  return useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * Responsive layout switches. The server has no window, so the static HTML is always the mobile
+ * layout; the first client render must match it, and only afterwards can we switch to the wide
+ * layout. Every component that depends on the window width must read it from here, not from
+ * `useWindowDimensions`, to avoid hydration mismatches.
+ */
+export function useLayout() {
+  const { width } = useWindowDimensions();
+  const isReady = useIsReady();
+  const isWide = isReady && width >= WIDE_BREAKPOINT;
+  return {
+    /** True when the sidebar navigation is used (wide web / tablet). */
+    isWide,
+    /** False only on the server and during web hydration, when `isWide` is not known yet. */
+    isReady,
+    /** Horizontal page padding. */
+    padding: isWide ? spacing.xl : spacing.lg,
+  };
+}

@@ -3,7 +3,7 @@
 Collaborative group trip planning for Android, iOS and Web. See [PLAN.md](PLAN.md) for the full
 product plan and roadmap (written in Portuguese).
 
-> Status: initial project setup only. No authentication or business features yet.
+> Status: early frontend prototype. Trips are mock data only; there is no authentication or trips API yet.
 
 ## Stack
 
@@ -28,7 +28,7 @@ tripsync/
 
 - [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2
 - JDK 21 (`JAVA_HOME` set). Maven is not needed: use the included `./mvnw`
-- Node.js 20+ and npm
+- Node.js 20+ and [pnpm](https://pnpm.io/installation) 10 (`corepack enable` works)
 - Optional: Android Studio emulator / Xcode simulator / Expo Go on a phone
 
 ## Run locally
@@ -45,23 +45,50 @@ docker compose up -d db
 cd backend && ./mvnw spring-boot:run         # Windows: mvnw.cmd spring-boot:run
 
 # 4. Frontend (new terminal)
-cd frontend && npm install && npm run web    # or: npm start, npm run android, npm run ios
+cd frontend && pnpm install && pnpm web        # or: pnpm start, pnpm android, pnpm ios
 ```
 
-Check it works: `curl http://localhost:8080/api/v1/health` returns `{"status":"UP"}`, and the home
-screen shows "API: online". `http://localhost:8080/actuator/health` also reports database status.
+Check it works: `curl http://localhost:8080/api/v1/health` returns `{"status":"UP"}`, and the API
+status badge shows "online" (in the sidebar on wide screens, on the Profile screen on phones).
+`http://localhost:8080/actuator/health` also reports database status.
 
 On a physical device or Android emulator, `localhost` is not your computer: set
 `EXPO_PUBLIC_API_URL` in `frontend/.env` to your LAN IP (or `http://10.0.2.2:8080` on the Android
 emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 
+## Current screens
+
+- **My Trips** (`/`): trips split into Upcoming and Past, as responsive cards (1 to 3 columns). Data
+  is typed **mock data** (`frontend/src/features/trips/mockTrips.ts`); status is derived from the
+  dates. The "New trip" button is disabled for now. There is no authentication yet.
+- **Profile** (`/profile`): placeholder. Shows the API status badge on phones.
+- **Navigation**: left sidebar (brand, links, API status badge) from 768px wide, bottom tab bar on
+  phones.
+
 ## Useful commands
 
-| Where     | Command                                              |
-| --------- | ---------------------------------------------------- |
-| backend   | `./mvnw verify` (compile + tests)                    |
-| frontend  | `npm run lint`, `npm run typecheck`, `npm run format` |
-| database  | `docker compose down` (keeps data) / `down -v` (wipes data) |
+| Where    | Command                                                                  |
+| -------- | ------------------------------------------------------------------------ |
+| backend  | `./mvnw verify` (compile + tests)                                        |
+| frontend | `pnpm start` / `pnpm web` / `pnpm android` / `pnpm ios` (dev server)     |
+| frontend | `pnpm typecheck`, `pnpm lint`, `pnpm format:check` (`pnpm format` fixes) |
+| frontend | `pnpm test` (Jest, `jest-expo` preset)                                   |
+| database | `docker compose down` (keeps data) / `down -v` (wipes data)              |
+
+Frontend unit tests are pure-function tests: date parsing and trip status (`dates`), date and
+participant formatting (`format`), upcoming/past partition and sorting (`partitionTrips`) and the
+grid column breakpoints (`columnsFor`). There are no component or end-to-end tests yet.
+
+## Icons
+
+Icons use [`@react-native-vector-icons/ionicons`](https://github.com/oblador/react-native-vector-icons)
+14.0.0 with `expo-font` ~58.0.12, not `@expo/vector-icons`, which the Expo docs mark as to be
+deprecated and not recommended ([Expo Vector Icons guide](https://docs.expo.dev/guides/icons/),
+[migration post](https://expo.dev/blog/moving-away-from-expo-vector-icons)). The package loads its
+font through `expo-font` at runtime, so it needs no config plugin and works in Expo Go and on web
+(dynamic loading is supported on Expo SDK 52 and later; see its
+[Expo setup guide](https://github.com/oblador/react-native-vector-icons/blob/master/docs/SETUP-EXPO.md)).
+Current project: Expo SDK 58 (`expo` ~58.0.26).
 
 ## Configuration notes
 
