@@ -246,6 +246,16 @@ class UserControllerTest {
     }
 
     @Test
+    void wrongJsonTypeNamesTheFieldWithoutEchoingTheValue() throws Exception {
+        mockMvc.perform(patch("/api/v1/me").with(token(ME, "me@example.com"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":123456}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("displayName"))
+                .andExpect(jsonPath("$.errors[0].message").value("must be a string"))
+                .andExpect(content().string(not(containsString("123456"))));
+    }
+
+    @Test
     void validationErrorReportsFieldOnly() throws Exception {
         mockMvc.perform(patch("/api/v1/me").with(token(ME, "me@example.com"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"  \"}"))

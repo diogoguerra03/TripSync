@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,9 +30,12 @@ class ApplicationContextSecurityTest {
     @Autowired
     private MockMvc mockMvc;
 
-    // UserService needs JPA, which this offline test excludes.
+    // UserService and TripService need JPA, which this offline test excludes.
     @MockitoBean
     private UserService userService;
+
+    @MockitoBean
+    private TripService tripService;
 
     @Autowired
     private JwtDecoder jwtDecoder;
