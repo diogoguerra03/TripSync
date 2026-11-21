@@ -38,9 +38,11 @@ target/
 !.mvn/wrapper/maven-wrapper.properties
 !.mvn/wrapper/maven-wrapper.jar
 
-# Claude / AI tooling
-.claude/
-**/.claude/
+# Claude Code
+**/.claude/*
+!.claude/agents/
+.claude/agents/*
+!.claude/agents/*.md
 
 # IDE / Editors
 .idea/
