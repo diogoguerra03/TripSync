@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Text } from '@/components/Text';
 import { colors, MIN_TOUCH, radii, shadows, spacing } from '@/theme';
 
-import type { ToastInternal } from './toastContext';
 import type { ToastItem } from './toastState';
+import { timeLeft } from './toastState';
 import { ANIMATION_MS } from './toastTypes';
 import { variantStyles } from './variants';
 
@@ -17,31 +17,31 @@ const SLIDE = -8;
 
 type ToastProps = {
   item: ToastItem;
-  timing: ToastInternal['timing'];
   /** Start the exit animation. */
   onDismiss: (id: string) => void;
-  /** The exit animation is over: take it off the screen. */
-  onGone: (id: string) => void;
+  /** The pointer or focus entered (true) or left (false) the toast. */
+  onHold: (id: string, source: 'hover' | 'focus', value: boolean) => void;
   reducedMotion: boolean;
-  /** False while the app is in the background: the clock waits. */
-  appActive: boolean;
 };
 
-/**
- * One toast. It owns its clock: a timed toast dismisses itself after `duration`, unless the pointer
- * is over it, focus is inside it or the app is in the background, which pause the clock (and the
- * progress bar). Persistent toasts have neither clock nor bar. Every timer and animation is
- * cleaned up when it leaves or unmounts.
- */
-export function Toast({ item, timing, onDismiss, onGone, reducedMotion, appActive }: ToastProps) {
-  const { id, title, description, variant, duration, rev, leaving } = item;
-  const look = variantStyles[variant];
-  const isError = variant === 'error';
-  const timed = duration !== null;
+/** How much of its lifetime a toast has left, 0 to 1. */
+function fractionLeft(item: ToastItem): number {
+  const left = timeLeft(item, Date.now());
+  if (left === null || !item.duration) return 1;
+  return Math.min(1, Math.max(0, left / item.duration));
+}
 
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const paused = hovered || focused || !appActive;
+/**
+ * One toast, drawn from the state it is given: it owns no clock and no timer. The provider keeps
+ * the time left and the pause state (hover and focus are reported to it), and removes the toast
+ * after its exit animation; this component only animates: the entrance and exit, and a progress
+ * bar that is derived from the stored time left, so a toast that appears in another viewport
+ * (this one just mounted) continues from where it was, and a paused one stands still.
+ */
+export function Toast({ item, onDismiss, onHold, reducedMotion }: ToastProps) {
+  const { id, title, description, variant, duration, leaving, remaining, since } = item;
+  const look = variantStyles[variant];
+  const timed = duration !== null;
 
   // Entrance and exit: opacity, plus a short slide unless motion is reduced.
   const [fresh] = useState(() => Date.now() - item.createdAt < FRESH_MS);
@@ -71,67 +71,50 @@ export function Toast({ item, timing, onDismiss, onGone, reducedMotion, appActiv
       }),
     ]);
     animation.start();
-    const done = setTimeout(() => onGone(id), ANIMATION_MS);
-    return () => {
-      animation.stop();
-      clearTimeout(done);
-    };
-  }, [leaving, id, onGone, opacity, offset, reducedMotion]);
+    return () => animation.stop();
+  }, [leaving, opacity, offset, reducedMotion]);
 
-  // The clock. `remaining` survives pauses and a move to another viewport (see `timing`).
-  const [progress] = useState(() => new Animated.Value(1));
-  const remaining = useRef(duration ?? 0);
-  const seenRev = useRef<number | null>(null);
+  // The progress bar follows the stored clock: it starts from the time left right now whenever
+  // the clock starts, stops or is replaced (and when this toast is first drawn), runs down while
+  // the clock runs and stands still while it is paused.
+  const [progress] = useState(() => new Animated.Value(fractionLeft(item)));
   useEffect(() => {
-    if (duration === null || leaving) return;
-    if (seenRev.current !== rev) {
-      // First run, or replaced by a toast with the same id: a full lifetime (unless this is the
-      // same toast moving to another viewport, which carries on with the time it had left).
-      const kept = seenRev.current === null ? timing.current.get(id) : undefined;
-      remaining.current = kept && kept.rev === rev ? kept.remaining : duration;
-      seenRev.current = rev;
-    }
-    if (paused) return;
-    const store = timing.current;
-    const startedAt = Date.now();
-    const timer = setTimeout(() => onDismiss(id), remaining.current);
-    let bar: Animated.CompositeAnimation | undefined;
-    if (!reducedMotion) {
-      progress.setValue(remaining.current / duration);
-      bar = Animated.timing(progress, {
-        toValue: 0,
-        duration: remaining.current,
-        easing: Easing.linear,
-        useNativeDriver,
-      });
-      bar.start();
-    }
-    return () => {
-      clearTimeout(timer);
-      bar?.stop();
-      remaining.current = Math.max(0, remaining.current - (Date.now() - startedAt));
-      store.set(id, { rev, remaining: remaining.current });
-    };
-  }, [duration, id, leaving, onDismiss, paused, progress, reducedMotion, rev, timing]);
+    if (!duration || reducedMotion) return;
+    const left = timeLeft({ remaining, since }, Date.now()) ?? 0;
+    progress.setValue(Math.min(1, left / duration));
+    if (leaving || since === null || left <= 0) return;
+    const bar = Animated.timing(progress, {
+      toValue: 0,
+      duration: left,
+      easing: Easing.linear,
+      useNativeDriver,
+    });
+    bar.start();
+    return () => bar.stop();
+  }, [duration, leaving, reducedMotion, remaining, since, progress]);
+
+  // Whatever held the clock here (a pointer, focus) is gone when this toast is no longer drawn
+  // (it moved to another viewport, or left): release it, or the toast could never expire.
+  useEffect(
+    () => () => {
+      onHold(id, 'hover', false);
+      onHold(id, 'focus', false);
+    },
+    [id, onHold],
+  );
 
   return (
     <Animated.View
       style={{ opacity, transform: [{ translateY: offset }] }}
+      // Not a live region: what is announced, and how, is the provider's business (the persistent
+      // live regions on the web, `announceForAccessibility` natively), so nothing is read twice.
       testID={`toast-${id}`}
-      // Web: a live region, announced without taking focus. (Native announces from the provider.)
-      {...(Platform.OS === 'web'
-        ? {
-            role: isError ? 'alert' : 'status',
-            'aria-live': isError ? 'assertive' : 'polite',
-            'aria-atomic': true,
-          }
-        : {})}
     >
       <View
         testID={`toast-card-${id}`}
         style={[styles.card, shadows.md]}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
+        onPointerEnter={() => onHold(id, 'hover', true)}
+        onPointerLeave={() => onHold(id, 'hover', false)}
       >
         <View style={styles.row}>
           <View style={[styles.circle, { backgroundColor: look.tint }]}>
@@ -151,8 +134,8 @@ export function Toast({ item, timing, onDismiss, onGone, reducedMotion, appActiv
             accessibilityRole="button"
             accessibilityLabel="Dismiss notification"
             onPress={() => onDismiss(id)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onFocus={() => onHold(id, 'focus', true)}
+            onBlur={() => onHold(id, 'focus', false)}
             style={({ pressed }) => [styles.close, pressed && styles.closePressed]}
           >
             <Icon name="close" size={20} color={colors.muted} />

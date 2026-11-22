@@ -1,5 +1,6 @@
 import {
   initialToastState,
+  timeLeft,
   toastReducer,
   type NewToast,
   type ToastAction,
@@ -38,7 +39,7 @@ describe('toastReducer', () => {
   it('promotes the oldest queued toast when one is removed', () => {
     const state = run([
       ...['a', 'b', 'c', 'd', 'e'].map((id) => show(id)),
-      { type: 'remove', id: 'b' },
+      { type: 'remove', id: 'b', now: 0 },
     ]);
     expect(ids(state.active)).toEqual(['a', 'c', 'd']);
     expect(ids(state.queue)).toEqual(['e']);
@@ -153,5 +154,90 @@ describe('toastReducer', () => {
       expect(toastReducer(next, show('stale', 4_500, before.generation))).toBe(next);
       expect(toastReducer(next, { type: 'dismissAll', generation: before.generation })).toBe(next);
     });
+  });
+});
+
+/** The clocks live in the state: a viewport only draws them. */
+describe('toast clocks', () => {
+  const at = (now: number, id: string, duration: number | null = 4_000): ToastAction => ({
+    type: 'show',
+    generation: 1,
+    toast: { ...toast(id, duration), createdAt: now },
+  });
+  const hold = (
+    id: string,
+    source: 'hover' | 'focus',
+    value: boolean,
+    now: number,
+  ): ToastAction => ({ type: 'hold', id, source, value, now });
+  const find = (state: ToastState, id: string) => state.active.find((t) => t.id === id)!;
+
+  it('a shown toast starts running with its whole lifetime; a persistent one has no clock', () => {
+    const state = run([at(1_000, 'a'), at(1_000, 'p', null)]);
+    expect(find(state, 'a')).toMatchObject({ remaining: 4_000, since: 1_000 });
+    expect(timeLeft(find(state, 'a'), 2_500)).toBe(2_500);
+    expect(find(state, 'p')).toMatchObject({ remaining: null, since: null });
+    expect(timeLeft(find(state, 'p'), 9_999)).toBeNull();
+  });
+
+  it('hover pauses it, keeping the time left, and leaving resumes from there', () => {
+    let state = run([at(0, 'a'), hold('a', 'hover', true, 3_000)]);
+    expect(find(state, 'a')).toMatchObject({ remaining: 1_000, since: null, hovered: true });
+    expect(timeLeft(find(state, 'a'), 50_000)).toBe(1_000);
+    state = run([hold('a', 'hover', false, 60_000)], state);
+    expect(find(state, 'a')).toMatchObject({ remaining: 1_000, since: 60_000 });
+  });
+
+  it('hover and focus are separate reasons: it runs again only when both are gone', () => {
+    let state = run([at(0, 'a'), hold('a', 'hover', true, 1_000), hold('a', 'focus', true, 2_000)]);
+    state = run([hold('a', 'hover', false, 3_000)], state);
+    expect(find(state, 'a').since).toBeNull();
+    state = run([hold('a', 'focus', false, 4_000)], state);
+    expect(find(state, 'a')).toMatchObject({ remaining: 3_000, since: 4_000 });
+  });
+
+  it('a hold that changes nothing returns the very same state (no re-render)', () => {
+    const state = run([at(0, 'a')]);
+    expect(toastReducer(state, hold('a', 'hover', false, 10))).toBe(state);
+    expect(toastReducer(state, hold('missing', 'hover', true, 10))).toBe(state);
+  });
+
+  it('the app in the background stops every clock and bringing it back starts them again', () => {
+    let state = run([
+      at(0, 'a'),
+      at(0, 'b', 10_000),
+      { type: 'appActive', active: false, now: 1_000 },
+    ]);
+    expect(state.appActive).toBe(false);
+    expect(find(state, 'a')).toMatchObject({ remaining: 3_000, since: null });
+    expect(find(state, 'b')).toMatchObject({ remaining: 9_000, since: null });
+    // A toast shown while the app is in the background waits as well.
+    state = run([at(5_000, 'c')], state);
+    expect(find(state, 'c')).toMatchObject({ remaining: 4_000, since: null });
+    state = run([{ type: 'appActive', active: true, now: 30_000 }], state);
+    expect(find(state, 'a')).toMatchObject({ remaining: 3_000, since: 30_000 });
+    expect(find(state, 'c')).toMatchObject({ remaining: 4_000, since: 30_000 });
+    expect(toastReducer(state, { type: 'appActive', active: true, now: 31_000 })).toBe(state);
+  });
+
+  it('a replaced toast gets a full lifetime again but keeps the user holding it', () => {
+    const state = run([at(0, 'a'), hold('a', 'hover', true, 1_000), at(2_000, 'a')]);
+    expect(find(state, 'a')).toMatchObject({ remaining: 4_000, since: null, hovered: true });
+  });
+
+  it('a waiting toast has no running clock; it starts when it gets a slot', () => {
+    const many = ['a', 'b', 'c', 'd'].map((id) => at(0, id));
+    let state = run(many);
+    expect(state.queue[0]).toMatchObject({ id: 'd', remaining: 4_000, since: null });
+    state = run([{ type: 'remove', id: 'a', now: 9_000 }], state);
+    expect(find(state, 'd')).toMatchObject({ remaining: 4_000, since: 9_000 });
+  });
+
+  it('survives a session change: the app is still in the background', () => {
+    const state = run([
+      { type: 'appActive', active: false, now: 0 },
+      { type: 'session', key: 'u2' },
+    ]);
+    expect(state.appActive).toBe(false);
   });
 });

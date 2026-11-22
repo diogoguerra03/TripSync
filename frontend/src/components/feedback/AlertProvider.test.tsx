@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { useEffect } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { useEffect, useLayoutEffect } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
 
 import { colors } from '@/theme';
@@ -209,7 +209,10 @@ describe('alert', () => {
 
     const loose = await ask('alert', { variant: 'info', title: 'Loose' });
     await screen.findByText('Loose');
-    await fireEvent.press(screen.getByTestId('alert-backdrop', { includeHiddenElements: true }));
+    // (The answered dialog may still be fading out: the open one is the last.)
+    await fireEvent.press(
+      screen.getAllByTestId('alert-backdrop', { includeHiddenElements: true }).at(-1)!,
+    );
     await flush();
     expect(loose.settled).toEqual([undefined]);
   });
@@ -472,5 +475,147 @@ describe('lifecycle', () => {
     await view.rerender(tree());
     expect(screen.getByText('Discard changes?')).toBeTruthy();
     expect(a.settled).toEqual([]);
+  });
+});
+
+describe('a closure of the previous session, around the session change', () => {
+  type Sink = { confirm?: boolean; alert?: true };
+  /** Calls a stale API in the same commit in which the session changes (the provider is above it). */
+  function StaleCaller({
+    stale,
+    when,
+    sink,
+  }: {
+    stale: AlertApi | null;
+    when: 'layout' | 'passive';
+    sink: Sink;
+  }) {
+    const call = () => {
+      if (!stale) return;
+      void stale.confirm(warn).then((v) => (sink.confirm = v));
+      void stale.alert({ ...warn, title: 'Stale alert' }).then(() => (sink.alert = true));
+    };
+    useLayoutEffect(() => {
+      if (when === 'layout') call();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [stale]);
+    useEffect(() => {
+      if (when === 'passive') call();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [stale]);
+    return null;
+  }
+  const withCaller = (stale: AlertApi | null, when: 'layout' | 'passive', sink: Sink) => (
+    <FeedbackProvider>
+      <Grab />
+      <StaleCaller stale={stale} when={when} sink={sink} />
+    </FeedbackProvider>
+  );
+  const layerGone = () =>
+    waitFor(() =>
+      expect(screen.queryByTestId('alert-layer', { includeHiddenElements: true })).toBeNull(),
+    );
+
+  const original = Platform.OS;
+  const realWindow = (globalThis as { window?: unknown }).window;
+  afterEach(() => {
+    Platform.OS = original;
+    (globalThis as { window?: unknown }).window = realWindow;
+  });
+
+  describe.each(['ios', 'web'] as const)('on %s', (platform) => {
+    beforeEach(() => {
+      Platform.OS = platform;
+      if (platform === 'web') (globalThis as { window?: unknown }).window = new EventTarget();
+    });
+
+    it.each(['layout', 'passive'] as const)(
+      'a stale confirm and alert made from a %s effect of the commit that changes the session resolve without ever showing',
+      async (when) => {
+        const sink: Sink = {};
+        const view = await render(withCaller(null, when, sink));
+        const stale = held.alerts!;
+        mockAuth = { status: 'signedIn', user: { id: 'user-b' } };
+        await view.rerender(withCaller(stale, when, sink));
+        await flush();
+        // "No" for the confirmation, and the alert's promise is over too.
+        expect(sink.confirm).toBe(false);
+        expect(sink.alert).toBe(true);
+        // Nothing on screen, nothing to block the app (the web app is only inert while a dialog is
+        // in the state), and no dialog entry of any kind left over.
+        expect(screen.queryByText('Discard changes?')).toBeNull();
+        expect(screen.queryByText('Stale alert')).toBeNull();
+        expect(screen.queryByTestId('alert-layer', { includeHiddenElements: true })).toBeNull();
+        expect(screen.queryByTestId('alert-dialog', { includeHiddenElements: true })).toBeNull();
+        expect(screen.queryByTestId('alert-modal', { includeHiddenElements: true })).toBeNull();
+
+        // And the provider is healthy: the new session's own dialogs open and close as usual.
+        const fresh = await ask('confirm', { ...warn, title: 'Fresh' });
+        await screen.findByText('Fresh');
+        await press('Discard changes');
+        expect(fresh.settled).toEqual([true]);
+        await layerGone();
+      },
+    );
+
+    it('a dialog open for user A is gone for user B, and nothing is left on screen', async () => {
+      const view = await render(tree());
+      const a = await ask('confirm', warn);
+      await screen.findByText('Discard changes?');
+      mockAuth = { status: 'signedIn', user: { id: 'user-b' } };
+      await view.rerender(tree());
+      await flush();
+      expect(a.settled).toEqual([false]);
+      expect(screen.queryByTestId('alert-layer', { includeHiddenElements: true })).toBeNull();
+    });
+  });
+});
+
+describe('exit animation', () => {
+  const gone = () =>
+    waitFor(() =>
+      expect(screen.queryByTestId('alert-layer', { includeHiddenElements: true })).toBeNull(),
+    );
+
+  it('the answer is given at once; the dialog fades out inert and hidden, then leaves', async () => {
+    await render(tree());
+    const asked = await ask('confirm', warn);
+    await screen.findByText('Discard changes?');
+    await press('Keep editing');
+    // Promise settled immediately, before the exit animation could have ended.
+    expect(asked.settled).toEqual([false]);
+    const [ghost] = screen.getAllByTestId('alert-layer', { includeHiddenElements: true });
+    expect(ghost).toBeTruthy();
+    expect(ghost.props.pointerEvents).toBe('none');
+    expect(ghost.props.importantForAccessibility).toBe('no-hide-descendants');
+    // Hidden from assistive technology and from the default queries: it is only a picture.
+    expect(screen.queryByText('Discard changes?')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
+    await gone();
+  });
+
+  it('does not block the next dialog, which is the active one while the old one fades', async () => {
+    await render(tree());
+    await ask('confirm', { ...warn, title: 'First' });
+    await screen.findByText('First');
+    await press('Keep editing');
+    const second = await ask('confirm', { ...warn, title: 'Second' });
+    await screen.findByText('Second');
+    const dialogs = screen.getAllByTestId('alert-dialog', { includeHiddenElements: true });
+    expect(dialogs.at(-1)!.props.accessibilityViewIsModal).toBe(true);
+    await press('Discard changes');
+    expect(second.settled).toEqual([true]);
+    await gone();
+  });
+
+  it('with reduced motion the dialog is taken off at once, with no fade', async () => {
+    (AccessibilityInfo.isReduceMotionEnabled as jest.Mock).mockResolvedValue(true);
+    await render(tree());
+    await flush();
+    await ask('confirm', warn);
+    await screen.findByText('Discard changes?');
+    await press('Keep editing');
+    await flush();
+    expect(screen.queryByTestId('alert-layer', { includeHiddenElements: true })).toBeNull();
   });
 });

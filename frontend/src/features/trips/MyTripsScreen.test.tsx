@@ -9,7 +9,7 @@ import { listTrips, type TripDto } from '@/api/trips';
 
 import { FeedbackProvider } from '@/components/feedback';
 
-import { MyTripsScreen } from './MyTripsScreen';
+import { CREATED_NOTICE_WAIT_MS, MyTripsScreen } from './MyTripsScreen';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
 jest.mock('@/api/trips', () => ({ listTrips: jest.fn() }));
@@ -320,6 +320,63 @@ describe('My Trips', () => {
       await screen.findByText('Spring in Lisbon');
       expect(toasts()).toHaveLength(0);
       expect(mockSetParams).not.toHaveBeenCalled();
+    });
+
+    describe('a bounded wait for the trip (no late or unrelated notifications)', () => {
+      const LATE = dto('z', 'Late arrival', 'Porto', 'PT', '2027-05-01', '2027-05-04');
+      beforeEach(() => {
+        // Here the timers are faked too: the wait is ten seconds.
+        jest.useRealTimers();
+        jest.useFakeTimers({ now: new Date(2026, 5, 15, 12, 0, 0) });
+        (useLocalSearchParams as jest.Mock).mockReturnValue({ created: 'z' });
+      });
+      const elapse = (ms: number) =>
+        act(async () => {
+          await jest.advanceTimersByTimeAsync(ms);
+        });
+      const refetchWith = async (trips: TripDto[]) => {
+        listMock.mockResolvedValue(trips);
+        await act(async () => {
+          await client.invalidateQueries();
+        });
+      };
+
+      it('shows the toast once when the trip appears in time', async () => {
+        listMock.mockResolvedValue(TRIPS);
+        await renderScreen();
+        await elapse(CREATED_NOTICE_WAIT_MS - 2_000);
+        expect(toasts()).toHaveLength(0);
+        await refetchWith([...TRIPS, LATE]);
+        expect(await screen.findByTestId('toast-trip-created:z')).toBeTruthy();
+        // The wait is over once it has been shown: nothing more happens, ever.
+        await elapse(CREATED_NOTICE_WAIT_MS * 3);
+        await refetchWith([...TRIPS, LATE]);
+        expect(toasts()).toHaveLength(1);
+      });
+
+      it('does not show it when the trip only appears after the wait, nor after any later refetch', async () => {
+        listMock.mockResolvedValue(TRIPS);
+        await renderScreen();
+        await elapse(CREATED_NOTICE_WAIT_MS + 500);
+        await refetchWith([...TRIPS, LATE]);
+        expect(await screen.findByText('Late arrival')).toBeTruthy();
+        expect(toasts()).toHaveLength(0);
+        await refetchWith([...TRIPS, LATE]);
+        await act(async () => setFocused(false));
+        await act(async () => setFocused(true));
+        expect(toasts()).toHaveLength(0);
+      });
+
+      it('does not show it after the user left the screen, even if the trip then appears', async () => {
+        listMock.mockResolvedValue(TRIPS);
+        await renderScreen();
+        await elapse(1_000);
+        await act(async () => setFocused(false)); // went to another tab
+        await act(async () => setFocused(true)); // and came back
+        await refetchWith([...TRIPS, LATE]);
+        expect(await screen.findByText('Late arrival')).toBeTruthy();
+        expect(toasts()).toHaveLength(0);
+      });
     });
 
     describe('exactly once', () => {

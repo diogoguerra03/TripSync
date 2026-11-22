@@ -132,13 +132,23 @@ type Options = {
   locked: boolean;
   /** The element to focus on open (a ref to it); by default the first form control. */
   initialFocus?: RefObject<unknown>;
-  /** What to focus on close; by default the last element that had focus outside the dialogs. */
+  /**
+   * What to focus on close when no other dialog is open beneath this one; by default the last
+   * element that had focus outside the dialogs. (With a dialog beneath, focus goes back INSIDE it.)
+   */
   restoreTo?: HTMLElement | null;
+  /**
+   * False takes the dialog off the stack (and hands focus back) while it stays mounted, for a
+   * dialog that is only finishing an exit animation. Default true.
+   */
+  enabled?: boolean;
 };
 
 type Entry = {
   ref: RefObject<unknown>;
   latest: { current: Pick<Options, 'onEscape' | 'locked'> };
+  /** The element inside this dialog that had focus last (kept while focus is elsewhere). */
+  lastFocused: HTMLElement | null;
 };
 
 /** Open dialogs, the topmost last. */
@@ -192,12 +202,33 @@ function register(entry: Entry): () => void {
 export const dialogDepth = () => stack.length;
 
 /**
+ * Where focus goes back to inside a dialog that another one was opened over: the element that had
+ * focus there last, if it is still in the dialog and Tab can reach it; else the opener, if it is in
+ * the dialog; else the first tabbable control; else the dialog itself (tabindex -1). The opener is
+ * not enough on its own: it is null when nothing had focus at that moment (a press on the backdrop
+ * leaves focus on the body).
+ */
+function restoreTargetIn(entry: Entry, opener: HTMLElement | null): HTMLElement | null {
+  const container = entry.ref.current as HTMLElement | null;
+  if (!container || typeof container.querySelectorAll !== 'function') return null;
+  const usable = (el: HTMLElement | null): el is HTMLElement =>
+    !!el &&
+    el !== container &&
+    el.isConnected &&
+    container.contains(el) &&
+    isTabbable(el, container);
+  if (usable(entry.lastFocused)) return entry.lastFocused;
+  if (usable(opener)) return opener;
+  return tabbableIn(container)[0] ?? container;
+}
+
+/**
  * Wires the dialog element up: Escape, focus trap, initial focus, and focus back to whatever had
  * it before the dialog opened. Pass the dialog's View ref (a DOM element on the web).
  */
 export function useWebDialog(
   ref: RefObject<unknown>,
-  { onEscape, locked, initialFocus, restoreTo }: Options,
+  { onEscape, locked, initialFocus, restoreTo, enabled = true }: Options,
 ) {
   const isWeb = Platform.OS === 'web';
   const latest = useRef({ onEscape, locked });
@@ -214,41 +245,67 @@ export function useWebDialog(
   // Keyboard and focus: join the stack of open dialogs, move focus in on open, hand it back on
   // close.
   useEffect(() => {
-    if (!isWeb) return;
+    if (!isWeb || !enabled) return;
     const container = ref.current as HTMLElement | null;
     const dom = !!container && typeof container.querySelectorAll === 'function';
-    const unregister = register({ ref, latest });
+    // The dialog this one opens over, if any: focus goes back into it, not to the page behind.
+    const under = topmost();
+    const entry: Entry = { ref, latest, lastFocused: null };
+    const unregister = register(entry);
     if (!container || !dom) return unregister;
     const doc = container.ownerDocument;
+    // Remember the last element of this dialog that had focus, for when a dialog opened over it
+    // closes (focusin bubbles, so one listener on the dialog sees every control inside).
+    const onFocusIn = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target && target !== container) entry.lastFocused = target;
+    };
+    container.addEventListener?.('focusin', onFocusIn);
     // The element that opened the dialog (see trackFocus), if it is still there.
-    const returnTo = returnTarget.current ?? (lastOutside?.isConnected ? lastOutside : null);
+    const opener = returnTarget.current ?? null;
+    const outside = opener ?? (lastOutside?.isConnected ? lastOutside : null);
     const first = initial.current?.current as HTMLElement | null | undefined;
     if (first && typeof first.focus === 'function') first.focus();
     else focusInitial(container);
 
     return () => {
       unregister();
+      container.removeEventListener?.('focusin', onFocusIn);
       // The screen behind is inert until the navigator has made it the active one again, which
       // can take a few ticks: try until the focus sticks, unless the user has moved on.
       let tries = 0;
       const restore = () => {
-        if (!returnTo?.isConnected) return;
-        const now = doc.activeElement;
-        if (now && now !== doc.body && now !== returnTo) return;
-        returnTo.focus();
-        if (doc.activeElement !== returnTo && ++tries < 10) setTimeout(restore, 30);
+        // A dialog still open beneath this one gets its focus back; only without one does focus
+        // return to the page (the dashboard button that opened the first dialog).
+        const target = under && stack.includes(under) ? restoreTargetIn(under, opener) : outside;
+        if (!target?.isConnected) return;
+        // Unless the user has moved on. Focus still resting on this dialog, on something inert, or
+        // on something hidden from assistive technology (a backdrop, which takes focus when it is
+        // pressed) has not: a dialog that stays mounted to fade out keeps the focus until the
+        // browser's next rendering step takes it away from the now inert element.
+        const now = doc.activeElement as HTMLElement | null;
+        const stranded =
+          !now ||
+          now === doc.body ||
+          now === target ||
+          container.contains(now) ||
+          (typeof now.closest === 'function' && !!now.closest('[inert], [aria-hidden="true"]'));
+        if (!stranded) return;
+        target.focus();
+        if (doc.activeElement !== target && ++tries < 10) setTimeout(restore, 30);
       };
       setTimeout(restore, 0);
     };
-  }, [isWeb, ref]);
+  }, [isWeb, enabled, ref]);
 
   // When a request ends and its disabled controls come back, focus that was dropped to the page
   // returns to the dialog.
   useEffect(() => {
     const container = ref.current as HTMLElement | null;
-    if (!isWeb || locked || !container || typeof container.querySelectorAll !== 'function') return;
+    if (!isWeb || !enabled || locked || !container) return;
+    if (typeof container.querySelectorAll !== 'function') return;
     if (topmost()?.ref !== ref) return;
     const active = container.ownerDocument.activeElement;
     if (!active || active === container.ownerDocument.body) container.focus();
-  }, [isWeb, locked, ref]);
+  }, [isWeb, enabled, locked, ref]);
 }

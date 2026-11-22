@@ -8,22 +8,18 @@ import { Text } from '@/components/Text';
 import { useWebDialog } from '@/components/webDialog';
 import { colors, radii, shadows, spacing, useLayout } from '@/theme';
 
-import { initialFocusOf, type AlertOptions, type DialogKind } from './alertTypes';
+import type { DialogEntry } from './alertState';
+import { initialFocusOf } from './alertTypes';
 import { useReducedMotion } from './useReducedMotion';
 import { variantStyles } from './variants';
 
 const BACKDROP = 'rgba(16, 34, 43, 0.55)';
 const FADE_MS = 150;
+/** The exit: a fade and a small shrink, short enough never to be in the way. */
+const EXIT_MS = 140;
+const EXIT_SCALE = 0.96;
 const ALERT_MAX_WIDTH = 440;
 const useNativeDriver = Platform.OS !== 'web';
-
-export type DialogEntry = {
-  key: number;
-  kind: DialogKind;
-  options: AlertOptions;
-  /** Web: the element that had focus when the dialog was requested; focus returns to it. */
-  opener: HTMLElement | null;
-};
 
 type AlertDialogProps = {
   entry: DialogEntry;
@@ -31,6 +27,8 @@ type AlertDialogProps = {
   active: boolean;
   /** Closes the dialog with this answer (true: confirmed). */
   onSettle: (key: number, confirmed: boolean) => void;
+  /** The exit animation of an answered dialog is over: take it off the screen. */
+  onGone: (key: number) => void;
 };
 
 /**
@@ -43,8 +41,8 @@ type AlertDialogProps = {
  * screen readers get the text announced. A dialog under another one is inert and hidden from
  * assistive technology until it is the top one again.
  */
-export function AlertDialog({ entry, active, onSettle }: AlertDialogProps) {
-  const { key, kind, options } = entry;
+export function AlertDialog({ entry, active, onSettle, onGone }: AlertDialogProps) {
+  const { key, kind, options, closing } = entry;
   const { variant, title, description } = options;
   const look = variantStyles[variant];
   const isConfirm = kind === 'confirm';
@@ -71,6 +69,9 @@ export function AlertDialog({ entry, active, onSettle }: AlertDialogProps) {
     locked: false,
     initialFocus: focusOn === 'cancel' && isConfirm ? cancelRef : confirmRef,
     restoreTo: entry.opener,
+    // An answered dialog that is only fading out is off the keyboard stack, and has handed focus
+    // back, from the moment it was answered.
+    enabled: !closing,
   });
 
   // A dialog below another one cannot be reached by keyboard, pointer or screen reader.
@@ -99,6 +100,30 @@ export function AlertDialog({ entry, active, onSettle }: AlertDialogProps) {
     return () => fade.stop();
   }, [opacity, reducedMotion]);
 
+  // The exit: the answer is already given (and the promise settled); what is left is a picture.
+  // It is inert and hidden from assistive technology (it is not `active`), takes no touches, and is
+  // taken off the screen when the animation ends, or at once when motion is reduced.
+  const [scale] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (!closing) return;
+    if (reducedMotion) {
+      onGone(key);
+      return;
+    }
+    const exit = Animated.parallel([
+      Animated.timing(opacity, { toValue: 0, duration: EXIT_MS, useNativeDriver }),
+      Animated.timing(scale, { toValue: EXIT_SCALE, duration: EXIT_MS, useNativeDriver }),
+    ]);
+    exit.start();
+    const done = setTimeout(() => onGone(key), EXIT_MS);
+    return () => {
+      exit.stop();
+      clearTimeout(done);
+    };
+  }, [closing, reducedMotion, key, onGone, opacity, scale]);
+
+  if (closing && reducedMotion) return null;
+
   return (
     <Animated.View
       testID="alert-layer"
@@ -115,10 +140,11 @@ export function AlertDialog({ entry, active, onSettle }: AlertDialogProps) {
         onPress={dismiss}
         style={styles.backdrop}
       />
-      <View
+      <Animated.View
         pointerEvents="box-none"
         style={[
           styles.frame,
+          { transform: [{ scale }] },
           {
             paddingTop: Math.max(insets.top, spacing.lg),
             paddingBottom: Math.max(insets.bottom, spacing.lg),
@@ -173,7 +199,7 @@ export function AlertDialog({ entry, active, onSettle }: AlertDialogProps) {
             </View>
           </View>
         </View>
-      </View>
+      </Animated.View>
     </Animated.View>
   );
 }

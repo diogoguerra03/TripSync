@@ -392,19 +392,18 @@ describe('announcements', () => {
       Platform.OS = original;
     });
 
-    it('is a polite status live region; errors are assertive alerts; nothing is announced by script', async () => {
+    it('the toast card itself is not a live region (the persistent regions announce it, once)', async () => {
       await renderTree();
       await act(async () => {
         api.success('Fine', { id: 'ok' });
         api.error('Broken', { id: 'bad' });
       });
-      const ok = screen.getByTestId('toast-ok');
-      expect(ok.props.role).toBe('status');
-      expect(ok.props['aria-live']).toBe('polite');
-      expect(ok.props['aria-atomic']).toBe(true);
-      const bad = screen.getByTestId('toast-bad');
-      expect(bad.props.role).toBe('alert');
-      expect(bad.props['aria-live']).toBe('assertive');
+      for (const id of ['ok', 'bad']) {
+        const card = screen.getByTestId(`toast-${id}`);
+        expect(card.props.role).toBeUndefined();
+        expect(card.props['aria-live']).toBeUndefined();
+        expect(card.props['aria-atomic']).toBeUndefined();
+      }
       expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
     });
 

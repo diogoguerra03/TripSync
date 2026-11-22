@@ -58,10 +58,41 @@ class FakeEl {
     const order = [root, ...root.descendants()];
     return order.indexOf(other) > order.indexOf(this) ? 4 : 2;
   }
+  private readonly listeners = new Map<string, Set<(event: { target: FakeEl }) => void>>();
+  addEventListener(type: string, listener: (event: { target: FakeEl }) => void) {
+    this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(listener));
+  }
+  removeEventListener(type: string, listener: (event: { target: FakeEl }) => void) {
+    this.listeners.get(type)?.delete(listener);
+  }
+  get isConnected(): boolean {
+    for (let node: FakeEl | null = this; node; node = node.parentElement) {
+      if (node === this.doc.root) return true;
+    }
+    return false;
+  }
+  /** Takes the element out of the page; focus that was on it falls back to the body. */
+  remove() {
+    const active = this.doc.activeElement;
+    if (active && this.contains(active)) this.doc.activeElement = this.doc.body;
+    this.parentElement?.children.splice(this.parentElement.children.indexOf(this), 1);
+    this.parentElement = null;
+  }
+  /** Just what the code under test asks: an ancestor (or self) that is inert or aria-hidden. */
+  closest(): FakeEl | null {
+    for (let node: FakeEl | null = this; node; node = node.parentElement) {
+      if (node.hasAttribute('inert') || node.getAttribute('aria-hidden') === 'true') return node;
+    }
+    return null;
+  }
   focus() {
     // A disabled or hidden element cannot take focus, like in a browser.
     if (this.hasAttribute('disabled')) return;
     this.doc.activeElement = this;
+    // focusin bubbles: listeners on the ancestors see it.
+    for (let node: FakeEl | null = this; node; node = node.parentElement) {
+      node.listeners.get('focusin')?.forEach((listener) => listener({ target: this }));
+    }
   }
 }
 
@@ -406,5 +437,205 @@ describe('useWebDialog on the web', () => {
     expect(log).toEqual([]);
     await press('Escape');
     expect(log).toEqual([]);
+  });
+});
+
+/**
+ * Focus when a dialog opened over another one closes (the discard question over the New trip
+ * form). The fake DOM stands in for the page; a real browser run covers the same flow end to end.
+ */
+describe('focus restoration with nested dialogs', () => {
+  const original = Platform.OS;
+  const realWindow = (globalThis as { window?: unknown }).window;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    Platform.OS = 'web';
+    (globalThis as { window?: unknown }).window = new EventTarget();
+  });
+  afterEach(async () => {
+    await cleanup();
+    jest.useRealTimers();
+    Platform.OS = original;
+    (globalThis as { window?: unknown }).window = realWindow;
+  });
+
+  function FakeDialog({
+    container,
+    restoreTo,
+    enabled,
+  }: {
+    container: FakeEl;
+    restoreTo?: FakeEl | null;
+    enabled?: boolean;
+  }) {
+    const ref = useRef<unknown>(container);
+    useWebDialog(ref, {
+      onEscape: () => {},
+      locked: false,
+      restoreTo: restoreTo as unknown as HTMLElement | null,
+      enabled,
+    });
+    return null;
+  }
+  const settleTimers = () =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(400);
+    });
+
+  /** A page with an outside button, a "form" dialog (under) and an alert dialog (over). */
+  function page() {
+    const doc = new FakeDoc();
+    const outside = doc.root.add(new FakeEl('BUTTON'));
+    const under = doc.root.add(new FakeEl('DIV', { tabindex: '-1', role: 'dialog' }));
+    const over = doc.root.add(new FakeEl('DIV', { tabindex: '-1', role: 'alertdialog' }));
+    const field = under.add(new FakeEl('INPUT'));
+    const cancel = under.add(new FakeEl('BUTTON'));
+    const create = under.add(new FakeEl('BUTTON'));
+    const keep = over.add(new FakeEl('BUTTON'));
+    over.add(new FakeEl('BUTTON'));
+    const tree = (withOver: boolean, opener: FakeEl | null = null) => (
+      <>
+        <FakeDialog container={under} />
+        {withOver ? <FakeDialog container={over} restoreTo={opener} /> : null}
+      </>
+    );
+    return { doc, outside, under, over, field, cancel, create, keep, tree };
+  }
+
+  it('goes back to the element that had focus in the dialog beneath', async () => {
+    const p = page();
+    const view = await render(p.tree(false));
+    p.cancel.focus();
+    await view.rerender(p.tree(true, p.cancel));
+    expect(p.doc.activeElement).toBe(p.keep); // initial focus is inside the alert
+    p.doc.activeElement = p.doc.body; // what the browser does when the focused node goes away
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.cancel);
+  });
+
+  it('does so even when nothing had focus at the time the alert was requested (backdrop press)', async () => {
+    const p = page();
+    const view = await render(p.tree(false));
+    p.field.focus(); // typed something
+    p.doc.activeElement = p.doc.body; // the backdrop press: focus went to the body
+    // The alert was requested with no opener, and the dashboard button is the last outside focus.
+    await view.rerender(p.tree(true, null));
+    p.doc.activeElement = p.doc.body;
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.field);
+  });
+
+  it('never sends focus to the outside opener while a dialog remains beneath', async () => {
+    const p = page();
+    const view = await render(p.tree(false));
+    p.create.focus();
+    await view.rerender(p.tree(true, p.outside));
+    p.doc.activeElement = p.doc.body;
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.create);
+    expect(p.doc.activeElement).not.toBe(p.outside);
+  });
+
+  it('falls back to the first tabbable control when the last-focused one is gone or unusable', async () => {
+    const p = page();
+    const view = await render(p.tree(false));
+    p.cancel.focus();
+    await view.rerender(p.tree(true));
+    p.doc.activeElement = p.doc.body;
+    p.cancel.remove(); // unmounted while the alert was open
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.field);
+
+    const q = page();
+    const again = await render(q.tree(false));
+    q.create.focus();
+    await again.rerender(q.tree(true));
+    q.doc.activeElement = q.doc.body;
+    q.create.attrs.disabled = ''; // still there, but Tab cannot reach it any more
+    await again.rerender(q.tree(false));
+    await settleTimers();
+    expect(q.doc.activeElement).toBe(q.field);
+  });
+
+  it('falls back to the dialog itself when it has nothing tabbable', async () => {
+    const p = page();
+    const view = await render(p.tree(false));
+    p.field.focus();
+    await view.rerender(p.tree(true));
+    p.doc.activeElement = p.doc.body;
+    for (const el of [p.field, p.cancel, p.create]) el.remove();
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.under);
+  });
+
+  it('a dialog with no other dialog beneath gives focus back to the page opener', async () => {
+    const p = page();
+    const view = await render(<FakeDialog container={p.under} restoreTo={p.outside} />);
+    expect(p.doc.activeElement).toBe(p.field);
+    p.doc.activeElement = p.doc.body;
+    await view.rerender(<></>);
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.outside);
+  });
+
+  it('when both dialogs close together, focus ends on the page opener, not in a dialog that is gone', async () => {
+    const p = page();
+    const view = await render(
+      <>
+        <FakeDialog container={p.under} restoreTo={p.outside} />
+        <FakeDialog container={p.over} restoreTo={p.cancel} />
+      </>,
+    );
+    p.doc.activeElement = p.doc.body;
+    await view.rerender(<></>);
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.outside);
+  });
+
+  it('focus left on the dimmed backdrop of the closed dialog (aria-hidden) is not "the user moving on"', async () => {
+    const p = page();
+    const backdrop = p.doc.root.add(new FakeEl('DIV', { 'aria-hidden': 'true', tabindex: '-1' }));
+    const view = await render(p.tree(false));
+    p.cancel.focus();
+    await view.rerender(p.tree(true));
+    backdrop.focus(); // pressing the backdrop to dismiss the alert focused it
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.cancel);
+  });
+
+  it('but focus the user put on a real control elsewhere is left alone', async () => {
+    const p = page();
+    const view = await render(p.tree(false));
+    p.cancel.focus();
+    await view.rerender(p.tree(true));
+    p.outside.focus();
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.outside);
+  });
+
+  it('a dialog switched off (enabled=false) while still mounted hands focus back and leaves the stack', async () => {
+    const p = page();
+    const view = await render(p.tree(false));
+    p.create.focus();
+    await view.rerender(p.tree(true));
+    // The dialog is answered and fades out: focus is still on its button (the browser only takes
+    // it away from the now inert element at its next rendering step).
+    expect(p.doc.activeElement).toBe(p.keep);
+    await view.rerender(
+      <>
+        <FakeDialog container={p.under} />
+        <FakeDialog container={p.over} enabled={false} />
+      </>,
+    );
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.create);
   });
 });

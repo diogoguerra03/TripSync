@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Banner } from '@/components/Banner';
@@ -16,6 +16,13 @@ import type { TripWithStatus } from './types';
 import { useTrips, type TripsResult } from './useTrips';
 
 const openNewTrip = () => router.push('/trips/new');
+
+/**
+ * How long a creation notice waits for its trip to show up in the loaded list. After that it is
+ * dropped: a notice that appeared much later, after the user went elsewhere or after an unrelated
+ * refetch, would be confusing, and it would announce something that is no longer news.
+ */
+export const CREATED_NOTICE_WAIT_MS = 10_000;
 
 function Section({
   title,
@@ -117,6 +124,10 @@ export function MyTripsView({
  * while it is on screen only replaces it), and this screen remembers which ids it has already
  * announced, which covers the effect running twice (strict mode), the list refreshing and the
  * screen regaining focus.
+ *
+ * The notice is also short-lived: it waits at most `CREATED_NOTICE_WAIT_MS` for the trip to be in
+ * the list, and is dropped when the screen loses focus, so a refetch that brings the trip in later
+ * (or any unrelated one) never toasts.
  */
 export function MyTripsScreen() {
   const trips = useTrips();
@@ -141,6 +152,28 @@ export function MyTripsScreen() {
     // global one can still point at the screen that is being dismissed.
     if (created) navigation.setParams({ created: undefined });
   }, [created, navigation]);
+
+  // Bounded lifetime: give up if the trip does not show up in time...
+  useEffect(() => {
+    if (!createdId) return;
+    const timer = setTimeout(() => setCreatedId(null), CREATED_NOTICE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [createdId]);
+  // ...and when the user leaves this screen. The cleanup of a focus effect also runs when strict
+  // mode simulates an unmount, and then the effect is straight away run again: only a cleanup that
+  // is not followed by one counts as leaving.
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+        void Promise.resolve().then(() => {
+          if (!focused.current) setCreatedId(null);
+        });
+      };
+    }, []),
+  );
 
   const createdTrip = createdId
     ? [...trips.upcoming, ...trips.past].find((trip) => trip.id === createdId)
