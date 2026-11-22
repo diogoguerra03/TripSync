@@ -1,6 +1,7 @@
 package com.tripsync.trip;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
@@ -164,6 +165,37 @@ final class TripFields {
         }
         // Normalised values are exactly two upper-case ASCII letters; anything else was left untouched.
         return COUNTRIES.contains(value) ? null : BAD_COUNTRY;
+    }
+
+    /**
+     * Cross-field rule shared by POST (via {@link ValidTripDates}) and PATCH: end not before start, and
+     * end minus start at most {@value #MAX_SPAN_DAYS} days. Null when valid or when a date is missing.
+     */
+    static String periodProblem(LocalDate start, LocalDate end) {
+        return periodProblem(start, end, false);
+    }
+
+    /**
+     * Same rule, worded for an error reported on startDate (a PATCH that sent only startDate): the message
+     * talks about endDate instead of referring to the field itself.
+     */
+    static String periodProblemOnStartDate(LocalDate start, LocalDate end) {
+        return periodProblem(start, end, true);
+    }
+
+    private static String periodProblem(LocalDate start, LocalDate end, boolean onStartDate) {
+        if (start == null || end == null) {
+            return null;
+        }
+        if (end.isBefore(start)) {
+            return onStartDate ? "must not be after endDate" : "must not be before startDate";
+        }
+        if (ChronoUnit.DAYS.between(start, end) > MAX_SPAN_DAYS) {
+            return onStartDate
+                    ? "must be at most " + MAX_SPAN_DAYS + " days before endDate"
+                    : "must be at most " + MAX_SPAN_DAYS + " days after startDate";
+        }
+        return null;
     }
 
     static String dateProblem(LocalDate value) {

@@ -9,7 +9,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.time.temporal.ChronoUnit;
 
 /**
  * Cross-field rules: endDate is not before startDate (equal is a valid one-day trip) and the trip lasts
@@ -33,15 +32,10 @@ public @interface ValidTripDates {
     class Validator implements ConstraintValidator<ValidTripDates, CreateTripRequest> {
         @Override
         public boolean isValid(CreateTripRequest request, ConstraintValidatorContext context) {
-            if (request == null || request.startDate() == null || request.endDate() == null) {
+            if (request == null) {
                 return true;
             }
-            String problem = null;
-            if (request.endDate().isBefore(request.startDate())) {
-                problem = "must not be before startDate";
-            } else if (ChronoUnit.DAYS.between(request.startDate(), request.endDate()) > TripFields.MAX_SPAN_DAYS) {
-                problem = "must be at most " + TripFields.MAX_SPAN_DAYS + " days after startDate";
-            }
+            String problem = TripFields.periodProblem(request.startDate(), request.endDate());
             if (problem == null) {
                 return true;
             }

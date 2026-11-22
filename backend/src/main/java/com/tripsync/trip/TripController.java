@@ -9,7 +9,9 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,6 +27,15 @@ import org.springframework.web.ErrorResponseException;
  * POST /api/v1/trips        body { name, destinationCity, destinationCountry, startDate, endDate, description? }
  *                           201 + Location: /api/v1/trips/{id} + TripResponse
  * GET  /api/v1/trips/{id}   200 TripResponse | 404 (missing or not yours, identical) | 400 (id not a UUID)
+ * PATCH /api/v1/trips/{id}  body: any subset of { name, destinationCity, destinationCountry, startDate,
+ *                           endDate, description }; absent key = unchanged; description null/""/blank clears
+ *                           it; null/blank for any other field = 400; unknown keys (id, ownerId, createdAt,
+ *                           updatedAt...) ignored; no known key = 400 "No fields to update."; same
+ *                           validation as POST on the merged trip (a date conflict is reported on the
+ *                           date sent: startDate if only startDate was sent, else endDate). 200 TripResponse
+ *                           (unchanged values: 200, updatedAt untouched) | 404 (checked before validation)
+ *                           | 400 (bad id, body or values)
+ * DELETE /api/v1/trips/{id} 204 no body | 404 (missing, not yours or already deleted) | 400 (id not a UUID)
  * GET  /api/v1/trips        200 { "items": [TripResponse...] } - only the caller's trips, ordered by
  *                           startDate then id; TEMPORARY cap of 200, no pagination yet (to be added)
  * TripResponse: { id, name, destinationCity, destinationCountry, startDate, endDate, description (nullable),
@@ -62,6 +73,18 @@ public class TripController {
     @GetMapping("/{id}")
     public TripResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
         return TripResponse.from(tripService.get(jwt, parseId(id)));
+    }
+
+    @PatchMapping("/{id}")
+    public TripResponse update(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String id, @RequestBody PatchTripRequest request) {
+        return TripResponse.from(tripService.update(jwt, parseId(id), request));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+        tripService.delete(jwt, parseId(id));
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping

@@ -43,7 +43,176 @@ class TripServiceTest {
     void setUp() {
         trips = mock(TripRepository.class);
         users = mock(UserProvisioner.class);
-        service = new TripService(trips, users);
+        service = new TripService(trips, users, VALIDATOR);
+    }
+
+    private static final jakarta.validation.Validator VALIDATOR =
+            jakarta.validation.Validation.buildDefaultValidatorFactory().getValidator();
+
+    private static Trip stored() {
+        return new Trip(ME, "Roma", "Rome", "IT", LocalDate.of(2027, 4, 10), LocalDate.of(2027, 4, 17), "Notes");
+    }
+
+    private static PatchTripRequest patch(String json) {
+        return new tools.jackson.databind.json.JsonMapper().readValue(json, PatchTripRequest.class);
+    }
+
+    // ---- update
+
+    @Test
+    void updateLooksTheTripUpByOwnerWithTheLockAndNeverByIdAlone() {
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.empty());
+
+        catchNotFound(() -> service.update(token(ME.toString()), TRIP_ID, patch("{\"name\":\"x\"}")));
+
+        verify(trips).findForUpdateByIdAndOwnerId(TRIP_ID, ME);
+        verifyNoMoreInteractions(trips);
+    }
+
+    @Test
+    void nonOwnerGetsNotFoundBeforeAnyValidationEvenForAnInvalidOrEmptyBody() {
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, OTHER)).thenReturn(Optional.empty());
+
+        catchNotFound(() -> service.update(token(OTHER.toString()), TRIP_ID, patch("{\"name\":\"\"}")));
+        catchNotFound(() -> service.update(token(OTHER.toString()), TRIP_ID, patch("{}")));
+    }
+
+    @Test
+    void updateWithUnusableSubjectIs401AndNeverQueries() {
+        assertThatThrownBy(() -> service.update(token("nope"), TRIP_ID, patch("{\"name\":\"x\"}")))
+                .isInstanceOf(BadCredentialsException.class);
+        verifyNoInteractions(trips);
+    }
+
+    @Test
+    void emptyPatchIs400NoFieldsToUpdateAndWritesNothing() {
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+
+        for (String body : List.of("{}", "{\"id\":\"x\",\"ownerId\":\"y\",\"createdAt\":1,\"updatedAt\":2}")) {
+            assertThatThrownBy(() -> service.update(token(ME.toString()), TRIP_ID, patch(body)))
+                    .isInstanceOf(TripValidationException.class)
+                    .satisfies(e -> assertThat(((TripValidationException) e).getBody().getDetail())
+                            .isEqualTo("No fields to update."));
+        }
+        verify(trips, org.mockito.Mockito.times(2)).findForUpdateByIdAndOwnerId(TRIP_ID, ME);
+        verifyNoMoreInteractions(trips);
+    }
+
+    @Test
+    void updateMergesWithTheStoredTripAndWritesTheMergedStateOnce() {
+        Trip updated = stored();
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+        when(trips.updateOwned(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(trips.findByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(updated));
+
+        Trip result = service.update(token(ME.toString()), TRIP_ID,
+                patch("{\"name\":\"  Lisboa \",\"destinationCountry\":\"pt\",\"description\":\"  \"}"));
+
+        assertThat(result).isSameAs(updated);
+        verify(trips).updateOwned(TRIP_ID, ME, "Lisboa", "Rome", "PT",
+                LocalDate.of(2027, 4, 10), LocalDate.of(2027, 4, 17), null);
+    }
+
+    @Test
+    void unchangedValuesWriteNothingAndReturnTheCurrentTrip() {
+        Trip current = stored();
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(current));
+
+        Trip result = service.update(token(ME.toString()), TRIP_ID,
+                patch("{\"name\":\" Roma\",\"destinationCountry\":\"it\",\"startDate\":\"2027-04-10\","
+                        + "\"description\":\"Notes\"}"));
+
+        assertThat(result).isSameAs(current);
+        verify(trips).findForUpdateByIdAndOwnerId(TRIP_ID, ME);
+        verifyNoMoreInteractions(trips);
+    }
+
+    @Test
+    void invalidMergedStateIs400WithFieldErrorsAndWritesNothing() {
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+
+        TripValidationException e = catchValidation("{\"name\":\"\",\"destinationCountry\":\"xx\",\"startDate\":null}");
+
+        assertThat(fields(e)).containsExactly("destinationCountry", "name", "startDate");
+        verify(trips, org.mockito.Mockito.never()).updateOwned(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void periodConflictIsReportedOnTheDateThatWasSent() {
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+
+        assertThat(fields(catchValidation("{\"startDate\":\"2027-04-18\"}"))).containsExactly("startDate");
+        assertThat(fields(catchValidation("{\"endDate\":\"2027-04-09\"}"))).containsExactly("endDate");
+        assertThat(fields(catchValidation("{\"startDate\":\"2027-05-01\",\"endDate\":\"2027-04-01\"}")))
+                .containsExactly("endDate");
+        assertThat(fields(catchValidation("{\"startDate\":\"2026-04-09\"}"))).containsExactly("startDate"); // 373 days
+        assertThat(fields(catchValidation("{\"endDate\":\"2028-04-11\"}"))).containsExactly("endDate");
+    }
+
+    @Test
+    void periodMessageNamesTheOtherDateAndNeverTheFieldItIsReportedOn() {
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+
+        assertThat(messages(catchValidation("{\"startDate\":\"2027-04-18\"}")))
+                .containsExactly("must not be after endDate");
+        assertThat(messages(catchValidation("{\"startDate\":\"2026-04-09\"}")))
+                .containsExactly("must be at most 365 days before endDate");
+        assertThat(messages(catchValidation("{\"endDate\":\"2027-04-09\"}")))
+                .containsExactly("must not be before startDate");
+        assertThat(messages(catchValidation("{\"endDate\":\"2028-04-10\"}")))
+                .containsExactly("must be at most 365 days after startDate");
+        assertThat(messages(catchValidation("{\"startDate\":\"2027-05-01\",\"endDate\":\"2027-04-01\"}")))
+                .containsExactly("must not be before startDate");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> messages(TripValidationException e) {
+        return ((List<java.util.Map<String, String>>) e.getBody().getProperties().get("errors")).stream()
+                .map(m -> m.get("message")).toList();
+    }
+
+    @Test
+    void periodBoundaryOf365DaysIsAcceptedAnd366Rejected() {
+        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+        when(trips.updateOwned(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(trips.findByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+
+        service.update(token(ME.toString()), TRIP_ID, patch("{\"endDate\":\"2028-04-09\"}")); // 365 days
+        assertThat(fields(catchValidation("{\"endDate\":\"2028-04-10\"}"))).containsExactly("endDate");
+    }
+
+    private TripValidationException catchValidation(String json) {
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.update(token(ME.toString()), TRIP_ID, patch(json)));
+        assertThat(thrown).isInstanceOf(TripValidationException.class);
+        return (TripValidationException) thrown;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> fields(TripValidationException e) {
+        return ((List<java.util.Map<String, String>>) e.getBody().getProperties().get("errors")).stream()
+                .map(m -> m.get("field")).toList();
+    }
+
+    // ---- delete
+
+    @Test
+    void deleteIsScopedToTheJwtSubjectAndMissingOrNotOwnedIsNotFound() {
+        when(trips.deleteOwned(TRIP_ID, ME)).thenReturn(1);
+        when(trips.deleteOwned(TRIP_ID, OTHER)).thenReturn(0);
+
+        service.delete(token(ME.toString()), TRIP_ID);
+        catchNotFound(() -> service.delete(token(OTHER.toString()), TRIP_ID));
+
+        verify(trips).deleteOwned(TRIP_ID, ME);
+        verify(trips).deleteOwned(TRIP_ID, OTHER);
+        verifyNoMoreInteractions(trips);
+    }
+
+    @Test
+    void deleteWithUnusableSubjectIs401AndNeverQueries() {
+        assertThatThrownBy(() -> service.delete(token(null), TRIP_ID)).isInstanceOf(BadCredentialsException.class);
+        verifyNoInteractions(trips);
     }
 
     private static Jwt token(String subject) {
@@ -161,11 +330,12 @@ class TripServiceTest {
     // ---- the repository offers no unscoped read
 
     @Test
-    void repositoryExposesOnlyTheInsertAndTheTwoOwnerScopedReads() {
+    void repositoryExposesOnlyTheInsertAndOwnerScopedReadsAndWrites() {
         Set<String> methods = Arrays.stream(TripRepository.class.getMethods())
                 .map(Method::getName).collect(Collectors.toSet());
         assertThat(methods).containsExactlyInAnyOrder(
-                "save", "findByIdAndOwnerId", "findTop200ByOwnerIdOrderByStartDateAscIdAsc");
+                "save", "findByIdAndOwnerId", "findTop200ByOwnerIdOrderByStartDateAscIdAsc",
+                "findForUpdateByIdAndOwnerId", "updateOwned", "deleteOwned");
         assertThat(TripRepository.LIST_LIMIT).isEqualTo(200);
         assertThat(methods).anyMatch(m -> m.contains("Top" + TripRepository.LIST_LIMIT));
     }

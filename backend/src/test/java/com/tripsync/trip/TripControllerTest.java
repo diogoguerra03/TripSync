@@ -477,13 +477,178 @@ class TripControllerTest {
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(405));
-        mockMvc.perform(delete("/api/v1/trips/" + TRIP_ID).with(token(ME)))
+        mockMvc.perform(put("/api/v1/trips/" + TRIP_ID).with(token(ME)).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isMethodNotAllowed());
-        mockMvc.perform(patch("/api/v1/trips/" + TRIP_ID).with(token(ME)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mockMvc.perform(delete("/api/v1/trips").with(token(ME)))
+                .andExpect(status().isMethodNotAllowed());
+        mockMvc.perform(patch("/api/v1/trips").with(token(ME)).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isMethodNotAllowed());
         mockMvc.perform(post("/api/v1/trips/" + TRIP_ID).with(token(ME)).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isMethodNotAllowed());
         verifyNoInteractions(tripService);
+    }
+
+    // ---- PATCH / DELETE
+
+    private org.springframework.test.web.servlet.ResultActions patchTrip(String id, String body) throws Exception {
+        return mockMvc.perform(patch("/api/v1/trips/" + id).with(token(ME))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    @Test
+    void patchReturns200WithTheUnchangedTripResponseShapeAndPassesTheParsedPatch() throws Exception {
+        when(tripService.update(any(), eq(TRIP_ID), any())).thenReturn(trip(TRIP_ID, ME, "Lisboa", null));
+
+        patchTrip(TRIP_ID.toString(), "{\"name\":\"  Lisboa \",\"description\":null,\"destinationCountry\":\"pt\","
+                + "\"ownerId\":\"" + OTHER + "\",\"id\":\"" + OTHER + "\",\"createdAt\":\"1999-01-01T00:00:00Z\","
+                + "\"updatedAt\":\"1999-01-01T00:00:00Z\"}")
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.length()").value(10))
+                .andExpect(jsonPath("$.id").value(TRIP_ID.toString()))
+                .andExpect(jsonPath("$.ownerId").value(ME.toString()))
+                .andExpect(jsonPath("$.name").value("Lisboa"))
+                .andExpect(jsonPath("$.description").value((Object) null));
+
+        ArgumentCaptor<Jwt> jwt = ArgumentCaptor.forClass(Jwt.class);
+        ArgumentCaptor<PatchTripRequest> patch = ArgumentCaptor.forClass(PatchTripRequest.class);
+        verify(tripService).update(jwt.capture(), eq(TRIP_ID), patch.capture());
+        assertThat(jwt.getValue().getSubject()).isEqualTo(ME.toString());
+        PatchTripRequest p = patch.getValue();
+        assertThat(p.has("name")).isTrue();
+        assertThat(p.name()).isEqualTo("Lisboa");
+        assertThat(p.has("description")).isTrue();
+        assertThat(p.description()).isNull();
+        assertThat(p.destinationCountry()).isEqualTo("PT");
+        assertThat(p.has("destinationCity")).isFalse();
+        assertThat(p.has("startDate")).isFalse();
+        assertThat(p.has("ownerId")).isFalse();
+    }
+
+    @Test
+    void patchMapsServiceNotFoundAndValidationTo404And400Problems() throws Exception {
+        when(tripService.update(any(), eq(TRIP_ID), any())).thenThrow(new TripNotFoundException());
+        patchTrip(TRIP_ID.toString(), "{\"name\":\"x\"}")
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Trip not found."));
+
+        when(tripService.update(any(), eq(TRIP_ID), any())).thenThrow(TripValidationException.noFields());
+        patchTrip(TRIP_ID.toString(), "{}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("No fields to update."));
+
+        when(tripService.update(any(), eq(TRIP_ID), any())).thenThrow(
+                new TripValidationException(List.of(Map.of("field", "name", "message", "must not be blank"))));
+        patchTrip(TRIP_ID.toString(), "{\"name\":\"\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("name"))
+                .andExpect(jsonPath("$.errors[0].message").value("must not be blank"));
+    }
+
+    @Test
+    void patchAndDeleteWithoutATokenAre401Problems() throws Exception {
+        mockMvc.perform(patch("/api/v1/trips/" + TRIP_ID).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        mockMvc.perform(delete("/api/v1/trips/" + TRIP_ID))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    void patchWithWrongOrMissingContentTypeIs415Problem() throws Exception {
+        mockMvc.perform(patch("/api/v1/trips/" + TRIP_ID).with(token(ME)).contentType(MediaType.TEXT_PLAIN).content("{}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(415));
+        mockMvc.perform(patch("/api/v1/trips/" + TRIP_ID).with(token(ME)).content("{}"))
+                .andExpect(status().isUnsupportedMediaType());
+        verifyNoInteractions(tripService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{not json", "", "[]", "\"x\"", "null", "{\"name\":"})
+    void patchWithMalformedOrNonObjectBodyIsGeneric400(String body) throws Exception {
+        patchTrip(TRIP_ID.toString(), body)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(content().string(not(containsString("Exception"))));
+        verifyNoInteractions(tripService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"123", "true", "1.5", "[\"a\"]", "{\"a\":1}"})
+    void patchWithNonStringTextFieldsIs400OnThatField(String value) throws Exception {
+        for (String field : List.of("name", "destinationCity", "destinationCountry", "description")) {
+            patchTrip(TRIP_ID.toString(), "{\"" + field + "\":" + value + "}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.errors[0].field").value(field))
+                    .andExpect(jsonPath("$.errors[0].message").value("must be a string"));
+        }
+        verifyNoInteractions(tripService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"2027-04-10T10:00:00Z\"", "20270410", "true", "[2027,4,10]", "\"2027-3-1\"",
+        "\"2027-02-30\"", "\"\"", "\" 2027-04-10\"", "\"not a date\""})
+    void patchWithNonStrictDatesIs400OnThatFieldWithoutEchoingTheValue(String value) throws Exception {
+        for (String field : List.of("startDate", "endDate")) {
+            patchTrip(TRIP_ID.toString(), "{\"" + field + "\":" + value + "}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.length()").value(1))
+                    .andExpect(jsonPath("$.errors[0].field").value(field))
+                    .andExpect(jsonPath("$.errors[0].message").value("must be a valid date (yyyy-MM-dd)"))
+                    .andExpect(content().string(not(containsString("not a date"))));
+        }
+        verifyNoInteractions(tripService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "1234", "33333333-3333-3333-3333-33333333333", "3-3-3-3-3",
+        "33333333-3333-3333-3333-33333333333g", "secret-value-xyz"})
+    void patchAndDeleteWithMalformedIdAre400WithoutEchoingIt(String id) throws Exception {
+        patchTrip(id, "{\"name\":\"x\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Invalid trip id."))
+                .andExpect(content().string(not(containsString(id))));
+        mockMvc.perform(delete("/api/v1/trips/" + id).with(token(ME)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Invalid trip id."))
+                .andExpect(content().string(not(containsString(id))));
+        verifyNoInteractions(tripService);
+    }
+
+    @Test
+    void deleteReturns204WithNoBodyAndPassesTheTokenAndId() throws Exception {
+        mockMvc.perform(delete("/api/v1/trips/" + TRIP_ID).with(token(ME)))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        ArgumentCaptor<Jwt> jwt = ArgumentCaptor.forClass(Jwt.class);
+        verify(tripService).delete(jwt.capture(), eq(TRIP_ID));
+        assertThat(jwt.getValue().getSubject()).isEqualTo(ME.toString());
+    }
+
+    @Test
+    void deleteOfAMissingOrForeignTripIsTheSame404AsGet() throws Exception {
+        org.mockito.Mockito.doThrow(new TripNotFoundException()).when(tripService).delete(any(), any());
+
+        mockMvc.perform(delete("/api/v1/trips/" + TRIP_ID).with(token(OTHER)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Trip not found."))
+                .andExpect(content().string(not(containsString(TRIP_ID.toString()))));
     }
 
     // ---- unexpected failures
