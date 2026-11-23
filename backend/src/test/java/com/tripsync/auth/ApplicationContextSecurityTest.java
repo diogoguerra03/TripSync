@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tripsync.invitation.InvitationRepository;
+import com.tripsync.invitation.InvitationService;
 import com.tripsync.trip.TripAccess;
+import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
@@ -45,6 +48,15 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private TripAccess tripAccess;
+
+    @MockitoBean
+    private TripOwnership tripOwnership;
+
+    @MockitoBean
+    private InvitationService invitationService;
+
+    @MockitoBean
+    private InvitationRepository invitationRepository; // needs a JdbcClient, which this test excludes
 
     @Autowired
     private JwtDecoder jwtDecoder;

@@ -447,7 +447,8 @@ class TripServiceTest {
     void memberRepositoryExposesOnlyTheNarrowWrites() {
         Set<String> methods = Arrays.stream(TripMemberRepository.class.getMethods())
                 .map(Method::getName).collect(Collectors.toSet());
-        assertThat(methods).containsExactlyInAnyOrder("findRole", "findMembers", "insertOwner", "deleteMember");
+        assertThat(methods).containsExactlyInAnyOrder("findRole", "findMembers", "countMembers", "findMemberEmails",
+                "insertOwner", "deleteMember"); // the writes are still only insertOwner and deleteMember
         assertThat(TripMemberRepository.MEMBER_LIMIT).isEqualTo(50);
     }
 }

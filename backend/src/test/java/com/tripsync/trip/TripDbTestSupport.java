@@ -37,8 +37,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Helpers shared by the membership tests. Every test uses random ids and deletes only what it created:
- * member rows first, then the trips of its users (their remaining member rows go by cascade), then the
+ * Helpers shared by the membership and invitation tests. Every test uses random ids and deletes only what it
+ * created: invitations first (they reference users), then member rows, then the trips of its users (their remaining member rows go by cascade), then the
  * users (FK order).
  */
 abstract class TripDbTestSupport {
@@ -84,6 +84,7 @@ abstract class TripDbTestSupport {
     @AfterEach
     void deleteOnlyRowsCreatedByThisTest() {
         for (UUID id : users) {
+            jdbc.update("DELETE FROM trip_invitations WHERE invited_by = ? OR accepted_by = ?", id, id);
             jdbc.update("DELETE FROM trip_members WHERE user_id = ? AND role = 'MEMBER'", id);
             jdbc.update("DELETE FROM trips WHERE owner_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);

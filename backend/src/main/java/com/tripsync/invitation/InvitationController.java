@@ -1,0 +1,86 @@
+package com.tripsync.invitation;
+
+import com.tripsync.trip.PathIds;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.net.URI;
+import java.util.UUID;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Invitations of a trip, managed by its OWNER. Who the caller is comes only from the JWT subject; the service
+ * decides authorization before it looks at the body or the query. A non-member gets the same 404 as for a
+ * missing trip, a plain member 403. Ids are parsed strictly (generic 400, never echoed).
+ *
+ * <pre>
+ * POST   /api/v1/trips/{tripId}/invitations
+ *        body { "email": string }  (other keys, e.g. invitedBy/ownerId/status, are ignored)
+ *        201 + Location /api/v1/trips/{tripId}/invitations/{id} + InvitationResponse
+ *        400 bad id; or (after authorization) malformed body / email missing, null, blank, not a string,
+ *            longer than 320, not an email  - errors:[{field:"email", message}], never echoing the input
+ *        403 caller is a MEMBER | 404 not a member / missing trip
+ *        409 code already_member | already_pending | trip_full
+ *        429 code pending_limit_reached (no Retry-After) | hourly_limit_reached (+ Retry-After seconds)
+ * GET    /api/v1/trips/{tripId}/invitations?status=PENDING|ALL   (default PENDING, strict upper case)
+ *        200 { items: [InvitationResponse] } newest first (createdAt, id), at most 100.
+ *        PENDING hides expired invitations; ALL shows every invitation with its EFFECTIVE status.
+ *        400 unknown status (after authorization) | 403 | 404
+ * DELETE /api/v1/trips/{tripId}/invitations/{invitationId}
+ *        204 revoked (also when it already was REVOKED) | 403 | 404 trip (missing / not a member) or
+ *        "Invitation not found." (no such invitation IN THIS TRIP) | 409 code invitation_not_pending
+ *        (accepted, declined, expired) | 400 bad id
+ * InvitationResponse: { id, tripId, inviteeEmail (normalized), status (effective: PENDING|ACCEPTED|DECLINED|
+ *        REVOKED|EXPIRED), createdAt, lastSentAt, expiresAt }
+ * </pre>
+ *
+ * Problem bodies of 409/429 carry a machine {@code code} property.
+ */
+@RestController
+@RequestMapping("/api/v1/trips/{tripId}/invitations")
+public class InvitationController {
+
+    private final InvitationService service;
+
+    public InvitationController(InvitationService service) {
+        this.service = service;
+    }
+
+    /**
+     * The body is read as raw bytes (at most {@link InvitationEmails#MAX_BODY_BYTES} + 1 are consumed) and
+     * parsed by the service AFTER authorization. It is deliberately not a {@code @RequestBody}: Spring MVC logs
+     * the converted value at DEBUG, which would put the invitee's email in the log.
+     */
+    @PostMapping
+    public ResponseEntity<InvitationResponse> create(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
+            HttpServletRequest request) throws IOException {
+        UUID trip = PathIds.tripId(tripId);
+        byte[] body = request.getInputStream().readNBytes(InvitationEmails.MAX_BODY_BYTES + 1);
+        Invitation created = service.create(jwt, trip, body);
+        return ResponseEntity.created(URI.create("/api/v1/trips/" + trip + "/invitations/" + created.id()))
+                .body(InvitationResponse.from(created));
+    }
+
+    @GetMapping
+    public InvitationListResponse list(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
+            @RequestParam(required = false) String status) {
+        return InvitationListResponse.from(service.list(jwt, PathIds.tripId(tripId), status));
+    }
+
+    @DeleteMapping("/{invitationId}")
+    public ResponseEntity<Void> revoke(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
+            @PathVariable String invitationId) {
+        UUID trip = PathIds.tripId(tripId);
+        UUID invitation = PathIds.invitationId(invitationId);
+        service.revoke(jwt, trip, invitation);
+        return ResponseEntity.noContent().build();
+    }
+}

@@ -181,7 +181,7 @@ public class TripService {
     }
 
     /** Same outcome as GET /me for an unusable subject: the generic 401, never a 500. */
-    static UUID subject(Jwt jwt) {
+    public static UUID subject(Jwt jwt) {
         try {
             return UUID.fromString(jwt.getSubject());
         } catch (RuntimeException e) { // null subject or not a UUID

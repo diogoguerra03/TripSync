@@ -1,0 +1,41 @@
+package com.tripsync.invitation;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
+
+/**
+ * 409 problem+json with a machine-readable {@code code} property (new convention, invitation errors only).
+ * Messages never contain the invitee's email or any id.
+ */
+class InvitationConflictException extends ErrorResponseException {
+
+    private InvitationConflictException(String code, String detail) {
+        super(HttpStatus.CONFLICT, problem(code, detail), null);
+    }
+
+    /** The email belongs to a current member of the trip. */
+    static InvitationConflictException alreadyMember() {
+        return new InvitationConflictException("already_member", "That person is already a member of this trip.");
+    }
+
+    static InvitationConflictException alreadyPending() {
+        return new InvitationConflictException("already_pending", "An invitation to that email is already pending.");
+    }
+
+    static InvitationConflictException tripFull() {
+        return new InvitationConflictException("trip_full", "The trip has reached its maximum number of members.");
+    }
+
+    /** Accepted, declined or expired invitations cannot be revoked. */
+    static InvitationConflictException notPending() {
+        return new InvitationConflictException("invitation_not_pending", "Only a pending invitation can be revoked.");
+    }
+
+    private static ProblemDetail problem(String code, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
+        problem.setTitle("Conflict");
+        problem.setProperty("code", code);
+        return problem;
+    }
+}

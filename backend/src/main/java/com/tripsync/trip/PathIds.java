@@ -7,11 +7,11 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
 
 /**
- * Strict path-id parsing shared by the trip controllers. Parsed here, not by Spring's converter:
+ * Strict path-id parsing shared by the trip and invitation controllers. Parsed here, not by Spring's converter:
  * UUID.fromString accepts short groups ("3-3-3-3-3"), and the converter's own 400 quotes the offending
  * text. Anything but the canonical 8-4-4-4-12 form is a generic 400 that does not repeat the input.
  */
-final class PathIds {
+public final class PathIds {
 
     private static final Pattern UUID_TEXT =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -19,12 +19,16 @@ final class PathIds {
     private PathIds() {
     }
 
-    static UUID tripId(String id) {
+    public static UUID tripId(String id) {
         return parse(id, "Invalid trip id.");
     }
 
-    static UUID userId(String id) {
+    public static UUID userId(String id) {
         return parse(id, "Invalid user id.");
+    }
+
+    public static UUID invitationId(String id) {
+        return parse(id, "Invalid invitation id.");
     }
 
     private static UUID parse(String id, String detail) {

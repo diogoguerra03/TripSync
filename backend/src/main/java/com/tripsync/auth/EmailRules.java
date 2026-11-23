@@ -4,14 +4,16 @@ import java.text.Normalizer;
 import java.util.Locale;
 
 /**
- * Sanity rules for the email Supabase reports. The code point rule intentionally DUPLICATES
+ * Sanity rules and normalization for emails: the one Supabase reports, and (public since 4.3B-1) the ones
+ * typed by a trip owner as invitees and the ones of existing users they are compared with, so both sides use
+ * exactly the same normalization. The code point rule intentionally DUPLICATES
  * {@code com.tripsync.user.CurrentIdentity} (package-private there) rather than widening that class;
  * stage 4.3B-2 can consolidate both into one shared place.
  */
-final class EmailRules {
+public final class EmailRules {
 
     /** Matches users.email varchar(320). */
-    static final int MAX_EMAIL_LENGTH = 320;
+    public static final int MAX_EMAIL_LENGTH = 320;
 
     private EmailRules() {
     }
@@ -20,7 +22,7 @@ final class EmailRules {
      * @return the normalized email (strip + NFC + lower-case, Locale.ROOT) or null when the raw value is
      *     not a usable email.
      */
-    static String normalizeOrNull(String raw) {
+    public static String normalizeOrNull(String raw) {
         if (!isUsable(raw)) {
             return null;
         }

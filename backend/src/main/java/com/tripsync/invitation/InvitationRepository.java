@@ -1,0 +1,150 @@
+package com.tripsync.invitation;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Explicit SQL over trip_invitations (public only so that the offline context test can mock it; not a JpaRepository: there is no findById(id)). EVERY statement is
+ * scoped by trip_id, and by id as well wherever an id is given, so an invitation of another trip is never
+ * reachable through a trip the caller owns. All statements run in the caller's transaction (the
+ * JpaTransactionManager shares its connection with JdbcClient); the write methods need the trip row lock
+ * ({@code TripOwnership#lockAsOwner}) taken first (lock order: trip row, invitation rows), which is what makes
+ * the counts below exact.
+ *
+ * <p>All time arithmetic uses the DATABASE clock ({@code clock_timestamp()}: the wall clock, not the
+ * transaction start), so application servers' clocks never matter. The effective status is derived in the
+ * same statement from ONE clock reading per statement (the {@code c.ts} subquery, which PostgreSQL cannot
+ * flatten because of the volatile function): a stored PENDING row with expires_at <= c.ts is EXPIRED.
+ * Invitee emails are only ever bound as parameters (never concatenated, never logged).
+ */
+@Repository
+public class InvitationRepository {
+
+    private static final String COLUMNS = """
+            i.id, i.trip_id, i.invitee_email, i.status AS stored_status,
+            CASE WHEN i.status = 'PENDING' AND i.expires_at <= c.ts THEN 'EXPIRED' ELSE i.status END AS status,
+            i.created_at, i.last_sent_at, i.expires_at
+            """;
+
+    private static final String FROM = """
+            FROM trip_invitations i CROSS JOIN (SELECT clock_timestamp() AS ts OFFSET 0) c
+            """;
+
+    private final JdbcClient jdbc;
+
+    InvitationRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /**
+     * Stores EXPIRED (responded_at = expires_at) on the trip's PENDING invitations that have expired, which
+     * frees their slot in the unique index. Under the trip lock only.
+     */
+    int expireDue(UUID tripId) {
+        return jdbc.sql("""
+                UPDATE trip_invitations SET status = 'EXPIRED', responded_at = expires_at
+                WHERE trip_id = :tripId AND status = 'PENDING' AND expires_at <= clock_timestamp()
+                """).param("tripId", tripId).update();
+    }
+
+    boolean pendingExists(UUID tripId, String email) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM trip_invitations WHERE trip_id = :tripId "
+                + "AND invitee_email = :email AND status = 'PENDING')")
+                .param("tripId", tripId).param("email", email).query(Boolean.class).single();
+    }
+
+    /** PENDING rows of the trip; call {@link #expireDue} first so none of them is expired. */
+    int countPending(UUID tripId) {
+        return jdbc.sql("SELECT count(*) FROM trip_invitations WHERE trip_id = :tripId AND status = 'PENDING'")
+                .param("tripId", tripId).query(Integer.class).single();
+    }
+
+    /** Invitations of the trip (any status) sent within the last hour. */
+    int countSentLastHour(UUID tripId) {
+        return jdbc.sql("SELECT count(*) FROM trip_invitations WHERE trip_id = :tripId "
+                + "AND last_sent_at > clock_timestamp() - interval '1 hour'")
+                .param("tripId", tripId).query(Integer.class).single();
+    }
+
+    /**
+     * Seconds (rounded up) until the {@code skip + 1}-th oldest send of the last hour leaves the window, i.e.
+     * until the caller is under the limit again when {@code skip = count - limit}. At least 1.
+     */
+    long secondsUntilSendSlotFrees(UUID tripId, int skip) {
+        return jdbc.sql("""
+                SELECT CAST(CEIL(EXTRACT(EPOCH FROM (last_sent_at + interval '1 hour' - clock_timestamp()))) AS bigint)
+                FROM trip_invitations
+                WHERE trip_id = :tripId AND last_sent_at > clock_timestamp() - interval '1 hour'
+                ORDER BY last_sent_at OFFSET :skip LIMIT 1
+                """).param("tripId", tripId).param("skip", Math.max(0, skip))
+                .query(Long.class).optional().map(s -> Math.max(1, s)).orElse(1L);
+    }
+
+    /**
+     * Inserts a PENDING invitation: created_at = last_sent_at = one clock reading, expires_at = that + TTL,
+     * invited_by as given (always the authenticated owner). The conflict clause makes a duplicate PENDING
+     * (trip, email) a no-op (defence in depth behind the checks under the trip lock).
+     *
+     * @return the new row, or empty if a PENDING one for the same trip and email already exists
+     */
+    Optional<Invitation> insertPending(UUID tripId, String email, UUID invitedBy) {
+        UUID id = jdbc.sql("""
+                WITH t AS (SELECT clock_timestamp() AS ts)
+                INSERT INTO trip_invitations (trip_id, invitee_email, invited_by, status, created_at, last_sent_at, expires_at)
+                SELECT :tripId, :email, :invitedBy, 'PENDING', t.ts, t.ts, t.ts + make_interval(days => :ttlDays) FROM t
+                ON CONFLICT (trip_id, invitee_email) WHERE status = 'PENDING' DO NOTHING
+                RETURNING id
+                """).param("tripId", tripId).param("email", email).param("invitedBy", invitedBy)
+                .param("ttlDays", InvitationLimits.TTL_DAYS).query(UUID.class).optional().orElse(null);
+        return id == null ? Optional.empty() : find(tripId, id);
+    }
+
+    Optional<Invitation> find(UUID tripId, UUID id) {
+        return jdbc.sql("SELECT " + COLUMNS + FROM + "WHERE i.trip_id = :tripId AND i.id = :id")
+                .param("tripId", tripId).param("id", id).query(InvitationRepository::map).optional();
+    }
+
+    /**
+     * Newest first (created_at, then id: a total order), at most {@link InvitationLimits#LIST_LIMIT}.
+     *
+     * @param pendingOnly only invitations that are PENDING and not expired (as of this statement)
+     */
+    List<Invitation> list(UUID tripId, boolean pendingOnly) {
+        return jdbc.sql("SELECT " + COLUMNS + FROM + "WHERE i.trip_id = :tripId"
+                + (pendingOnly ? " AND i.status = 'PENDING' AND i.expires_at > c.ts" : "")
+                + " ORDER BY i.created_at DESC, i.id LIMIT " + InvitationLimits.LIST_LIMIT)
+                .param("tripId", tripId).query(InvitationRepository::map).list();
+    }
+
+    /**
+     * PENDING and not expired -> REVOKED. responded_at = GREATEST(clock_timestamp(), created_at): the wall
+     * clock (not now(), the transaction start) so it can never precede created_at even when both happen in
+     * one transaction, and GREATEST so a clock step backwards cannot violate the CHECK.
+     *
+     * @return 1, or 0 when the invitation does not exist in this trip or is not an open invitation
+     */
+    int revoke(UUID tripId, UUID id) {
+        return jdbc.sql("""
+                UPDATE trip_invitations SET status = 'REVOKED', responded_at = GREATEST(clock_timestamp(), created_at)
+                WHERE id = :id AND trip_id = :tripId AND status = 'PENDING' AND expires_at > clock_timestamp()
+                """).param("id", id).param("tripId", tripId).update();
+    }
+
+    private static Invitation map(ResultSet rs, int row) throws SQLException {
+        return new Invitation(
+                rs.getObject("id", UUID.class),
+                rs.getObject("trip_id", UUID.class),
+                rs.getString("invitee_email"),
+                InvitationStatus.valueOf(rs.getString("status")),
+                InvitationStatus.valueOf(rs.getString("stored_status")),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("last_sent_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("expires_at", OffsetDateTime.class).toInstant());
+    }
+}

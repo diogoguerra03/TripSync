@@ -125,7 +125,7 @@ class TripMembersMigrationTest {
                 assertThat(legacy).hasSize(3);
 
                 // ---- migrate to V3 (the real file, one transaction, backfill before the constraint)
-                var toV3 = flyway(schema, null).migrate();
+                var toV3 = flyway(schema, "3").migrate();
                 assertThat(toV3.migrationsExecuted).isEqualTo(1);
                 assertThat(toV3.success).isTrue();
                 assertThat(query(c, "SELECT version, success FROM " + schema + ".flyway_schema_history "
@@ -174,7 +174,7 @@ class TripMembersMigrationTest {
                 exec(c, "DELETE FROM " + schema + ".trips WHERE id = ?", t3);
                 assertThat(query(c, "SELECT count(*) AS n FROM " + schema + ".trip_members").get(0).get("n")).isEqualTo(2L);
                 // migrating again is a no-op
-                assertThat(flyway(schema, null).migrate().migrationsExecuted).isZero();
+                assertThat(flyway(schema, "3").migrate().migrationsExecuted).isZero();
             } finally {
                 dropOwnScratchSchema(c, schema);
             }
@@ -192,7 +192,7 @@ class TripMembersMigrationTest {
             exec(c, "CREATE SCHEMA " + schema);
             try {
                 flyway(schema, "2").migrate();
-                var result = flyway(schema, null).migrate();
+                var result = flyway(schema, "3").migrate(); // V3 only: later migrations have their own tests
                 assertThat(result.success).isTrue();
                 assertThat(query(c, "SELECT count(*) AS n FROM " + schema + ".trip_members").get(0).get("n")).isEqualTo(0L);
             } finally {

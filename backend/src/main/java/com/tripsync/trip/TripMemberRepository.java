@@ -47,6 +47,18 @@ interface TripMemberRepository extends Repository<TripMember, TripMemberId> {
             """)
     List<MemberView> findMembers(@Param("tripId") UUID tripId, @Param("callerId") UUID callerId, Limit limit);
 
+    /** Number of members of the trip, owner included. */
+    @Query("select count(m) from TripMember m where m.tripId = :tripId")
+    long countMembers(@Param("tripId") UUID tripId);
+
+    /**
+     * The raw emails of the trip's members (at most {@link #MEMBER_LIMIT}). Only for in-process comparison
+     * by {@link TripOwnership#hasMemberWithEmail}; never put in a response or a log.
+     */
+    @Query(value = "SELECT u.email FROM trip_members m JOIN users u ON u.id = m.user_id WHERE m.trip_id = :tripId "
+            + "LIMIT " + MEMBER_LIMIT, nativeQuery = true)
+    List<String> findMemberEmails(@Param("tripId") UUID tripId);
+
     /**
      * Inserts the OWNER row of a just-inserted trip. Must run in the transaction that inserts the trip
      * (flushes it first); the database refuses to commit a trip without it.
