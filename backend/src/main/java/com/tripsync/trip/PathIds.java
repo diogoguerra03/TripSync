@@ -1,0 +1,38 @@
+package com.tripsync.trip;
+
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
+
+/**
+ * Strict path-id parsing shared by the trip controllers. Parsed here, not by Spring's converter:
+ * UUID.fromString accepts short groups ("3-3-3-3-3"), and the converter's own 400 quotes the offending
+ * text. Anything but the canonical 8-4-4-4-12 form is a generic 400 that does not repeat the input.
+ */
+final class PathIds {
+
+    private static final Pattern UUID_TEXT =
+            Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+    private PathIds() {
+    }
+
+    static UUID tripId(String id) {
+        return parse(id, "Invalid trip id.");
+    }
+
+    static UUID userId(String id) {
+        return parse(id, "Invalid user id.");
+    }
+
+    private static UUID parse(String id, String detail) {
+        if (!UUID_TEXT.matcher(id).matches()) {
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
+            problem.setTitle("Bad Request");
+            throw new ErrorResponseException(HttpStatus.BAD_REQUEST, problem, null);
+        }
+        return UUID.fromString(id);
+    }
+}

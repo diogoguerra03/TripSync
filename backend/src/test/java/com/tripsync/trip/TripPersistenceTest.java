@@ -45,6 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -52,16 +53,19 @@ import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Real PostgreSQL: Flyway V1+V2, Hibernate ddl-auto=validate, the repository, and the endpoints end to end
+ * Real PostgreSQL: Flyway V1+V2+V3, Hibernate ddl-auto=validate, the repository, and the endpoints end to end
  * through MockMvc with fake JWTs. Database source and guard: see {@link TestDatabase}. Skipped when no
  * database is available (failed with TRIPSYNC_TEST_DB_REQUIRED=true). Never drops or truncates: every test
- * uses random ids and deletes only the trips and users it created (trips first: FK).
+ * uses random ids and deletes only the memberships, trips and users it created (members before trips before
+ * users: FK). Every trip inserted by raw SQL gets its OWNER membership in the same statement, as the database
+ * requires (V3).
  */
 @Tag("db")
 @ExtendWith(TestDatabase.Condition.class)
@@ -97,6 +101,12 @@ class TripPersistenceTest {
     @Autowired
     Flyway flyway;
 
+    @Autowired
+    TripMemberRepository members;
+
+    @Autowired
+    TransactionTemplate tx;
+
     private final List<UUID> users = new ArrayList<>();
 
     /** A fresh user id; the row itself is created by the test (insertUser) or by the first POST. */
@@ -115,7 +125,8 @@ class TripPersistenceTest {
     @AfterEach
     void deleteOnlyRowsCreatedByThisTest() {
         for (UUID id : users) {
-            jdbc.update("DELETE FROM trips WHERE owner_id = ?", id);
+            jdbc.update("DELETE FROM trip_members WHERE user_id = ? AND role = 'MEMBER'", id);
+            jdbc.update("DELETE FROM trips WHERE owner_id = ?", id); // its member rows go by cascade
             jdbc.update("DELETE FROM users WHERE id = ?", id);
         }
         users.clear();
@@ -153,21 +164,44 @@ class TripPersistenceTest {
         return UUID.fromString(JSON.readTree(response).get("id").asString());
     }
 
+    /** Trip + its OWNER membership in ONE statement (the database refuses a trip without its owner row). */
     private void sqlTrip(UUID id, UUID owner, String start, String end) {
-        jdbc.update("INSERT INTO trips (id, owner_id, name, destination_city, destination_country, start_date, end_date) "
-                + "VALUES (?, ?, 'T', 'C', 'PT', ?::date, ?::date)", id, owner, start, end);
+        jdbc.update("WITH t AS (INSERT INTO trips (id, owner_id, name, destination_city, destination_country, "
+                + "start_date, end_date) VALUES (?, ?, 'T', 'C', 'PT', ?::date, ?::date) RETURNING id, owner_id) "
+                + "INSERT INTO trip_members (trip_id, user_id, role) SELECT id, owner_id, 'OWNER' FROM t",
+                id, owner, start, end);
+    }
+
+    /** 201 trips with owner memberships, one statement. */
+    private void sql201Trips(UUID owner) {
+        jdbc.update("WITH t AS (INSERT INTO trips (owner_id, name, destination_city, destination_country, "
+                + "start_date, end_date) SELECT ?, 'T' || g, 'C', 'PT', date '2027-01-01' + g, date '2027-01-01' + g "
+                + "FROM generate_series(1, 201) g RETURNING id, owner_id) "
+                + "INSERT INTO trip_members (trip_id, user_id, role) SELECT id, owner_id, 'OWNER' FROM t", owner);
+    }
+
+    /** Saves through the repository like TripService.create: trip + OWNER membership in one transaction. */
+    private Trip saveWithOwner(Trip trip) {
+        return tx.execute(status -> {
+            Trip saved = repo.save(trip);
+            members.insertOwner(saved.getId(), saved.getOwnerId());
+            return saved;
+        });
     }
 
     // ---- migration / schema
 
     @Test
-    void migrationV2AppliedAndHibernateValidatedTheSchema() {
-        Integer applied = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '2' AND success", Integer.class);
-        assertThat(applied).isEqualTo(1);
-        assertThat(flyway.info().current().getVersion().getVersion()).isGreaterThanOrEqualTo("2");
-        // Context start-up ran Hibernate's schema validation against the migrated tables (ddl-auto=validate).
-        assertThat(repo.findByIdAndOwnerId(UUID.randomUUID(), UUID.randomUUID())).isEmpty();
+    void migrationsV2AndV3AppliedAndHibernateValidatedTheSchema() {
+        for (String version : new String[] {"2", "3"}) {
+            Integer applied = jdbc.queryForObject(
+                    "SELECT count(*) FROM flyway_schema_history WHERE version = ? AND success", Integer.class, version);
+            assertThat(applied).as("migration V" + version).isEqualTo(1);
+        }
+        assertThat(Integer.parseInt(flyway.info().current().getVersion().getVersion())).isGreaterThanOrEqualTo(3);
+        // Context start-up ran Hibernate's schema validation against the migrated tables (ddl-auto=validate),
+        // including trip_members, with the extra (unmapped) generated trips.owner_role column present.
+        assertThat(repo.findAccessible(UUID.randomUUID(), UUID.randomUUID())).isEmpty();
     }
 
     @Test
@@ -180,14 +214,14 @@ class TripPersistenceTest {
                 """);
         assertThat(columns).extracting(c -> c.get("column_name")).containsExactly(
                 "id", "owner_id", "name", "destination_city", "destination_country", "start_date", "end_date",
-                "description", "created_at", "updated_at");
+                "description", "created_at", "updated_at", "owner_role");
         assertThat(columns).extracting(c -> c.get("data_type")).containsExactly(
                 "uuid", "uuid", "character varying", "character varying", "character varying", "date", "date",
-                "character varying", "timestamp with time zone", "timestamp with time zone");
+                "character varying", "timestamp with time zone", "timestamp with time zone", "character varying");
         assertThat(columns).extracting(c -> c.get("character_maximum_length"))
-                .containsExactly(null, null, 100, 100, 2, null, null, 2000, null, null);
+                .containsExactly(null, null, 100, 100, 2, null, null, 2000, null, null, 10);
         assertThat(columns).extracting(c -> c.get("is_nullable"))
-                .containsExactly("NO", "NO", "NO", "NO", "NO", "NO", "NO", "YES", "NO", "NO");
+                .containsExactly("NO", "NO", "NO", "NO", "NO", "NO", "NO", "YES", "NO", "NO", "YES");
         Integer index = jdbc.queryForObject("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() "
                 + "AND tablename = 'trips' AND indexname = 'trips_owner_start_idx'", Integer.class);
         assertThat(index).isEqualTo(1);
@@ -195,7 +229,18 @@ class TripPersistenceTest {
 
     // ---- constraints
 
+    /** Trip + OWNER membership in one statement. */
     private void rawInsert(UUID owner, String name, String city, String country, String start, String end,
+            String description) {
+        jdbc.update("WITH t AS (INSERT INTO trips (owner_id, name, destination_city, destination_country, "
+                + "start_date, end_date, description) VALUES (?, ?, ?, ?, ?::date, ?::date, ?) "
+                + "RETURNING id, owner_id) "
+                + "INSERT INTO trip_members (trip_id, user_id, role) SELECT id, owner_id, 'OWNER' FROM t",
+                owner, name, city, country, start, end, description);
+    }
+
+    /** Only the trips row (for tests of the trips constraints themselves). */
+    private void rawInsertTripOnly(UUID owner, String name, String city, String country, String start, String end,
             String description) {
         jdbc.update("INSERT INTO trips (owner_id, name, destination_city, destination_country, start_date, end_date, "
                 + "description) VALUES (?, ?, ?, ?, ?::date, ?::date, ?)",
@@ -227,7 +272,7 @@ class TripPersistenceTest {
     @Test
     void notNullAndForeignKeyAreEnforced() {
         UUID owner = insertUser();
-        assertThatThrownBy(() -> rawInsert(UUID.randomUUID(), "n", "c", "PT", "2027-01-01", "2027-01-02", null))
+        assertThatThrownBy(() -> rawInsertTripOnly(UUID.randomUUID(), "n", "c", "PT", "2027-01-01", "2027-01-02", null))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("trips_owner_id_fkey");
         assertThatThrownBy(() -> rawInsert(null, "n", "c", "PT", "2027-01-01", "2027-01-02", null))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("owner_id");
@@ -259,13 +304,16 @@ class TripPersistenceTest {
         UUID owner = insertUser();
         Instant before = Instant.now().minusSeconds(60);
 
-        Trip saved = repo.save(new Trip(owner, "Leap", "Feb", "PT", LocalDate.of(2028, 2, 29), LocalDate.of(2028, 3, 1), null));
+        Trip saved = saveWithOwner(new Trip(owner, "Leap", "Feb", "PT", LocalDate.of(2028, 2, 29), LocalDate.of(2028, 3, 1), null));
 
         assertThat(saved.getId()).isNotNull();
         assertThat(saved.getCreatedAt()).isNotNull().isAfter(before).isBeforeOrEqualTo(Instant.now().plusSeconds(60));
         assertThat(saved.getUpdatedAt()).isNotNull().isEqualTo(saved.getCreatedAt());
 
-        Trip loaded = repo.findByIdAndOwnerId(saved.getId(), owner).orElseThrow();
+        TripView view = repo.findAccessible(saved.getId(), owner).orElseThrow();
+        assertThat(view.role()).isEqualTo(TripRole.OWNER);
+        assertThat(view.memberCount()).isEqualTo(1);
+        Trip loaded = view.trip();
         assertThat(loaded.getStartDate()).isEqualTo(LocalDate.of(2028, 2, 29));
         assertThat(loaded.getEndDate()).isEqualTo(LocalDate.of(2028, 3, 1));
         assertThat(loaded.getDescription()).isNull();
@@ -279,21 +327,21 @@ class TripPersistenceTest {
         UUID owner = insertUser();
         String name = "😀".repeat(100);
         String description = "😀".repeat(2000);
-        Trip saved = repo.save(new Trip(owner, name, name, "PT", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 1), description));
-        Trip loaded = repo.findByIdAndOwnerId(saved.getId(), owner).orElseThrow();
+        Trip saved = saveWithOwner(new Trip(owner, name, name, "PT", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 1), description));
+        Trip loaded = repo.findAccessible(saved.getId(), owner).orElseThrow().trip();
         assertThat(loaded.getName()).isEqualTo(name);
         assertThat(loaded.getDescription()).isEqualTo(description);
     }
 
     @Test
-    void findByIdAndOwnerIdNeverReturnsSomeoneElsesTrip() {
+    void findAccessibleNeverReturnsATripTheCallerIsNotAMemberOf() {
         UUID a = insertUser();
         UUID b = insertUser();
-        Trip trip = repo.save(new Trip(a, "A", "B", "PT", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), null));
+        Trip trip = saveWithOwner(new Trip(a, "A", "B", "PT", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), null));
 
-        assertThat(repo.findByIdAndOwnerId(trip.getId(), a)).isPresent();
-        assertThat(repo.findByIdAndOwnerId(trip.getId(), b)).isEmpty();
-        assertThat(repo.findByIdAndOwnerId(UUID.randomUUID(), a)).isEmpty();
+        assertThat(repo.findAccessible(trip.getId(), a)).isPresent();
+        assertThat(repo.findAccessible(trip.getId(), b)).isEmpty();
+        assertThat(repo.findAccessible(UUID.randomUUID(), a)).isEmpty();
     }
 
     @Test
@@ -312,23 +360,23 @@ class TripPersistenceTest {
         sqlTrip(tieHigh, a, "2027-05-01", "2027-05-02");
         sqlTrip(tieLow, a, "2027-05-01", "2027-05-03");
         sqlTrip(early, a, "2027-01-01", "2027-01-02");
-        repo.save(new Trip(b, "B's", "B", "PT", LocalDate.of(2027, 2, 1), LocalDate.of(2027, 2, 2), null));
+        saveWithOwner(new Trip(b, "B's", "B", "PT", LocalDate.of(2027, 2, 1), LocalDate.of(2027, 2, 2), null));
 
-        List<UUID> ids = repo.findTop200ByOwnerIdOrderByStartDateAscIdAsc(a).stream().map(Trip::getId).toList();
+        List<UUID> ids = repo.findAllAccessible(a, Limit.of(TripRepository.LIST_LIMIT)).stream()
+                .map(v -> v.trip().getId()).toList();
 
         assertThat(ids).containsExactly(early, tieLow, tieHigh, late);
-        assertThat(repo.findTop200ByOwnerIdOrderByStartDateAscIdAsc(b)).hasSize(1);
+        assertThat(repo.findAllAccessible(b, Limit.of(TripRepository.LIST_LIMIT))).hasSize(1);
     }
 
     @Test
     void listIsCappedAt200AndKeepsTheEarliestTrips() {
         UUID owner = insertUser();
-        jdbc.update("INSERT INTO trips (owner_id, name, destination_city, destination_country, start_date, end_date) "
-                + "SELECT ?, 'T' || g, 'C', 'PT', date '2027-01-01' + g, date '2027-01-01' + g "
-                + "FROM generate_series(1, 201) g", owner);
+        sql201Trips(owner);
         assertThat(tripCount(owner)).isEqualTo(201);
 
-        List<Trip> trips = repo.findTop200ByOwnerIdOrderByStartDateAscIdAsc(owner);
+        List<Trip> trips = repo.findAllAccessible(owner, Limit.of(TripRepository.LIST_LIMIT)).stream()
+                .map(TripView::trip).toList();
 
         assertThat(trips).hasSize(TripRepository.LIST_LIMIT).hasSize(200);
         assertThat(trips.get(0).getStartDate()).isEqualTo(LocalDate.of(2027, 1, 2));
@@ -477,9 +525,7 @@ class TripPersistenceTest {
     void listEndpointReturnsOnlyTheCallersTripsOrderedAndCapped() throws Exception {
         UUID me = insertUser();
         UUID other = insertUser();
-        jdbc.update("INSERT INTO trips (owner_id, name, destination_city, destination_country, start_date, end_date) "
-                + "SELECT ?, 'T' || g, 'C', 'PT', date '2027-01-01' + g, date '2027-01-01' + g "
-                + "FROM generate_series(1, 201) g", me);
+        sql201Trips(me);
         createViaApi(other, body());
 
         mockMvc.perform(get("/api/v1/trips").with(token(me)))
@@ -535,7 +581,9 @@ class TripPersistenceTest {
 
         String response = patchTrip(me, id, "{\"name\":\"  Lisboa  \",\"destinationCountry\":\"pt\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(10))
+                .andExpect(jsonPath("$.length()").value(12))
+                .andExpect(jsonPath("$.role").value("OWNER"))
+                .andExpect(jsonPath("$.memberCount").value(1))
                 .andExpect(jsonPath("$.name").value("Lisboa"))
                 .andExpect(jsonPath("$.destinationCountry").value("PT"))
                 .andExpect(jsonPath("$.destinationCity").value("Rome"))

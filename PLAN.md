@@ -219,6 +219,15 @@ tripsync/
 7. Todas as consultas a recursos privados validam associação à viagem; nunca confiar apenas num `tripId` enviado pelo cliente.
 8. Datas e horas são persistidas sem perder informação de fuso horário; a apresentação usa o fuso da viagem.
 
+### Limitações conhecidas (Fase 4.3A)
+
+- Sem transferência de propriedade: o `OWNER` é o criador e a sua linha em `trip_members` não pode ser removida nem alterada (constraint diferida `trips_owner_member_fk`).
+- Apagar contas exige uma política futura de propriedade + chaves estrangeiras: `trips.owner_id` e `trip_members.user_id` referenciam `users` sem cascade.
+- Máximo de 50 membros por viagem, dono incluído. A Fase 4.3B tem de o impor de forma transacional (sob o lock da linha da viagem, em convidar/aceitar); o limite da listagem `GET /trips/{id}/members` é o mesmo valor (`MEMBER_LIMIT`), pelo que nunca trunca.
+- `GET /trips` devolve no máximo 200 viagens (sem paginação).
+- Convites (4.3B) ficam associados ao email e exigem email verificado (falha fechada; `user_metadata.email_verified` não é de confiança).
+- Deploy da migração V3: parar o backend antigo, migrar, arrancar o novo; builds antigo e novo não podem coexistir (o antigo cria viagens sem linha `OWNER` e falha no commit).
+
 ---
 
 ## 7. API REST — primeira versão

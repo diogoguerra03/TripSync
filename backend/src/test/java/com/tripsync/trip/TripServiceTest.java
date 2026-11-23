@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -24,10 +25,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class TripServiceTest {
 
@@ -36,14 +40,25 @@ class TripServiceTest {
     private static final UUID TRIP_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
     private TripRepository trips;
+    private TripMemberRepository members;
+    private TripAccess access;
     private UserProvisioner users;
     private TripService service;
 
     @BeforeEach
     void setUp() {
         trips = mock(TripRepository.class);
+        members = mock(TripMemberRepository.class);
+        access = mock(TripAccess.class);
         users = mock(UserProvisioner.class);
-        service = new TripService(trips, users, VALIDATOR);
+        service = new TripService(trips, members, access, users, VALIDATOR,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+    }
+
+    /** The caller is the OWNER: the pre-check passes, the lock is granted and the fresh read sees the trip. */
+    private void ownerLocksAndSees(Trip trip) {
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.of(TRIP_ID));
+        when(trips.findAccessible(TRIP_ID, ME)).thenReturn(Optional.of(new TripView(trip, TripRole.OWNER, 1)));
     }
 
     private static final jakarta.validation.Validator VALIDATOR =
@@ -60,18 +75,56 @@ class TripServiceTest {
     // ---- update
 
     @Test
-    void updateLooksTheTripUpByOwnerWithTheLockAndNeverByIdAlone() {
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.empty());
+    void updateChecksOwnershipBeforeTakingTheLockSoOutsidersNeverLock() {
+        doThrow(new TripNotFoundException()).when(access).requireOwner(OTHER, TRIP_ID);
 
+        catchNotFound(() -> service.update(token(OTHER.toString()), TRIP_ID, patch("{\"name\":\"x\"}")));
+
+        verify(access).requireOwner(OTHER, TRIP_ID);
+        verifyNoInteractions(trips);
+    }
+
+    @Test
+    void aPlainMemberIsForbiddenBeforeTheLockAndBeforeAnyValidation() {
+        doThrow(new TripForbiddenException()).when(access).requireOwner(OTHER, TRIP_ID);
+
+        for (String body : List.of("{\"name\":\"\"}", "{}", "{\"name\":\"ok\"}")) {
+            assertThatThrownBy(() -> service.update(token(OTHER.toString()), TRIP_ID, patch(body)))
+                    .isInstanceOf(TripForbiddenException.class);
+        }
+        verifyNoInteractions(trips);
+    }
+
+    @Test
+    void updateReReadsTheRoleUnderTheLockAndHonoursAChangeCommittedWhileWaiting() {
+        // pre-check passed, but while waiting for the lock the caller lost the trip / the OWNER role
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.of(TRIP_ID));
+        when(trips.findAccessible(TRIP_ID, ME)).thenReturn(Optional.empty());
         catchNotFound(() -> service.update(token(ME.toString()), TRIP_ID, patch("{\"name\":\"x\"}")));
 
-        verify(trips).findForUpdateByIdAndOwnerId(TRIP_ID, ME);
-        verifyNoMoreInteractions(trips);
+        when(trips.findAccessible(TRIP_ID, ME)).thenReturn(Optional.of(new TripView(stored(), TripRole.MEMBER, 2)));
+        assertThatThrownBy(() -> service.update(token(ME.toString()), TRIP_ID, patch("{\"name\":\"x\"}")))
+                .isInstanceOf(TripForbiddenException.class);
+
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.empty()); // deleted while waiting
+        catchNotFound(() -> service.update(token(ME.toString()), TRIP_ID, patch("{\"name\":\"x\"}")));
+        verify(trips, never()).updateAsOwner(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void lockIsTakenAfterTheMembershipCheckAndBeforeTheFreshRead() {
+        ownerLocksAndSees(stored());
+        catchValidation("{}");
+
+        InOrder order = inOrder(access, trips);
+        order.verify(access).requireOwner(ME, TRIP_ID);
+        order.verify(trips).lockById(TRIP_ID);
+        order.verify(trips).findAccessible(TRIP_ID, ME);
     }
 
     @Test
     void nonOwnerGetsNotFoundBeforeAnyValidationEvenForAnInvalidOrEmptyBody() {
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, OTHER)).thenReturn(Optional.empty());
+        doThrow(new TripNotFoundException()).when(access).requireOwner(OTHER, TRIP_ID);
 
         catchNotFound(() -> service.update(token(OTHER.toString()), TRIP_ID, patch("{\"name\":\"\"}")));
         catchNotFound(() -> service.update(token(OTHER.toString()), TRIP_ID, patch("{}")));
@@ -81,12 +134,12 @@ class TripServiceTest {
     void updateWithUnusableSubjectIs401AndNeverQueries() {
         assertThatThrownBy(() -> service.update(token("nope"), TRIP_ID, patch("{\"name\":\"x\"}")))
                 .isInstanceOf(BadCredentialsException.class);
-        verifyNoInteractions(trips);
+        verifyNoInteractions(trips, access);
     }
 
     @Test
     void emptyPatchIs400NoFieldsToUpdateAndWritesNothing() {
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+        ownerLocksAndSees(stored());
 
         for (String body : List.of("{}", "{\"id\":\"x\",\"ownerId\":\"y\",\"createdAt\":1,\"updatedAt\":2}")) {
             assertThatThrownBy(() -> service.update(token(ME.toString()), TRIP_ID, patch(body)))
@@ -94,52 +147,56 @@ class TripServiceTest {
                     .satisfies(e -> assertThat(((TripValidationException) e).getBody().getDetail())
                             .isEqualTo("No fields to update."));
         }
-        verify(trips, org.mockito.Mockito.times(2)).findForUpdateByIdAndOwnerId(TRIP_ID, ME);
+        verify(trips, org.mockito.Mockito.times(2)).findAccessible(TRIP_ID, ME);
+        verify(trips, org.mockito.Mockito.times(2)).lockById(TRIP_ID);
         verifyNoMoreInteractions(trips);
     }
 
     @Test
     void updateMergesWithTheStoredTripAndWritesTheMergedStateOnce() {
-        Trip updated = stored();
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
-        when(trips.updateOwned(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
-        when(trips.findByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(updated));
+        TripView updated = new TripView(stored(), TripRole.OWNER, 3);
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.of(TRIP_ID));
+        when(trips.findAccessible(TRIP_ID, ME)).thenReturn(
+                Optional.of(new TripView(stored(), TripRole.OWNER, 3)), Optional.of(updated));
+        when(trips.updateAsOwner(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
 
-        Trip result = service.update(token(ME.toString()), TRIP_ID,
+        TripView result = service.update(token(ME.toString()), TRIP_ID,
                 patch("{\"name\":\"  Lisboa \",\"destinationCountry\":\"pt\",\"description\":\"  \"}"));
 
         assertThat(result).isSameAs(updated);
-        verify(trips).updateOwned(TRIP_ID, ME, "Lisboa", "Rome", "PT",
+        verify(trips).updateAsOwner(TRIP_ID, ME, "Lisboa", "Rome", "PT",
                 LocalDate.of(2027, 4, 10), LocalDate.of(2027, 4, 17), null);
     }
 
     @Test
     void unchangedValuesWriteNothingAndReturnTheCurrentTrip() {
-        Trip current = stored();
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(current));
+        TripView current = new TripView(stored(), TripRole.OWNER, 1);
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.of(TRIP_ID));
+        when(trips.findAccessible(TRIP_ID, ME)).thenReturn(Optional.of(current));
 
-        Trip result = service.update(token(ME.toString()), TRIP_ID,
+        TripView result = service.update(token(ME.toString()), TRIP_ID,
                 patch("{\"name\":\" Roma\",\"destinationCountry\":\"it\",\"startDate\":\"2027-04-10\","
                         + "\"description\":\"Notes\"}"));
 
         assertThat(result).isSameAs(current);
-        verify(trips).findForUpdateByIdAndOwnerId(TRIP_ID, ME);
+        verify(trips).lockById(TRIP_ID);
+        verify(trips).findAccessible(TRIP_ID, ME);
         verifyNoMoreInteractions(trips);
     }
 
     @Test
     void invalidMergedStateIs400WithFieldErrorsAndWritesNothing() {
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+        ownerLocksAndSees(stored());
 
         TripValidationException e = catchValidation("{\"name\":\"\",\"destinationCountry\":\"xx\",\"startDate\":null}");
 
         assertThat(fields(e)).containsExactly("destinationCountry", "name", "startDate");
-        verify(trips, org.mockito.Mockito.never()).updateOwned(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(trips, org.mockito.Mockito.never()).updateAsOwner(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
     void periodConflictIsReportedOnTheDateThatWasSent() {
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+        ownerLocksAndSees(stored());
 
         assertThat(fields(catchValidation("{\"startDate\":\"2027-04-18\"}"))).containsExactly("startDate");
         assertThat(fields(catchValidation("{\"endDate\":\"2027-04-09\"}"))).containsExactly("endDate");
@@ -151,7 +208,7 @@ class TripServiceTest {
 
     @Test
     void periodMessageNamesTheOtherDateAndNeverTheFieldItIsReportedOn() {
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+        ownerLocksAndSees(stored());
 
         assertThat(messages(catchValidation("{\"startDate\":\"2027-04-18\"}")))
                 .containsExactly("must not be after endDate");
@@ -173,9 +230,8 @@ class TripServiceTest {
 
     @Test
     void periodBoundaryOf365DaysIsAcceptedAnd366Rejected() {
-        when(trips.findForUpdateByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
-        when(trips.updateOwned(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
-        when(trips.findByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(stored()));
+        ownerLocksAndSees(stored());
+        when(trips.updateAsOwner(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
 
         service.update(token(ME.toString()), TRIP_ID, patch("{\"endDate\":\"2028-04-09\"}")); // 365 days
         assertThat(fields(catchValidation("{\"endDate\":\"2028-04-10\"}"))).containsExactly("endDate");
@@ -197,22 +253,35 @@ class TripServiceTest {
     // ---- delete
 
     @Test
-    void deleteIsScopedToTheJwtSubjectAndMissingOrNotOwnedIsNotFound() {
-        when(trips.deleteOwned(TRIP_ID, ME)).thenReturn(1);
-        when(trips.deleteOwned(TRIP_ID, OTHER)).thenReturn(0);
+    void deleteIsOwnerScopedToTheJwtSubjectAndNothingElseIsCheckedWhenItDeleted() {
+        when(trips.deleteAsOwner(TRIP_ID, ME)).thenReturn(1);
 
         service.delete(token(ME.toString()), TRIP_ID);
+
+        verify(trips).deleteAsOwner(TRIP_ID, ME);
+        verifyNoMoreInteractions(trips);
+        verifyNoInteractions(access);
+    }
+
+    @Test
+    void deleteThatDeletesNothingDecidesBetween403And404WithAMembershipLookup() {
+        when(trips.deleteAsOwner(TRIP_ID, OTHER)).thenReturn(0);
+        doThrow(new TripForbiddenException()).when(access).requireOwner(OTHER, TRIP_ID);
+        assertThatThrownBy(() -> service.delete(token(OTHER.toString()), TRIP_ID))
+                .isInstanceOf(TripForbiddenException.class);
+
+        doThrow(new TripNotFoundException()).when(access).requireOwner(OTHER, TRIP_ID);
         catchNotFound(() -> service.delete(token(OTHER.toString()), TRIP_ID));
 
-        verify(trips).deleteOwned(TRIP_ID, ME);
-        verify(trips).deleteOwned(TRIP_ID, OTHER);
-        verifyNoMoreInteractions(trips);
+        // an owner whose trip vanished between the delete and the lookup is still a plain 404
+        when(trips.deleteAsOwner(TRIP_ID, ME)).thenReturn(0);
+        catchNotFound(() -> service.delete(token(ME.toString()), TRIP_ID));
     }
 
     @Test
     void deleteWithUnusableSubjectIs401AndNeverQueries() {
         assertThatThrownBy(() -> service.delete(token(null), TRIP_ID)).isInstanceOf(BadCredentialsException.class);
-        verifyNoInteractions(trips);
+        verifyNoInteractions(trips, access);
     }
 
     private static Jwt token(String subject) {
@@ -230,20 +299,27 @@ class TripServiceTest {
     // ---- create
 
     @Test
-    void createUsesTheJwtSubjectAsOwnerAndProvisionsTheUserBeforeTheInsert() {
+    void createUsesTheJwtSubjectAsOwnerProvisionsTheUserFirstAndInsertsTheOwnerMembership() {
         Jwt jwt = token(ME.toString());
-        when(trips.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(trips.save(any())).thenAnswer(i -> {
+            Trip t = i.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(t, "id", TRIP_ID);
+            return t;
+        });
 
-        Trip created = service.create(jwt, request());
+        TripView created = service.create(jwt, request());
 
-        InOrder order = inOrder(users, trips);
+        InOrder order = inOrder(users, trips, members);
         order.verify(users).ensureProvisioned(jwt);
         ArgumentCaptor<Trip> saved = ArgumentCaptor.forClass(Trip.class);
         order.verify(trips).save(saved.capture());
-        verifyNoMoreInteractions(users, trips);
+        order.verify(members).insertOwner(TRIP_ID, ME);
+        verifyNoMoreInteractions(users, trips, members);
 
         Trip trip = saved.getValue();
-        assertThat(trip).isSameAs(created);
+        assertThat(created.trip()).isSameAs(trip);
+        assertThat(created.role()).isEqualTo(TripRole.OWNER);
+        assertThat(created.memberCount()).isEqualTo(1);
         assertThat(trip.getOwnerId()).isEqualTo(ME);
         assertThat(trip.getName()).isEqualTo("Roma");
         assertThat(trip.getDestinationCity()).isEqualTo("Rome");
@@ -254,51 +330,69 @@ class TripServiceTest {
     }
 
     @Test
+    void createRunsBothInsertsInsideOneTransactionAndRollsBackWhenTheMembershipInsertFails() {
+        PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
+        service = new TripService(trips, members, access, users, VALIDATOR, new TransactionTemplate(tm));
+        when(trips.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(members.insertOwner(any(), any())).thenThrow(new IllegalStateException("insert failed"));
+
+        assertThatThrownBy(() -> service.create(token(ME.toString()), request()))
+                .isInstanceOf(IllegalStateException.class);
+
+        InOrder order = inOrder(users, tm);
+        order.verify(users).ensureProvisioned(any()); // outside (before) the trip transaction
+        order.verify(tm).getTransaction(any());
+        order.verify(tm).rollback(any());
+        verify(tm, never()).commit(any());
+    }
+
+    @Test
     void createDoesNotInsertWhenTheIdentityIsRejected() {
         Jwt jwt = token(ME.toString());
         doThrow(new BadCredentialsException("x")).when(users).ensureProvisioned(jwt);
 
         assertThatThrownBy(() -> service.create(jwt, request())).isInstanceOf(AuthenticationException.class);
 
-        verifyNoInteractions(trips);
+        verifyNoInteractions(trips, members);
     }
 
     @Test
     void createWithUnusableSubjectIsA401NotA500AndNothingIsWritten() {
         assertThatThrownBy(() -> service.create(token("not-a-uuid"), request()))
                 .isInstanceOf(AuthenticationException.class);
-        verifyNoInteractions(trips);
+        verifyNoInteractions(trips, members);
     }
 
     // ---- get
 
     @Test
-    void getAsksForTheTripOwnedByTheJwtSubjectOnly() {
+    void getAsksForTheTripOfTheJwtSubjectThroughMembershipOnly() {
         Trip trip = new Trip(ME, "A", "B", "IT", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), null);
-        when(trips.findByIdAndOwnerId(TRIP_ID, ME)).thenReturn(Optional.of(trip));
+        TripView view = new TripView(trip, TripRole.MEMBER, 4);
+        when(trips.findAccessible(TRIP_ID, OTHER)).thenReturn(Optional.of(view));
 
-        assertThat(service.get(token(ME.toString()), TRIP_ID)).isSameAs(trip);
+        assertThat(service.get(token(OTHER.toString()), TRIP_ID)).isSameAs(view);
 
-        verify(trips).findByIdAndOwnerId(TRIP_ID, ME);
+        verify(trips).findAccessible(TRIP_ID, OTHER);
         verifyNoMoreInteractions(trips);
         verifyNoInteractions(users);
     }
 
     @Test
-    void missingAndNotOwnedTripsAreTheSameNotFound() {
-        // The repository answers "empty" for both: no row, or a row of another owner (never loaded).
-        when(trips.findByIdAndOwnerId(any(), any())).thenReturn(Optional.empty());
+    void missingAndNotAMemberTripsAreTheSameNotFound() {
+        // The repository answers "empty" for both: no row, or a row the caller has no membership of.
+        when(trips.findAccessible(any(), any())).thenReturn(Optional.empty());
 
-        TripNotFoundException notOwned = catchNotFound(() -> service.get(token(OTHER.toString()), TRIP_ID));
+        TripNotFoundException notMember = catchNotFound(() -> service.get(token(OTHER.toString()), TRIP_ID));
         TripNotFoundException missing = catchNotFound(() -> service.get(token(ME.toString()), UUID.randomUUID()));
 
-        for (TripNotFoundException e : List.of(notOwned, missing)) {
+        for (TripNotFoundException e : List.of(notMember, missing)) {
             assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
             assertThat(e.getBody().getDetail()).isEqualTo("Trip not found.");
             assertThat(e.getBody().getTitle()).isEqualTo("Not Found");
         }
-        assertThat(notOwned.getBody()).isEqualTo(missing.getBody());
-        verify(trips).findByIdAndOwnerId(TRIP_ID, OTHER);
+        assertThat(notMember.getBody()).isEqualTo(missing.getBody());
+        verify(trips).findAccessible(TRIP_ID, OTHER);
     }
 
     private static TripNotFoundException catchNotFound(Runnable call) {
@@ -317,26 +411,43 @@ class TripServiceTest {
     // ---- list
 
     @Test
-    void listIsScopedToTheJwtSubject() {
+    void listIsScopedToTheJwtSubjectAndCappedAtTheListLimit() {
         Trip trip = new Trip(ME, "A", "B", "IT", LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), null);
-        when(trips.findTop200ByOwnerIdOrderByStartDateAscIdAsc(ME)).thenReturn(List.of(trip));
+        TripView view = new TripView(trip, TripRole.OWNER, 1);
+        when(trips.findAllAccessible(ME, Limit.of(200))).thenReturn(List.of(view));
 
-        assertThat(service.list(token(ME.toString()))).containsExactly(trip);
+        assertThat(service.list(token(ME.toString()))).containsExactly(view);
 
-        verify(trips).findTop200ByOwnerIdOrderByStartDateAscIdAsc(ME);
+        verify(trips).findAllAccessible(ME, Limit.of(TripRepository.LIST_LIMIT));
         verifyNoMoreInteractions(trips);
+        assertThat(TripRepository.LIST_LIMIT).isEqualTo(200);
     }
 
-    // ---- the repository offers no unscoped read
+    // ---- the repositories offer no unscoped read
 
     @Test
-    void repositoryExposesOnlyTheInsertAndOwnerScopedReadsAndWrites() {
+    void tripRepositoryExposesOnlyTheInsertMembershipScopedReadsAndOwnerScopedWrites() {
         Set<String> methods = Arrays.stream(TripRepository.class.getMethods())
                 .map(Method::getName).collect(Collectors.toSet());
         assertThat(methods).containsExactlyInAnyOrder(
-                "save", "findByIdAndOwnerId", "findTop200ByOwnerIdOrderByStartDateAscIdAsc",
-                "findForUpdateByIdAndOwnerId", "updateOwned", "deleteOwned");
-        assertThat(TripRepository.LIST_LIMIT).isEqualTo(200);
-        assertThat(methods).anyMatch(m -> m.contains("Top" + TripRepository.LIST_LIMIT));
+                "save", "findAccessible", "findAllAccessible", "lockById", "updateAsOwner", "deleteAsOwner");
+    }
+
+    @Test
+    void everyTripReadStatementJoinsTheCallersMembership() {
+        for (String name : List.of("findAccessible", "findAllAccessible")) {
+            Method m = Arrays.stream(TripRepository.class.getMethods()).filter(x -> x.getName().equals(name))
+                    .findFirst().orElseThrow();
+            String query = m.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();
+            assertThat(query).contains("join TripMember m on m.tripId = t.id").contains("m.userId = :userId");
+        }
+    }
+
+    @Test
+    void memberRepositoryExposesOnlyTheNarrowWrites() {
+        Set<String> methods = Arrays.stream(TripMemberRepository.class.getMethods())
+                .map(Method::getName).collect(Collectors.toSet());
+        assertThat(methods).containsExactlyInAnyOrder("findRole", "findMembers", "insertOwner", "deleteMember");
+        assertThat(TripMemberRepository.MEMBER_LIMIT).isEqualTo(50);
     }
 }

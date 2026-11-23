@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tripsync.trip.TripAccess;
+import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
 import org.junit.jupiter.api.Test;
@@ -30,12 +32,18 @@ class ApplicationContextSecurityTest {
     @Autowired
     private MockMvc mockMvc;
 
-    // UserService and TripService need JPA, which this offline test excludes.
+    // UserService, TripService, TripMemberService and TripAccess need JPA, which this offline test excludes.
     @MockitoBean
     private UserService userService;
 
     @MockitoBean
     private TripService tripService;
+
+    @MockitoBean
+    private TripMemberService tripMemberService;
+
+    @MockitoBean
+    private TripAccess tripAccess;
 
     @Autowired
     private JwtDecoder jwtDecoder;

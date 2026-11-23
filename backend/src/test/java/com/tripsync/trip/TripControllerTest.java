@@ -74,12 +74,16 @@ class TripControllerTest {
         return jwt().jwt(j -> j.subject(sub.toString()).claim("email", "me@example.com"));
     }
 
-    private static Trip trip(UUID id, UUID owner, String name, String description) {
+    private static TripView trip(UUID id, UUID owner, String name, String description) {
+        return trip(id, owner, name, description, TripRole.OWNER, 1);
+    }
+
+    private static TripView trip(UUID id, UUID owner, String name, String description, TripRole role, long members) {
         Trip trip = new Trip(owner, name, "Rome", "IT", LocalDate.of(2027, 4, 10), LocalDate.of(2027, 4, 17), description);
         ReflectionTestUtils.setField(trip, "id", id);
         ReflectionTestUtils.setField(trip, "createdAt", CREATED);
         ReflectionTestUtils.setField(trip, "updatedAt", CREATED);
-        return trip;
+        return new TripView(trip, role, members);
     }
 
     /** A valid body; overrides replace (null value removes nothing: use {@link #without}). */
@@ -149,10 +153,10 @@ class TripControllerTest {
                 .andExpect(jsonPath("$.ownerId").value(ME.toString()))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-02T03:04:05Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-02T03:04:05Z"))
-                .andExpect(jsonPath("$.length()").value(10))
+                .andExpect(jsonPath("$.role").value("OWNER"))
+                .andExpect(jsonPath("$.memberCount").value(1))
+                .andExpect(jsonPath("$.length()").value(12))
                 .andExpect(jsonPath("$.participantsCount").doesNotExist())
-                .andExpect(jsonPath("$.memberCount").doesNotExist())
-                .andExpect(jsonPath("$.role").doesNotExist())
                 .andExpect(jsonPath("$.status").doesNotExist());
     }
 
@@ -393,6 +397,39 @@ class TripControllerTest {
     }
 
     @Test
+    void getReportsTheCallersRoleAndTheMemberCountForAJoinedTrip() throws Exception {
+        when(tripService.get(any(), eq(TRIP_ID))).thenReturn(trip(TRIP_ID, OTHER, "Roma 2027", null, TripRole.MEMBER, 3));
+
+        mockMvc.perform(get("/api/v1/trips/" + TRIP_ID).with(token(ME)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ownerId").value(OTHER.toString()))
+                .andExpect(jsonPath("$.role").value("MEMBER"))
+                .andExpect(jsonPath("$.memberCount").value(3));
+    }
+
+    @Test
+    void forbiddenIsAGenericProblemWithNoLeaks(CapturedOutput output) throws Exception {
+        when(tripService.update(any(), any(), any())).thenThrow(new TripForbiddenException());
+        org.mockito.Mockito.doThrow(new TripForbiddenException()).when(tripService).delete(any(), any());
+
+        for (var request : List.of(
+                patch("/api/v1/trips/" + TRIP_ID).with(token(ME)).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"x\"}"),
+                delete("/api/v1/trips/" + TRIP_ID).with(token(ME)))) {
+            mockMvc.perform(request)
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.status").value(403))
+                    .andExpect(jsonPath("$.title").value("Forbidden"))
+                    .andExpect(jsonPath("$.detail").value("You do not have permission to do this."))
+                    .andExpect(jsonPath("$.errors").doesNotExist())
+                    .andExpect(content().string(not(containsString(TRIP_ID.toString()))))
+                    .andExpect(content().string(not(containsString(ME.toString()))))
+                    .andExpect(content().string(not(containsString("Exception"))));
+        }
+        assertThat(output.getAll()).doesNotContain("TripForbiddenException: ");
+    }
+
+    @Test
     void notFoundIsAGenericProblemWithNoOwnershipHint(CapturedOutput output) throws Exception {
         when(tripService.get(any(), any())).thenThrow(new TripNotFoundException());
 
@@ -441,7 +478,9 @@ class TripControllerTest {
                 .andExpect(jsonPath("$.items.length()").value(2))
                 .andExpect(jsonPath("$.items[0].name").value("A"))
                 .andExpect(jsonPath("$.items[1].name").value("B"))
-                .andExpect(jsonPath("$.items[0].ownerId").value(ME.toString()));
+                .andExpect(jsonPath("$.items[0].ownerId").value(ME.toString()))
+                .andExpect(jsonPath("$.items[0].role").value("OWNER"))
+                .andExpect(jsonPath("$.items[0].memberCount").value(1));
 
         ArgumentCaptor<Jwt> jwt = ArgumentCaptor.forClass(Jwt.class);
         verify(tripService).list(jwt.capture());
@@ -504,7 +543,9 @@ class TripControllerTest {
                 + "\"updatedAt\":\"1999-01-01T00:00:00Z\"}")
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.length()").value(10))
+                .andExpect(jsonPath("$.length()").value(12))
+                .andExpect(jsonPath("$.role").value("OWNER"))
+                .andExpect(jsonPath("$.memberCount").value(1))
                 .andExpect(jsonPath("$.id").value(TRIP_ID.toString()))
                 .andExpect(jsonPath("$.ownerId").value(ME.toString()))
                 .andExpect(jsonPath("$.name").value("Lisboa"))
