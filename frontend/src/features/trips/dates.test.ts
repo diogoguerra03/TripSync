@@ -71,15 +71,21 @@ describe('getTripStatus', () => {
   // Local-time constructors, matching how the code reads `now`.
   const noon = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12, 0, 0);
 
-  it('is upcoming before the trip and during it', () => {
+  it('is upcoming before the first day', () => {
     expect(getTripStatus('2027-03-12', '2027-03-18', noon(2027, 3, 1))).toBe('upcoming');
-    expect(getTripStatus('2027-03-12', '2027-03-18', noon(2027, 3, 15))).toBe('upcoming');
+    expect(getTripStatus('2027-03-12', '2027-03-18', new Date(2027, 2, 11, 23, 59, 59))).toBe(
+      'upcoming',
+    );
   });
 
-  it('is still upcoming on the last day, even late in the evening', () => {
-    expect(getTripStatus('2027-03-12', '2027-03-18', noon(2027, 3, 18))).toBe('upcoming');
+  it('is active from the first to the last day, both included', () => {
+    expect(getTripStatus('2027-03-12', '2027-03-18', new Date(2027, 2, 12, 0, 0, 0))).toBe(
+      'active',
+    );
+    expect(getTripStatus('2027-03-12', '2027-03-18', noon(2027, 3, 15))).toBe('active');
+    expect(getTripStatus('2027-03-12', '2027-03-18', noon(2027, 3, 18))).toBe('active');
     expect(getTripStatus('2027-03-12', '2027-03-18', new Date(2027, 2, 18, 23, 59, 59))).toBe(
-      'upcoming',
+      'active',
     );
   });
 
@@ -88,13 +94,14 @@ describe('getTripStatus', () => {
     expect(getTripStatus('2025-08-01', '2025-08-09', noon(2027, 1, 1))).toBe('past');
   });
 
-  it('counts a one-day trip as upcoming on that day and past after', () => {
-    expect(getTripStatus('2027-03-12', '2027-03-12', noon(2027, 3, 12))).toBe('upcoming');
+  it('counts a one-day trip as active on that day, upcoming before and past after', () => {
+    expect(getTripStatus('2027-03-12', '2027-03-12', noon(2027, 3, 11))).toBe('upcoming');
+    expect(getTripStatus('2027-03-12', '2027-03-12', noon(2027, 3, 12))).toBe('active');
     expect(getTripStatus('2027-03-12', '2027-03-12', noon(2027, 3, 13))).toBe('past');
   });
 
   it('crosses year boundaries', () => {
-    expect(getTripStatus('2026-12-28', '2027-01-03', noon(2027, 1, 3))).toBe('upcoming');
+    expect(getTripStatus('2026-12-28', '2027-01-03', noon(2027, 1, 3))).toBe('active');
     expect(getTripStatus('2026-12-28', '2027-01-03', noon(2027, 1, 4))).toBe('past');
   });
 
@@ -207,7 +214,7 @@ const canRunTypeScript = Number(process.versions.node.split('.')[0]) >= 24;
   const expected = {
     between: [2, 2, 2, 365],
     add: '2027-03-15',
-    status: ['upcoming', 'past', 'upcoming', 'past', 'upcoming', 'past'],
+    status: ['active', 'past', 'active', 'past', 'active', 'past'],
     today: '2027-06-15',
   };
 

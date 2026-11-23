@@ -1,7 +1,7 @@
 import type { TripDto } from '@/api/trips';
 
 import { countryName } from './countries';
-import type { Trip } from './types';
+import type { Trip, TripDetails } from './types';
 
 /**
  * Cover colors, all dark enough for white text (the cover shows the destination's initial).
@@ -31,4 +31,8 @@ export function mapTrip(dto: TripDto): Trip {
     endDate: dto.endDate,
     coverColor: coverColorFor(dto.id),
   };
+}
+
+export function mapTripDetails(dto: TripDto): TripDetails {
+  return { ...mapTrip(dto), description: dto.description ?? null, ownerId: dto.ownerId };
 }

@@ -1,4 +1,5 @@
-export type TripStatus = 'upcoming' | 'past';
+/** Derived from the dates (see `getTripStatus`), never stored. */
+export type TripStatus = 'upcoming' | 'active' | 'past';
 
 export type Trip = {
   id: string;
@@ -17,3 +18,6 @@ export type Trip = {
 
 /** A trip plus its derived status; computed once by `useTrips`, never stored on the server. */
 export type TripWithStatus = Trip & { status: TripStatus };
+
+/** What the details screen shows: a card's trip plus the description and who owns it. */
+export type TripDetails = Trip & { description: string | null; ownerId: string };

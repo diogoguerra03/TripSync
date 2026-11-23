@@ -1,9 +1,17 @@
 import { ApiError } from './client';
 import {
+  DELETE_ACCESSIBLE_MESSAGE,
+  DELETE_UNCERTAIN_MESSAGE,
   describeCreateError,
+  describeDeleteError,
   describeError,
+  describeUpdateError,
+  isTripUnavailable,
   isUncertainOutcome,
+  TRIP_INACCESSIBLE_MESSAGE,
+  TRIP_UNAVAILABLE_MESSAGE,
   UNCERTAIN_OUTCOME_MESSAGE,
+  UPDATE_UNCERTAIN_MESSAGE,
 } from './describeError';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
@@ -74,5 +82,43 @@ describe('describeCreateError', () => {
     expect(describeCreateError(http(404))).toBe('That could not be found.');
     expect(describeCreateError(http(403))).toBe('You do not have access to that.');
     expect(describeCreateError(http(409))).not.toBe(UNCERTAIN_OUTCOME_MESSAGE);
+  });
+});
+
+describe('trip write messages', () => {
+  it('describeUpdateError: uncertain, 404 and others', () => {
+    expect(describeUpdateError(new ApiError('network', 0, 'x'))).toBe(UPDATE_UNCERTAIN_MESSAGE);
+    expect(describeUpdateError(http(503))).toBe(UPDATE_UNCERTAIN_MESSAGE);
+    expect(describeUpdateError(http(404))).toBe(TRIP_INACCESSIBLE_MESSAGE);
+    expect(describeUpdateError(http(429))).toMatch(/Too many requests/);
+  });
+
+  it('describeDeleteError: uncertain, 404 and others', () => {
+    expect(describeDeleteError(new ApiError('timeout', 0, 'x'))).toBe(DELETE_UNCERTAIN_MESSAGE);
+    expect(describeDeleteError(http(404))).toBe(TRIP_INACCESSIBLE_MESSAGE);
+    expect(describeDeleteError(http(403))).toMatch(/do not have access/);
+  });
+
+  it('never claims a trip was deleted just because the server said 404', () => {
+    for (const message of [TRIP_INACCESSIBLE_MESSAGE, TRIP_UNAVAILABLE_MESSAGE]) {
+      expect(message).not.toMatch(/was deleted|has been deleted|were deleted/i);
+    }
+    expect(TRIP_INACCESSIBLE_MESSAGE).toMatch(/may have been deleted/);
+  });
+
+  it('isTripUnavailable: 404 and 400 only', () => {
+    expect(isTripUnavailable(http(404))).toBe(true);
+    expect(isTripUnavailable(http(400))).toBe(true);
+    expect(isTripUnavailable(http(500))).toBe(false);
+    expect(isTripUnavailable(new ApiError('network', 0, 'x'))).toBe(false);
+    expect(isTripUnavailable(new Error('x'))).toBe(false);
+  });
+});
+
+describe('delete wording', () => {
+  it('the message after an unclear delete whose check found the trip never says it failed', () => {
+    expect(DELETE_ACCESSIBLE_MESSAGE).toMatch(/still accessible/);
+    expect(DELETE_ACCESSIBLE_MESSAGE).toMatch(/may still be in progress/);
+    expect(DELETE_ACCESSIBLE_MESSAGE).not.toMatch(/not deleted|failed|was deleted/i);
   });
 });

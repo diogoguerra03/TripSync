@@ -5,8 +5,12 @@ import { isUncertainOutcome } from './describeError';
 import {
   CREATE_TRIP_DEADLINE_MS,
   createTrip,
+  deleteTrip,
+  DELETE_TRIP_DEADLINE_MS,
   getTrip,
   listTrips,
+  updateTrip,
+  UPDATE_TRIP_DEADLINE_MS,
   type CreateTripInput,
   type TripDto,
 } from './trips';
@@ -300,5 +304,157 @@ describe('createTrip', () => {
         expect(isUncertainOutcome(error)).toBe(false);
       },
     );
+  });
+});
+
+describe('getTrip with expectUserId', () => {
+  it('refuses to send when the stored session belongs to someone else', async () => {
+    auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'tok-1', user: { id: 'u2' } } },
+      error: null,
+    });
+    await expect(getTrip(trip.id, undefined, 'u1')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends when the session is the expected user', async () => {
+    auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'tok-1', user: { id: 'u1' } } },
+      error: null,
+    });
+    fetchMock.mockResolvedValue(ok(200, trip));
+    await expect(getTrip(trip.id, undefined, 'u1')).resolves.toEqual(trip);
+  });
+
+  it('rejects a 200 that is not a trip as invalid_response', async () => {
+    fetchMock.mockResolvedValue(ok(200, { id: 1 }));
+    await expect(getTrip(trip.id)).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+});
+
+describe('updateTrip', () => {
+  it('PATCHes only the given fields to /trips/{id} and returns the whole trip', async () => {
+    const updated = { ...trip, name: 'Renamed' };
+    fetchMock.mockResolvedValue(ok(200, updated));
+    await expect(updateTrip(trip.id, { name: 'Renamed' })).resolves.toEqual(updated);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toMatch(new RegExp(`/api/v1/trips/${trip.id}$`));
+    expect(init().method).toBe('PATCH');
+    expect(JSON.parse(init().body as string)).toEqual({ name: 'Renamed' });
+    expect(new Headers(init().headers).get('Authorization')).toBe('Bearer tok-1');
+  });
+
+  it('sends description: null to clear the description', async () => {
+    fetchMock.mockResolvedValue(ok(200, trip));
+    await updateTrip(trip.id, { description: null });
+    expect(JSON.parse(init().body as string)).toEqual({ description: null });
+  });
+
+  it('maps a 400 problem+json to field errors and a 404 to an http error, without retrying', async () => {
+    fetchMock.mockResolvedValue(
+      json(400, {
+        title: 'Bad Request',
+        errors: [{ field: 'startDate', message: 'must not be after endDate' }],
+      }),
+    );
+    const error = (await updateTrip(trip.id, { startDate: '2028-01-01' }).catch(
+      (e: unknown) => e,
+    )) as ApiError;
+    expect(error.fieldErrors).toEqual([
+      { field: 'startDate', message: 'must not be after endDate' },
+    ]);
+    fetchMock.mockResolvedValue(json(404, { title: 'Not Found' }));
+    await expect(updateTrip(trip.id, { name: 'x' })).rejects.toMatchObject({ status: 404 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not retried after a network error or a 5xx, and both are uncertain', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const network = await updateTrip(trip.id, { name: 'x' }).catch((e: unknown) => e);
+    expect(network).toMatchObject({ kind: 'network' });
+    expect(isUncertainOutcome(network)).toBe(true);
+    fetchMock.mockResolvedValue(json(503));
+    const server = await updateTrip(trip.id, { name: 'x' }).catch((e: unknown) => e);
+    expect(isUncertainOutcome(server)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a 200 with an unreadable body as an uncertain outcome', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>', { status: 200 }));
+    const error = await updateTrip(trip.id, { name: 'x' }).catch((e: unknown) => e);
+    expect(error).toMatchObject({ kind: 'invalid_response' });
+    expect(isUncertainOutcome(error)).toBe(true);
+  });
+
+  it('has an overall deadline that aborts the request', async () => {
+    jest.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      fetchMock.mockImplementation(
+        (_url: string, options: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            signal = options.signal ?? undefined;
+            options.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      const pending = updateTrip(trip.id, { name: 'x' }, undefined, undefined, 5_000).catch(
+        (e: unknown) => e,
+      );
+      await jest.advanceTimersByTimeAsync(5_001);
+      expect(await pending).toMatchObject({ kind: 'timeout' });
+      expect(signal?.aborted).toBe(true);
+      expect(UPDATE_TRIP_DEADLINE_MS).toBeGreaterThan(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('deleteTrip', () => {
+  it('DELETEs /trips/{id} and resolves with nothing on 204', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(deleteTrip(trip.id)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toMatch(new RegExp(`/api/v1/trips/${trip.id}$`));
+    expect(init().method).toBe('DELETE');
+    expect(init().body).toBeUndefined();
+    expect(new Headers(init().headers).get('Authorization')).toBe('Bearer tok-1');
+  });
+
+  it('maps 404 to an http error and 5xx / network to uncertain outcomes, never retrying', async () => {
+    fetchMock.mockResolvedValue(json(404, { title: 'Not Found' }));
+    await expect(deleteTrip(trip.id)).rejects.toMatchObject({ kind: 'http', status: 404 });
+    fetchMock.mockResolvedValue(json(500));
+    expect(isUncertainOutcome(await deleteTrip(trip.id).catch((e: unknown) => e))).toBe(true);
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(isUncertainOutcome(await deleteTrip(trip.id).catch((e: unknown) => e))).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('refuses to send for another account (expectUserId)', async () => {
+    auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'tok-1', user: { id: 'u2' } } },
+      error: null,
+    });
+    await expect(deleteTrip(trip.id, undefined, 'u1')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('has an overall deadline: nothing is sent when the session read never answers', async () => {
+    jest.useFakeTimers();
+    try {
+      auth.getSession.mockReturnValue(new Promise(() => {}));
+      const pending = deleteTrip(trip.id, undefined, undefined, 5_000).catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(5_001);
+      expect(await pending).toMatchObject({ kind: 'timeout' });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(DELETE_TRIP_DEADLINE_MS).toBeGreaterThan(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

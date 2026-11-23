@@ -1,0 +1,22 @@
+import { Stack } from 'expo-router';
+
+// The details page is the screen under the Edit dialog. Opening /trips/{id}/edit directly (reload,
+// deep link) therefore starts with the details below the dialog, and closing it has somewhere to go.
+export const unstable_settings = { anchor: 'index' };
+
+export default function TripLayout() {
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="index" />
+      {/* A dialog over the details: the page stays mounted (and, on wide screens, so does the sidebar). */}
+      <Stack.Screen
+        name="edit"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+    </Stack>
+  );
+}

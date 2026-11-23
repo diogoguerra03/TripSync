@@ -131,9 +131,15 @@ export function parseDateRange(
 }
 
 /**
- * A trip is upcoming until its last day is over, then past. A trip whose dates cannot be trusted
- * (see `parseDateRange`) counts as upcoming so it stays visible instead of silently moving to the
- * archive. Compared as calendar days (integers), so daylight saving cannot shift the boundary.
+ * The one definition of a trip's status, used by My Trips (cards, sections) and the trip's page:
+ *
+ * - `upcoming`: its first day is still ahead,
+ * - `active`: today is one of its days, first and last day included (an in-progress trip),
+ * - `past`: its last day is over.
+ *
+ * A trip whose dates cannot be trusted (see `parseDateRange`) counts as `upcoming` so it stays
+ * visible instead of silently moving to the archive. Compared as calendar days (integers), so
+ * daylight saving cannot shift a boundary. The status is derived, never stored.
  *
  * `now` is required: callers must read the clock themselves, after hydration, so the static web
  * export never bakes a build-time classification into its HTML.
@@ -142,5 +148,29 @@ export function getTripStatus(startDate: string, endDate: string, now: Date): Tr
   const start = parseIsoParts(startDate);
   const end = parseIsoParts(endDate);
   if (!start || !end || compareParts(end, start) < 0) return 'upcoming';
-  return compareParts(end, todayParts(now)) < 0 ? 'past' : 'upcoming';
+  const today = todayParts(now);
+  if (compareParts(end, today) < 0) return 'past';
+  return compareParts(start, today) <= 0 ? 'active' : 'upcoming';
+}
+
+/**
+ * Length of a trip, counting both the first and the last day: 12 Mar to 18 Mar is 7 days and 6
+ * nights, a one-day trip is 1 day and 0 nights. Plain calendar arithmetic on day numbers, so a
+ * daylight saving change or the device time zone cannot add or remove a day. Null when either
+ * date is unreadable or the end is before the start.
+ */
+export function tripDuration(
+  startIso: string,
+  endIso: string,
+): { days: number; nights: number } | null {
+  const start = parseIsoParts(startIso);
+  const end = parseIsoParts(endIso);
+  if (!start || !end || compareParts(end, start) < 0) return null;
+  const nights = daysBetween(start, end);
+  return { days: nights + 1, nights };
+}
+
+/** Whether the trip is in progress today: `getTripStatus` says `active`. */
+export function isTripActive(startDate: string, endDate: string, now: Date): boolean {
+  return getTripStatus(startDate, endDate, now) === 'active';
 }

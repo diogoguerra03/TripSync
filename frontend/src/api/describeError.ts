@@ -49,3 +49,54 @@ export function describeError(error: unknown): string {
 export function describeCreateError(error: unknown): string {
   return isUncertainOutcome(error) ? UNCERTAIN_OUTCOME_MESSAGE : describeError(error);
 }
+
+/**
+ * HTTP 404 on a trip means "not available to this account", not "deleted": a missing trip and
+ * someone else's answer identically, and so does a malformed id (400). Nothing here says which.
+ */
+export const TRIP_UNAVAILABLE_MESSAGE =
+  'This trip was not found, or you no longer have access to it.';
+
+/** After a save or delete the server answered 404: said carefully, 404 does not prove deletion. */
+export const TRIP_INACCESSIBLE_MESSAGE =
+  'This trip is no longer accessible to you. It may have been deleted, or your access may have changed.';
+
+export const UPDATE_UNCERTAIN_MESSAGE =
+  "We couldn't confirm your changes were saved. Your edits are still here.";
+
+export const DELETE_UNCERTAIN_MESSAGE =
+  "We couldn't confirm whether the trip was deleted. Check before trying again.";
+
+/**
+ * After an unclear delete, the check found the trip. That is only what the server says right now:
+ * the delete may still be being processed, so this never claims that it failed.
+ */
+export const DELETE_ACCESSIBLE_MESSAGE =
+  'This trip is still accessible right now. Its deletion may still be in progress, so it could disappear soon.';
+
+/** A trip request that got HTTP 404, or 400 for an id that is not a UUID. */
+export function isTripUnavailable(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.kind === 'http' &&
+    (error.status === 404 || error.status === 400)
+  );
+}
+
+/** Like `describeError`, for a save: an uncertain outcome and a 404 get their own accurate message. */
+export function describeUpdateError(error: unknown): string {
+  if (isUncertainOutcome(error)) return UPDATE_UNCERTAIN_MESSAGE;
+  if (error instanceof ApiError && error.kind === 'http' && error.status === 404) {
+    return TRIP_INACCESSIBLE_MESSAGE;
+  }
+  return describeError(error);
+}
+
+/** Like `describeError`, for a delete that was refused outright (so nothing was deleted). */
+export function describeDeleteError(error: unknown): string {
+  if (isUncertainOutcome(error)) return DELETE_UNCERTAIN_MESSAGE;
+  if (error instanceof ApiError && error.kind === 'http' && error.status === 404) {
+    return TRIP_INACCESSIBLE_MESSAGE;
+  }
+  return describeError(error);
+}

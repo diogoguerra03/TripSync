@@ -20,9 +20,10 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
+      "name": "TripSync | Plan together. Travel better.",
       "favicon": "./assets/favicon.png",
       "bundler": "metro",
-      "output": "static"
+      "output": "single"
     },
     "plugins": [
       "expo-router",

@@ -3,14 +3,15 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiStatus } from '@/components/ApiStatus';
+import { useTabBarLocked } from '@/components/tabBarLock';
 import { Text } from '@/components/Text';
 import { colors, MIN_TOUCH, radii, SIDEBAR_WIDTH, spacing, useLayout } from '@/theme';
 
 /**
  * Route name -> URL. Tab routes are top-level files of the `(tabs)` group, so `index` is the group
  * root (`/`) and `profile` is `/profile`; a trailing `/index` is dropped.
- * Limitation: nested or dynamic routes (`trips/[id]`) are not handled here; a tab that points at
- * one needs an explicit mapping.
+ * Limitation: nested or dynamic routes are not handled here (the trip pages are hidden tabs, which
+ * never get an item); a visible tab that points at one needs an explicit mapping.
  */
 function tabHref(routeName: string): Href {
   return `/${routeName.replace(/(^|\/)index$/, '')}` as Href;
@@ -25,14 +26,56 @@ function tabHref(routeName: string): Href {
  */
 export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
   const { isWide } = useLayout();
+  // A dialog of the tabs (Edit trip) is open: the bar cannot be used until it is closed.
+  const locked = useTabBarLocked();
 
-  const items = state.routes.map((route, index) => {
-    const focused = state.index === index;
+  // Routes of the group that are not tabs (a trip's page) get no item: they are declared with
+  // `tabBarItemStyle: { display: 'none' }`, React Navigation's own way to say so. While one of them
+  // is open, the first tab (My Trips, which they belong to) is shown as the active one.
+  const isHidden = (key: string) =>
+    StyleSheet.flatten(descriptors[key]?.options.tabBarItemStyle)?.display === 'none';
+  const hiddenOpen = isHidden(state.routes[state.index].key);
+
+  const items = state.routes.flatMap((route, index) => {
     const { options } = descriptors[route.key];
+    if (isHidden(route.key)) return [];
+    const focused = hiddenOpen ? index === 0 : state.index === index;
     const label = options.title ?? route.name;
     const color = focused ? colors.primary : colors.muted;
 
-    return (
+    const itemStyle = [
+      isWide ? styles.sideItem : styles.bottomItem,
+      isWide && focused && styles.sideItemActive,
+    ];
+    const content = (
+      <>
+        {options.tabBarIcon?.({ focused, color, size: isWide ? 22 : 24 })}
+        <Text variant="label" style={{ color }}>
+          {label}
+        </Text>
+      </>
+    );
+
+    // Locked: a disabled item without a link (no href to follow, nothing to focus or press).
+    if (locked) {
+      return [
+        <Pressable
+          key={route.key}
+          disabled
+          tabIndex={-1}
+          accessibilityRole="link"
+          accessibilityLabel={label}
+          aria-current={focused ? 'page' : undefined}
+          aria-disabled
+          accessibilityState={{ selected: focused, disabled: true }}
+          style={StyleSheet.flatten([...itemStyle, styles.locked])}
+        >
+          {content}
+        </Pressable>,
+      ];
+    }
+
+    return [
       <Link key={route.key} href={tabHref(route.name)} asChild>
         {/* Link's Slot needs a plain style object (no array/function) on its child. */}
         <Pressable
@@ -40,18 +83,12 @@ export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
           aria-current={focused ? 'page' : undefined}
           accessibilityState={{ selected: focused }}
           android_ripple={{ color: colors.primarySoft }}
-          style={StyleSheet.flatten([
-            isWide ? styles.sideItem : styles.bottomItem,
-            isWide && focused && styles.sideItemActive,
-          ])}
+          style={StyleSheet.flatten(itemStyle)}
         >
-          {options.tabBarIcon?.({ focused, color, size: isWide ? 22 : 24 })}
-          <Text variant="label" style={{ color }}>
-            {label}
-          </Text>
+          {content}
         </Pressable>
-      </Link>
-    );
+      </Link>,
+    ];
   });
 
   if (isWide) {
@@ -75,7 +112,12 @@ export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
           </View>
           <Text variant="heading">TripSync</Text>
         </View>
-        <View role="navigation" aria-label="Main navigation" style={styles.sideList}>
+        <View
+          role="navigation"
+          aria-label="Main navigation"
+          pointerEvents={locked ? 'none' : 'auto'}
+          style={styles.sideList}
+        >
           {items}
         </View>
         <View style={styles.sideFooter}>
@@ -89,6 +131,7 @@ export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
     <View
       role="navigation"
       aria-label="Main navigation"
+      pointerEvents={locked ? 'none' : 'auto'}
       style={[
         styles.bottomBar,
         { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right },
@@ -147,5 +190,6 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   },
   sideItemActive: { backgroundColor: colors.primarySoft },
+  locked: { opacity: 0.5, cursor: 'auto' },
   sideFooter: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
 });

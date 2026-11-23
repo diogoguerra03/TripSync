@@ -29,6 +29,8 @@ jest.mock('expo-router', () => {
   const react = jest.requireActual('react');
   return {
     router: { push: jest.fn() },
+    // Trip cards are links to the details; navigation itself is covered by tripDetails tests.
+    Link: ({ children }: { children: unknown }) => children,
     useLocalSearchParams: jest.fn(),
     useNavigation: () => ({ setParams: mockSetParams }),
     useFocusEffect: (effect: () => void | (() => void)) => {

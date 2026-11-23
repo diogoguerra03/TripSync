@@ -2,6 +2,10 @@ import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html
 import { type PropsWithChildren } from 'react';
 
 // Web-only root HTML used during static rendering. Runs in Node.js only.
+// NOT used while app.json has `web.output: "single"` (the SPA mode this app ships in, so deep links
+// and reloads on /trips/{id} work behind a catch-all rewrite to index.html, see vercel.json): then
+// the page title comes from `expo.web.name` and the HTML shell from Expo. Kept for a return to
+// `static` output.
 export default function Root({ children }: PropsWithChildren) {
   const { headNodes, bodyNodes, htmlAttributes, bodyAttributes } = useServerDocumentContext();
 

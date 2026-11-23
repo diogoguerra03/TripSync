@@ -1,11 +1,13 @@
-import { StyleSheet, View } from 'react-native';
+import { Link } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
 import { Text } from '@/components/Text';
-import { spacing } from '@/theme';
+import { colors, radii, spacing } from '@/theme';
 
-import { formatDateRange } from './format';
+import { formatDateRange, TRIP_STATUS_LABEL } from './format';
 import type { TripWithStatus } from './types';
 
 /**
@@ -16,52 +18,73 @@ import type { TripWithStatus } from './types';
  *
  * `trip.status` comes from `useTrips` (computed once, after hydration); the card does not derive it.
  * The card fills the width its parent gives it: sizing is the grid's job (see `TripGrid`).
+ *
+ * The whole card is a link to the trip's details (on web a real `<a href>`: open in a new tab,
+ * copy the address, browser history). It is named by its summary and says where it leads.
  */
 export function TripCard({ trip }: { trip: TripWithStatus }) {
   const dates = formatDateRange(trip.startDate, trip.endDate);
   const destination = `${trip.destinationCity}, ${trip.country}`;
   const initial = (Array.from(trip.destinationCity.trim())[0] ?? '').toUpperCase();
   const { status } = trip;
-  const statusLabel = status === 'upcoming' ? 'Upcoming' : 'Past';
+  const statusLabel = TRIP_STATUS_LABEL[status];
+
+  const [focused, setFocused] = useState(false);
 
   return (
-    <Card
-      role="article"
-      accessible
-      accessibilityLabel={`${trip.name}. ${destination}. ${dates}. ${statusLabel}.`}
-    >
-      <View style={[styles.cover, { backgroundColor: trip.coverColor }]}>
-        <Text
-          variant="display"
-          color="onPrimary"
-          style={styles.initial}
-          aria-hidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          {initial}
-        </Text>
-      </View>
-      <View style={styles.body}>
-        <View style={styles.titleRow}>
-          <Text variant="heading" numberOfLines={1} style={styles.title}>
-            {trip.name}
-          </Text>
-          <Badge label={statusLabel} tone={status === 'upcoming' ? 'accent' : 'neutral'} />
-        </View>
-        <Text color="muted" numberOfLines={1}>
-          {destination}
-        </Text>
-        <View style={styles.meta}>
-          <Text variant="label" numberOfLines={1}>
-            {dates}
-          </Text>
-        </View>
-      </View>
-    </Card>
+    <Link href={`/trips/${encodeURIComponent(trip.id)}`} asChild>
+      {/* Link's Slot needs a plain style object (no array/function) on its child. */}
+      <Pressable
+        accessibilityRole="link"
+        accessible
+        accessibilityLabel={`${trip.name}. ${destination}. ${dates}. ${statusLabel}.`}
+        accessibilityHint="Opens the trip details"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={StyleSheet.flatten([styles.link, focused && styles.linkFocused])}
+      >
+        <Card>
+          <View style={[styles.cover, { backgroundColor: trip.coverColor }]}>
+            <Text
+              variant="display"
+              color="onPrimary"
+              style={styles.initial}
+              aria-hidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              {initial}
+            </Text>
+          </View>
+          <View style={styles.body}>
+            <View style={styles.titleRow}>
+              <Text variant="heading" numberOfLines={1} style={styles.title}>
+                {trip.name}
+              </Text>
+              <Badge label={statusLabel} tone={status === 'past' ? 'neutral' : 'accent'} />
+            </View>
+            <Text color="muted" numberOfLines={1}>
+              {destination}
+            </Text>
+            <View style={styles.meta}>
+              <Text variant="label" numberOfLines={1}>
+                {dates}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      </Pressable>
+    </Link>
   );
 }
 
 const styles = StyleSheet.create({
+  link: { borderRadius: radii.lg, cursor: 'pointer' },
+  linkFocused: {
+    outlineColor: colors.primary,
+    outlineWidth: 3,
+    outlineStyle: 'solid',
+    outlineOffset: 2,
+  },
   cover: { width: '100%', aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' },
   initial: { opacity: 0.85, fontSize: 56, lineHeight: 64 },
   // Fixed line heights keep the height constant: 16 + 16 padding, a 26 title row, 4 + 24

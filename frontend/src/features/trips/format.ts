@@ -1,4 +1,5 @@
-import { parseDateRange, parseIsoParts, weekdayOf, type IsoParts } from './dates';
+import { parseDateRange, parseIsoParts, tripDuration, weekdayOf, type IsoParts } from './dates';
+import type { TripStatus } from './types';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -59,3 +60,19 @@ export function formatShortDate(iso: string): string | null {
 export function formatLongDate(p: IsoParts): string {
   return `${WEEKDAY_NAMES[weekdayOf(p)]} ${p.d} ${MONTH_NAMES[p.m - 1]} ${p.y}`;
 }
+
+/** e.g. "7 days · 6 nights", "1 day", or null when the dates cannot be trusted. */
+export function formatDuration(startIso: string, endIso: string): string | null {
+  const duration = tripDuration(startIso, endIso);
+  if (!duration) return null;
+  const { days, nights } = duration;
+  if (nights === 0) return '1 day';
+  return `${days} days · ${nights} ${nights === 1 ? 'night' : 'nights'}`;
+}
+
+/** The words for a trip's status; the same on the cards and on the trip's page. */
+export const TRIP_STATUS_LABEL: Record<TripStatus, string> = {
+  upcoming: 'Upcoming',
+  active: 'Active',
+  past: 'Past',
+};

@@ -1,3 +1,4 @@
+import { getTripStatus } from './dates';
 import { partitionTrips } from './partitionTrips';
 import type { Trip } from './types';
 
@@ -43,9 +44,38 @@ describe('partitionTrips', () => {
     expect(ids(result.past)).toEqual(['p2', 'p1']);
   });
 
-  it('keeps a trip that ends today upcoming', () => {
+  it('keeps a trip that ends today in the first section, as active', () => {
     const result = partitionTrips([trip('t', '2027-06-10', '2027-06-15')], now);
     expect(ids(result.upcoming)).toEqual(['t']);
+    expect(result.upcoming[0].status).toBe('active');
+    expect(result.past).toEqual([]);
+  });
+
+  it('puts an in-progress trip in the first section, ahead of those that have not started', () => {
+    const result = partitionTrips(
+      [
+        trip('later', '2027-07-01', '2027-07-05'),
+        trip('now', '2027-06-14', '2027-06-20'),
+        trip('over', '2027-06-01', '2027-06-14'),
+      ],
+      now,
+    );
+    expect(ids(result.upcoming)).toEqual(['now', 'later']);
+    expect(result.upcoming.map((t) => t.status)).toEqual(['active', 'upcoming']);
+    expect(ids(result.past)).toEqual(['over']);
+  });
+
+  it('agrees with getTripStatus for every trip (one definition for cards and the trip page)', () => {
+    const trips = [
+      trip('a', '2027-06-15', '2027-06-15'),
+      trip('b', '2027-06-16', '2027-06-17'),
+      trip('c', '2027-06-01', '2027-06-14'),
+      trip('d', 'nope', '2027-06-14'),
+    ];
+    const { upcoming, past } = partitionTrips(trips, now);
+    [...upcoming, ...past].forEach((t) =>
+      expect(t.status).toBe(getTripStatus(t.startDate, t.endDate, now)),
+    );
   });
 
   it('counts invalid dates and end-before-start as upcoming', () => {

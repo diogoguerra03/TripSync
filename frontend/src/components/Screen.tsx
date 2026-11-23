@@ -6,6 +6,8 @@ import { Text } from '@/components/Text';
 import { colors, MAX_CONTENT_WIDTH, spacing, useLayout } from '@/theme';
 
 type ScreenProps = {
+  /** Optional element above the header (e.g. a breadcrumb). */
+  eyebrow?: ReactNode;
   title: string;
   subtitle?: string;
   /** Optional element aligned to the right of the title (e.g. a button). */
@@ -14,7 +16,7 @@ type ScreenProps = {
 };
 
 /** Scrollable page with a header and a centered, max-width content column. */
-export function Screen({ title, subtitle, action, children }: ScreenProps) {
+export function Screen({ eyebrow, title, subtitle, action, children }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const { isWide, padding } = useLayout();
 
@@ -34,6 +36,7 @@ export function Screen({ title, subtitle, action, children }: ScreenProps) {
       ]}
     >
       <View style={styles.column}>
+        {eyebrow}
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text variant="title" accessibilityRole="header">
