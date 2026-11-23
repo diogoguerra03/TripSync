@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 /** Full application context, offline and without a database (JPA/Flyway/DataSource excluded). */
 @SpringBootTest(properties = {
         "tripsync.auth.supabase-url=https://test-project.supabase.co",
+        "tripsync.auth.email-verification.publishable-key=", // explicitly unset, whatever the local .env says
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration,"
@@ -48,9 +49,17 @@ class ApplicationContextSecurityTest {
     @Autowired
     private JwtDecoder jwtDecoder;
 
+    @Autowired
+    private EmailVerification emailVerification;
+
     @Test
     void contextLoadsOfflineWithLazyJwks() {
         assertThat(jwtDecoder).isNotNull();
+    }
+
+    @Test
+    void emailVerificationBeanIsWiredWithoutNetworkAccess() {
+        assertThat(emailVerification).isInstanceOf(NotConfiguredEmailVerification.class);
     }
 
     @Test

@@ -113,5 +113,8 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
 - Backend profiles: `dev` (default) and `prod` (`SPRING_PROFILES_ACTIVE=prod`).
 - The backend reads the repo-root `.env` automatically when started from `backend/`; real
   environment variables take precedence.
+- `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (a `sb_publishable_...` key only, never secret/service_role; required
+  in `prod`) configure Supabase. Email verification is described in
+  `docs/supabase-email-verification-check.md`.
 - Database schema changes go in `backend/src/main/resources/db/migration` (`V1__name.sql`, ...).
   Hibernate only validates the schema (`ddl-auto: validate`).

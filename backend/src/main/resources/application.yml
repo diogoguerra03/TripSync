@@ -33,3 +33,11 @@ tripsync:
     supabase-url: ${SUPABASE_URL:}
     audience: authenticated
     clock-skew: 60s
+    email-verification:
+      # Supabase PUBLISHABLE key (sb_publishable_...), env SUPABASE_PUBLISHABLE_KEY. Never a secret/service_role
+      # key; legacy JWT anon keys are not accepted.
+      # Mandatory in the prod profile; blank in dev/test makes email verification fail closed (503).
+      publishable-key: ${SUPABASE_PUBLISHABLE_KEY:}
+      connect-timeout: 2s   # allowed 100ms..10s
+      read-timeout: 3s      # overall deadline of the call, allowed 100ms..10s
+      max-response-bytes: 65536   # allowed 1024..1048576
