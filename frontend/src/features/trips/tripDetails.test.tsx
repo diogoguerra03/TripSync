@@ -17,6 +17,7 @@ import { deleteTrip, getTrip, listTrips, updateTrip, type TripDto } from '@/api/
 import { unstable_settings } from '@/app/_layout';
 import MyTrips from '@/app/(tabs)/index';
 import TripEdit from '@/app/(tabs)/trips/[id]/edit';
+import TripInvite from '@/app/(tabs)/trips/[id]/invite';
 import TripLayout, { unstable_settings as tripSettings } from '@/app/(tabs)/trips/[id]/_layout';
 import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
 import NotFound from '@/app/+not-found';
@@ -65,6 +66,11 @@ jest.mock(
 );
 jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
+}));
+// The collaboration section of the details page has nothing to show here (see collaboration.test).
+jest.mock('@/api/collaboration', () => ({
+  listMembers: jest.fn(async () => []),
+  listInvitations: jest.fn(async () => []),
 }));
 jest.mock('@/api/trips', () => ({
   listTrips: jest.fn(),
@@ -141,6 +147,7 @@ const routes = {
   '(tabs)/trips/[id]/_layout': { default: TripLayout, unstable_settings: tripSettings },
   '(tabs)/trips/[id]/index': TripDetailsRoute,
   '(tabs)/trips/[id]/edit': TripEdit,
+  '(tabs)/trips/[id]/invite': TripInvite,
   'trips/new': NewTrip,
   '+not-found': NotFound,
 };

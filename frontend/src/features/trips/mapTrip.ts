@@ -34,5 +34,23 @@ export function mapTrip(dto: TripDto): Trip {
 }
 
 export function mapTripDetails(dto: TripDto): TripDetails {
-  return { ...mapTrip(dto), description: dto.description ?? null, ownerId: dto.ownerId };
+  return {
+    ...mapTrip(dto),
+    description: dto.description ?? null,
+    ownerId: dto.ownerId,
+    role: dto.role === 'OWNER' || dto.role === 'MEMBER' ? dto.role : null,
+    memberCount: typeof dto.memberCount === 'number' ? dto.memberCount : null,
+  };
+}
+
+/**
+ * Whether the signed-in user owns the trip: the role the server reports for this account, and only
+ * when the answer carries none, `ownerId`. Cosmetic: the server authorizes every request.
+ */
+export function isTripOwner(
+  trip: { role?: 'OWNER' | 'MEMBER' | null; ownerId: string },
+  userId: string | null,
+): boolean {
+  if (trip.role === 'OWNER' || trip.role === 'MEMBER') return trip.role === 'OWNER';
+  return userId !== null && trip.ownerId === userId;
 }

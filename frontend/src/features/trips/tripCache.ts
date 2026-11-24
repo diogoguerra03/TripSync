@@ -25,3 +25,14 @@ export function dropFromList(client: QueryClient, owner: string | null, id: stri
     old ? old.filter((t) => t.id !== id) : undefined,
   );
 }
+
+/**
+ * The server said this trip is not there for this account (404 on something that belongs to it):
+ * it leaves the list, and the list and the trip's own entry are read again, so the details screen
+ * ends up on its "trip not found" state through the same path as a 404 on the trip itself.
+ */
+export function dropUnavailableTrip(client: QueryClient, owner: string | null, id: string): void {
+  dropFromList(client, owner, id);
+  void client.invalidateQueries({ queryKey: tripKeys.list(owner) });
+  void client.invalidateQueries({ queryKey: tripKeys.detail(owner, id) });
+}

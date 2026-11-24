@@ -1,0 +1,157 @@
+import { ApiError } from '@/api/client';
+import { describeError, isUncertainOutcome } from '@/api/describeError';
+
+/**
+ * Every sentence of the collaboration screens that talks about invitations reaching people lives
+ * here, so a test can check that none of them claims an email went out or that the invitee can see
+ * it: the backend notifier does nothing yet (no email provider, no email is sent), and the
+ * invitee's inbox with accept and decline is not implemented in the app yet (planned for 4.3C-2).
+ * An invitation is only recorded in TripSync.
+ */
+export const INVITE_CREATED_MESSAGE = 'Invitation created. Email delivery is not available yet.';
+export const INVITE_RESEND_RECORDED_MESSAGE = 'Send recorded. Email delivery is not available yet.';
+export const INVITE_HELP_TEXT =
+  'The invitation is recorded in TripSync. Email delivery is not available yet, so the invitee will not be notified.';
+
+export const INVITE_UNCERTAIN_MESSAGE =
+  "We couldn't confirm whether the invitation was created. Check the list before trying again.";
+export const INVITE_NOT_CREATED_MESSAGE = 'The invitation was not created. You can try again.';
+export const RESEND_UNCERTAIN_MESSAGE =
+  "We couldn't confirm the send was recorded. The list was refreshed; check it before trying again.";
+export const REVOKE_UNCERTAIN_MESSAGE =
+  "We couldn't confirm the invitation was revoked. The list was refreshed.";
+export const REVOKED_MESSAGE = 'Invitation revoked.';
+
+export const PERMISSION_CHANGED_MESSAGE =
+  'Your role on this trip has changed. You can no longer manage its invitations.';
+/** The manual re-check offered while the invitation list is refused (a 403). */
+export const CHECK_AGAIN_LABEL = 'Check again';
+export const CHECK_AGAIN_ACCESSIBILITY_LABEL = 'Check again whether you can manage invitations';
+export const STILL_NO_ACCESS_MESSAGE = "Still no access to this trip's invitations.";
+export const INVITATION_NOT_PENDING_MESSAGE = 'That invitation can no longer be changed.';
+export const INVITATION_GONE_MESSAGE =
+  'That invitation could not be found. The list was refreshed.';
+
+/** Toast titles. A failed resend only says the send was not recorded: nothing is ever "sent". */
+export const PERMISSION_CHANGED_TITLE = 'Permissions changed';
+export const REVOKE_NOT_CONFIRMED_TITLE = 'Revoke not confirmed';
+export const RESEND_NOT_CONFIRMED_TITLE = 'Resend not confirmed';
+export const REVOKE_FAILED_TITLE = 'Invitation not revoked';
+export const RESEND_FAILED_TITLE = 'Send not recorded';
+
+/** The revoke confirmation dialog. */
+export const REVOKE_CONFIRM_TITLE = 'Revoke this invitation?';
+export const REVOKE_CONFIRM_LABEL = 'Revoke invitation';
+export const REVOKE_CANCEL_LABEL = 'Keep invitation';
+export const revokeConfirmDescription = (email: string) =>
+  `${email} will no longer be able to join with this invitation.`;
+
+/** Spoken names of the row buttons (the visible text stays "Resend" and "Revoke"). */
+export const resendLabel = (email: string) => `Resend invitation to ${email}`;
+export const revokeLabel = (email: string) => `Revoke invitation for ${email}`;
+export const resendHint = (email: string) => `Records another send of the invitation to ${email}`;
+export const revokeHint = (email: string) => `Revokes the invitation to ${email}`;
+
+/** The Invite dialog. */
+export const INVITE_CHECKING_MESSAGE = 'Checking whether the invitation was created...';
+export const INVITE_DISCARD_TITLE = 'Discard this invitation?';
+export const INVITE_DISCARD_DESCRIPTION = 'The email address you typed will be lost.';
+export const OWNER_ONLY_TITLE = 'Only the owner can invite people';
+
+/** "N seconds", "N minutes" or "N hours", rounded up so that waiting that long is enough. */
+export function formatWait(seconds: number): string {
+  const s = Math.max(1, Math.ceil(seconds));
+  if (s < 60) return `${s} ${s === 1 ? 'second' : 'seconds'}`;
+  if (s < 3600) {
+    const m = Math.ceil(s / 60);
+    return `${m} ${m === 1 ? 'minute' : 'minutes'}`;
+  }
+  const h = Math.ceil(s / 3600);
+  return `${h} ${h === 1 ? 'hour' : 'hours'}`;
+}
+
+function tryAgainIn(error: ApiError, fallback: string): string {
+  return error.retryAfterSeconds === undefined
+    ? fallback
+    : `Try again in ${formatWait(error.retryAfterSeconds)}.`;
+}
+
+export type InvitationAction = 'create' | 'resend' | 'revoke' | 'load';
+
+const isHttp = (error: unknown, status?: number): error is ApiError =>
+  error instanceof ApiError &&
+  error.kind === 'http' &&
+  (status === undefined || error.status === status);
+
+/** 403: the account is not (or no longer) the owner of this trip. */
+export const isForbidden = (error: unknown) => isHttp(error, 403);
+
+/**
+ * What to tell the user about a failed collaboration request. Never the server's own text: only
+ * the status and the machine `code` choose a sentence, and `Retry-After` supplies the wait.
+ * (Uncertain outcomes of writes have their own wording, see `INVITE_UNCERTAIN_MESSAGE` and co.)
+ */
+export function describeInvitationError(error: unknown, action: InvitationAction): string {
+  if (!isHttp(error)) return describeError(error);
+  const { status, code } = error;
+
+  if (status === 400) {
+    return action === 'create'
+      ? 'Enter a valid email address.'
+      : 'That request could not be processed. Reload the page and try again.';
+  }
+  if (status === 403) return PERMISSION_CHANGED_MESSAGE;
+  if (status === 404) {
+    return action === 'create' || action === 'load'
+      ? 'This trip is no longer accessible to you. It may have been deleted, or your access may have changed.'
+      : INVITATION_GONE_MESSAGE;
+  }
+  if (status === 409) {
+    switch (code) {
+      case 'already_member':
+        return 'That person is already a member of this trip.';
+      case 'already_pending':
+        return 'An invitation to that email is already pending. You can resend it from the list.';
+      case 'trip_full':
+        return 'This trip has reached its member limit.';
+      case 'invitation_not_pending':
+        return INVITATION_NOT_PENDING_MESSAGE;
+      default:
+        return 'That invitation changed while you were working. The list was refreshed; try again.';
+    }
+  }
+  if (status === 429) {
+    switch (code) {
+      case 'pending_limit_reached':
+        return 'Too many pending invitations. Revoke one or wait for some to expire.';
+      case 'hourly_limit_reached':
+        return `You've reached the hourly invitation limit for this trip. ${tryAgainIn(error, 'Try again later.')}`;
+      case 'resend_cooldown':
+        return `Please wait before resending this invitation. ${tryAgainIn(error, 'Try again shortly.')}`;
+      default:
+        return `Too many requests. ${tryAgainIn(error, 'Please wait a moment and try again.')}`;
+    }
+  }
+  return describeError(error);
+}
+
+/** Like `describeInvitationError`, for a write: an unclear result gets its action's own sentence. */
+export function describeWriteError(error: unknown, action: Exclude<InvitationAction, 'load'>) {
+  if (isUncertainOutcome(error)) {
+    return action === 'create'
+      ? INVITE_UNCERTAIN_MESSAGE
+      : action === 'resend'
+        ? RESEND_UNCERTAIN_MESSAGE
+        : REVOKE_UNCERTAIN_MESSAGE;
+  }
+  return describeInvitationError(error, action);
+}
+
+/** Codes that belong under the email field (the form can fix them) rather than in a banner. */
+export function isEmailFieldError(error: unknown): boolean {
+  if (!isHttp(error)) return false;
+  if (error.status === 400) return true;
+  return (
+    error.status === 409 && (error.code === 'already_member' || error.code === 'already_pending')
+  );
+}

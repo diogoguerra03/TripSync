@@ -19,6 +19,8 @@ type ButtonProps = {
   /** Shows a spinner, announces a busy state and ignores presses while an action is running. */
   loading?: boolean;
   accessibilityHint?: string;
+  /** Overrides the spoken name when the visible label alone is ambiguous (e.g. rows of a list). */
+  accessibilityLabel?: string;
 };
 
 export function Button({
@@ -30,6 +32,7 @@ export function Button({
   disabled: disabledProp = false,
   loading = false,
   accessibilityHint,
+  accessibilityLabel,
 }: ButtonProps) {
   const primary = variant === 'primary';
   const disabled = disabledProp || loading;
@@ -38,7 +41,7 @@ export function Button({
     <Pressable
       ref={ref}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled, busy: loading }}
       disabled={disabled}

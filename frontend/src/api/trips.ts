@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from './client';
+import { withDeadline } from './deadline';
 
 /** A trip as the backend returns it. Dates are `yyyy-MM-dd`; timestamps are UTC instants. */
 export type TripDto = {
@@ -12,6 +13,10 @@ export type TripDto = {
   ownerId: string;
   createdAt: string;
   updatedAt: string;
+  /** The caller's role in this trip. Older answers may lack it: `ownerId` is the fallback. */
+  role?: 'OWNER' | 'MEMBER';
+  /** Members including the owner. */
+  memberCount?: number;
 };
 
 /** Body of POST /trips. The owner is always the token's user; there is nothing to send for it. */
@@ -72,40 +77,6 @@ export async function getTrip(
   return asTrip(
     await apiFetch<unknown>(`/trips/${encodeURIComponent(id)}`, { signal, expectUserId }),
   );
-}
-
-/**
- * Runs a request under an overall deadline. `apiFetch` bounds each fetch (15 s) but not reading
- * or refreshing the session, nor the 401 re-send, so without this a "saving" state could last far
- * longer, or forever. When the deadline runs out the in-flight request is aborted (and nothing is
- * sent if it had not started yet) and the call rejects with a `timeout` ApiError, an uncertain
- * outcome: the request may still have reached the server.
- */
-async function withDeadline<T>(
-  run: (signal: AbortSignal) => Promise<T>,
-  signal: AbortSignal | undefined,
-  deadlineMs: number,
-): Promise<T> {
-  const controller = new AbortController();
-  const onCallerAbort = () => controller.abort();
-  signal?.addEventListener('abort', onCallerAbort);
-  if (signal?.aborted) controller.abort();
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new ApiError('timeout', 0, 'The server took too long to respond.'));
-    }, deadlineMs);
-  });
-  const request = run(controller.signal);
-
-  try {
-    return await Promise.race([request, deadline]);
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onCallerAbort);
-  }
 }
 
 /** Longest a create may take overall, from the call until it settles (see `withDeadline`). */

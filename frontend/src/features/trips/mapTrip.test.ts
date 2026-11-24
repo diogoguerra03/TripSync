@@ -1,6 +1,6 @@
 import type { TripDto } from '@/api/trips';
 
-import { COVER_COLORS, coverColorFor, mapTrip } from './mapTrip';
+import { COVER_COLORS, coverColorFor, isTripOwner, mapTrip, mapTripDetails } from './mapTrip';
 
 const dto: TripDto = {
   id: '7c0d5f6e-1c3b-4d1f-9a55-0a1f4a7d2b11',
@@ -43,5 +43,32 @@ describe('coverColorFor', () => {
   it('spreads different ids over several colors', () => {
     const used = new Set(Array.from({ length: 60 }, (_, i) => coverColorFor(`trip-${i}`)));
     expect(used.size).toBeGreaterThan(2);
+  });
+});
+
+describe('mapTripDetails: role and member count', () => {
+  it('carries the role and member count the server reports', () => {
+    expect(mapTripDetails({ ...dto, role: 'MEMBER', memberCount: 3 })).toMatchObject({
+      role: 'MEMBER',
+      memberCount: 3,
+    });
+  });
+
+  it('has none of them when the answer has none (or an unknown role)', () => {
+    expect(mapTripDetails(dto)).toMatchObject({ role: null, memberCount: null });
+    expect(mapTripDetails({ ...dto, role: 'ADMIN' as 'OWNER' })).toMatchObject({ role: null });
+  });
+});
+
+describe('isTripOwner', () => {
+  it('the reported role wins over ownerId', () => {
+    expect(isTripOwner({ role: 'MEMBER', ownerId: 'u1' }, 'u1')).toBe(false);
+    expect(isTripOwner({ role: 'OWNER', ownerId: 'someone' }, 'u1')).toBe(true);
+  });
+
+  it('falls back to ownerId when there is no role', () => {
+    expect(isTripOwner({ role: null, ownerId: 'u1' }, 'u1')).toBe(true);
+    expect(isTripOwner({ ownerId: 'u1' }, 'u2')).toBe(false);
+    expect(isTripOwner({ ownerId: 'u1' }, null)).toBe(false);
   });
 });

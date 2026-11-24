@@ -5,6 +5,7 @@ import { Text } from 'react-native';
 
 import { listTrips, type TripDto } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { memberKeys } from '@/features/members/memberKeys';
 import { tripKeys, useTrips } from '@/features/trips/useTrips';
 
 import { QueryProvider } from './QueryProvider';
@@ -130,6 +131,62 @@ describe('QueryProvider cache isolation', () => {
       ),
     );
     expect(client.getQueryData(tripKeys.list('u1'))).toEqual(['kept']);
+  });
+});
+
+describe('collaboration keys', () => {
+  const treeFor = () => (
+    <QueryProvider>
+      <Probe />
+    </QueryProvider>
+  );
+  const seed = (userId: string) => {
+    client.setQueryData(memberKeys.list(userId, 't1'), ['members']);
+    client.setQueryData(memberKeys.invitations(userId, 't1', 'PENDING'), ['pending']);
+    client.setQueryData(memberKeys.invitations(userId, 't1', 'ALL'), ['all']);
+  };
+
+  it('start with the user id, so one account never reads another one', () => {
+    expect(memberKeys.list('u1', 't1')).toEqual(['members', 'u1', 'trip', 't1']);
+    expect(memberKeys.invitations('u1', 't1', 'ALL')).toEqual([
+      'members',
+      'u1',
+      'trip',
+      't1',
+      'invitations',
+      'ALL',
+    ]);
+    expect(memberKeys.invitations('u1', 't1', 'ALL')).not.toEqual(
+      memberKeys.invitations('u2', 't1', 'ALL'),
+    );
+    expect(memberKeys.allInvitations('u1', 't1')).toEqual([
+      'members',
+      'u1',
+      'trip',
+      't1',
+      'invitations',
+    ]);
+  });
+
+  it('are cleared when the user signs out', async () => {
+    authAs('u1');
+    const view = await render(treeFor());
+    seed('u1');
+    expect(client.getQueryCache().getAll()).toHaveLength(3);
+    authAs(null);
+    await act(async () => view.rerender(treeFor()));
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(client.getQueryData(memberKeys.invitations('u1', 't1', 'PENDING'))).toBeUndefined();
+  });
+
+  it('are cleared when another account signs in on the same device', async () => {
+    authAs('u1');
+    const view = await render(treeFor());
+    seed('u1');
+    authAs('u2');
+    await act(async () => view.rerender(treeFor()));
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(client.getQueryData(memberKeys.list('u1', 't1'))).toBeUndefined();
   });
 });
 

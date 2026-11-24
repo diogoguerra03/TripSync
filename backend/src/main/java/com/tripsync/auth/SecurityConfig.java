@@ -93,6 +93,7 @@ public class SecurityConfig {
     /**
      * Bearer tokens travel in the Authorization header, not cookies, so credentials are disabled:
      * browsers never attach cookies cross-origin, which removes the CSRF-via-CORS surface.
+     * Browsers only expose CORS-safelisted response headers, so Retry-After is exposed explicitly for the web client.
      */
     @Bean
     CorsConfigurationSource corsConfigurationSource(
@@ -101,6 +102,7 @@ public class SecurityConfig {
         config.setAllowedOrigins(parseOrigins(allowedOrigins));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        config.setExposedHeaders(List.of("Retry-After"));
         config.setAllowCredentials(false);
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

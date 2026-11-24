@@ -19,5 +19,12 @@ export type Trip = {
 /** A trip plus its derived status; computed once by `useTrips`, never stored on the server. */
 export type TripWithStatus = Trip & { status: TripStatus };
 
-/** What the details screen shows: a card's trip plus the description and who owns it. */
-export type TripDetails = Trip & { description: string | null; ownerId: string };
+/** What the details screen shows: a card's trip plus the description, who owns it and my role. */
+export type TripDetails = Trip & {
+  description: string | null;
+  ownerId: string;
+  /** The signed-in user's role as the server reports it; null when the answer did not say. */
+  role: 'OWNER' | 'MEMBER' | null;
+  /** Members including the owner; null when the answer did not say. */
+  memberCount: number | null;
+};

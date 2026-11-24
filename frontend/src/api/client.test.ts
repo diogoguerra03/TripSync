@@ -1,6 +1,12 @@
 import { supabase } from '@/lib/supabase';
 
-import { ApiError, apiFetch, signOutLocal } from './client';
+import {
+  ApiError,
+  apiFetch,
+  MAX_RETRY_AFTER_SECONDS,
+  parseRetryAfter,
+  signOutLocal,
+} from './client';
 import { getMe, updateMe } from './me';
 
 jest.mock('@/lib/supabase', () => ({
@@ -388,6 +394,33 @@ describe('apiFetch', () => {
       });
     });
 
+    it('keeps the problem `code` and the Retry-After seconds of a 429', async () => {
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify({ title: 'Too Many Requests', code: 'resend_cooldown' }), {
+          status: 429,
+          headers: { 'content-type': 'application/problem+json', 'retry-after': '42' },
+        }),
+      );
+      const error = (await apiFetch('/thing').catch((e) => e)) as ApiError;
+      expect(error).toMatchObject({ status: 429, code: 'resend_cooldown', retryAfterSeconds: 42 });
+    });
+
+    it('has no code or Retry-After when the server sent none (or a code that is not text)', async () => {
+      fetchMock.mockResolvedValue(
+        json(409, { title: 'Conflict', code: 7 }, 'application/problem+json'),
+      );
+      const error = (await apiFetch('/thing').catch((e) => e)) as ApiError;
+      expect(error.code).toBeUndefined();
+      expect(error.retryAfterSeconds).toBeUndefined();
+    });
+
+    it('reads Retry-After even when the body is not JSON', async () => {
+      fetchMock.mockResolvedValue(
+        new Response('slow down', { status: 429, headers: { 'retry-after': '7' } }),
+      );
+      await expect(apiFetch('/thing')).rejects.toMatchObject({ retryAfterSeconds: 7 });
+    });
+
     it('does not fail on a non-JSON error body', async () => {
       fetchMock.mockResolvedValue(
         new Response('<html>boom</html>', {
@@ -467,5 +500,36 @@ describe('me api', () => {
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe('PATCH');
     expect(init.body).toBe('{"displayName":"Bea"}');
+  });
+});
+
+describe('parseRetryAfter', () => {
+  it.each([
+    ['1', 1],
+    ['60', 60],
+    [' 90 ', 90],
+    ['3600', 3600],
+  ])('reads %p as %p seconds', (value, seconds) => {
+    expect(parseRetryAfter(value)).toBe(seconds);
+  });
+
+  it.each([
+    null,
+    undefined,
+    '',
+    '   ',
+    'abc',
+    '-5',
+    '0',
+    '1.5',
+    '1e3',
+    'Wed, 21 Oct 2026 07:28:00 GMT',
+  ])('ignores %p', (value) => {
+    expect(parseRetryAfter(value)).toBeUndefined();
+  });
+
+  it('caps a huge value', () => {
+    expect(parseRetryAfter('99999999999')).toBe(MAX_RETRY_AFTER_SECONDS);
+    expect(parseRetryAfter('1'.repeat(400))).toBe(MAX_RETRY_AFTER_SECONDS);
   });
 });

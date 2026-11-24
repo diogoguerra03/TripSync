@@ -1,4 +1,4 @@
-import { formatDateRange, formatLongDate, formatShortDate } from './format';
+import { formatDateRange, formatInstant, formatLongDate, formatShortDate } from './format';
 
 describe('formatDateRange', () => {
   it('omits the start year when both dates are in the same year', () => {
@@ -30,5 +30,17 @@ describe('formatShortDate / formatLongDate', () => {
   it('is null for text that is not a date', () => {
     expect(formatShortDate('2027-02-29')).toBeNull();
     expect(formatShortDate('12/03/2027')).toBeNull();
+  });
+});
+
+describe('formatInstant', () => {
+  it('shows a UTC instant in the device time zone, to the minute', () => {
+    expect(formatInstant(new Date(2027, 2, 12, 14, 5).toISOString())).toBe('12 Mar 2027, 14:05');
+    expect(formatInstant(new Date(2027, 11, 1, 0, 9).toISOString())).toBe('1 Dec 2027, 00:09');
+  });
+
+  it('is null for text that is not a date', () => {
+    expect(formatInstant('soon')).toBeNull();
+    expect(formatInstant('')).toBeNull();
   });
 });

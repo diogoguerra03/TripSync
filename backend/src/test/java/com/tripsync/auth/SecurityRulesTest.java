@@ -76,7 +76,28 @@ class SecurityRulesTest {
     }
 
     @Test
-    void preflightFromDisallowedOriginGetsNoCorsHeaders() throws Exception {
+    void crossOriginResponseExposesRetryAfterToBrowserJavaScript() throws Exception {
+        mockMvc.perform(get("/api/v1/_test/throttled")
+                        .with(jwt())
+                        .header("Origin", "http://localhost:8081"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "30"))
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:8081"))
+                .andExpect(header().string("Access-Control-Expose-Headers", "Retry-After"));
+    }
+
+    @Test
+    void disallowedOriginGetsNoExposedHeadersOrAllowOrigin() throws Exception {
+        mockMvc.perform(get("/api/v1/_test/throttled")
+                        .with(jwt())
+                        .header("Origin", "http://evil.example"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"))
+                .andExpect(header().doesNotExist("Access-Control-Expose-Headers"));
+    }
+
+    @Test
+    void preflightFromDisallowedOriginGetsNoCorsHeaders()throws Exception {
         mockMvc.perform(options("/api/v1/_test/protected")
                         .header("Origin", "http://evil.example")
                         .header("Access-Control-Request-Method", "GET"))

@@ -1,0 +1,197 @@
+import { supabase } from '@/lib/supabase';
+
+import {
+  createInvitation,
+  listInvitations,
+  listMembers,
+  resendInvitation,
+  revokeInvitation,
+  type InvitationDto,
+  type MemberDto,
+} from './collaboration';
+
+jest.mock('@/lib/supabase', () => ({
+  supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
+}));
+
+const auth = supabase.auth as unknown as { getSession: jest.Mock; signOut: jest.Mock };
+const fetchMock = jest.fn();
+
+const member: MemberDto = {
+  userId: 'u1',
+  displayName: 'Ana',
+  role: 'OWNER',
+  joinedAt: '2026-11-21T10:00:00Z',
+};
+const invitation: InvitationDto = {
+  id: 'i1',
+  tripId: 't1',
+  inviteeEmail: 'bo@example.com',
+  status: 'PENDING',
+  createdAt: '2026-11-21T10:00:00Z',
+  lastSentAt: '2026-11-21T10:00:00Z',
+  expiresAt: '2026-11-28T10:00:00Z',
+};
+
+const ok = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+  });
+const call = (n = 0) => ({
+  url: fetchMock.mock.calls[n][0] as string,
+  init: fetchMock.mock.calls[n][1] as RequestInit,
+});
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  auth.getSession.mockResolvedValue({
+    data: { session: { access_token: 'tok-1', user: { id: 'u1' } } },
+    error: null,
+  });
+  auth.signOut.mockResolvedValue({ error: null });
+});
+
+describe('listMembers', () => {
+  it('GETs /trips/{id}/members and unwraps items', async () => {
+    fetchMock.mockResolvedValue(ok(200, { items: [member] }));
+    await expect(listMembers('t1')).resolves.toEqual([member]);
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/members$/);
+    expect(call().init.method ?? 'GET').toBe('GET');
+  });
+
+  it('encodes the trip id', async () => {
+    fetchMock.mockResolvedValue(ok(200, { items: [] }));
+    await listMembers('a/b');
+    expect(call().url).toMatch(/\/trips\/a%2Fb\/members$/);
+  });
+
+  it.each([
+    { items: [{ ...member, role: 'ADMIN' }] },
+    { items: [{ ...member, displayName: undefined }] },
+    { items: [{ userId: 1 }] },
+    { members: [] },
+    { items: 'x' },
+    null,
+  ])('rejects %j as invalid_response', async (body) => {
+    fetchMock.mockResolvedValue(ok(200, body));
+    await expect(listMembers('t1')).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
+  it('refuses to send for another user than the stored session', async () => {
+    await expect(listMembers('t1', undefined, 'someone-else')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('listInvitations', () => {
+  it.each(['PENDING', 'ALL'] as const)(
+    'GETs the %s list with the status in the query',
+    async (status) => {
+      fetchMock.mockResolvedValue(ok(200, { items: [invitation] }));
+      await expect(listInvitations('t1', status)).resolves.toEqual([invitation]);
+      expect(call().url).toMatch(new RegExp(`/api/v1/trips/t1/invitations\\?status=${status}$`));
+    },
+  );
+
+  it.each([
+    { items: [{ ...invitation, status: 'WEIRD' }] },
+    { items: [{ ...invitation, expiresAt: undefined }] },
+    { items: [{ ...invitation, inviteeEmail: 5 }] },
+    {},
+  ])('rejects %j as invalid_response', async (body) => {
+    fetchMock.mockResolvedValue(ok(200, body));
+    await expect(listInvitations('t1', 'ALL')).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
+  it('refuses to send for another user than the stored session', async () => {
+    await expect(listInvitations('t1', 'ALL', undefined, 'u2')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('createInvitation', () => {
+  it('POSTs {email} and returns the invitation', async () => {
+    fetchMock.mockResolvedValue(ok(201, invitation));
+    await expect(createInvitation('t1', 'bo@example.com', undefined, 'u1')).resolves.toEqual(
+      invitation,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/invitations$/);
+    expect(call().init.method).toBe('POST');
+    expect(JSON.parse(call().init.body as string)).toEqual({ email: 'bo@example.com' });
+  });
+
+  it('rejects a 2xx that is not an invitation (the outcome is uncertain)', async () => {
+    fetchMock.mockResolvedValue(ok(201, { id: 'x' }));
+    await expect(createInvitation('t1', 'bo@example.com')).rejects.toMatchObject({
+      kind: 'invalid_response',
+    });
+  });
+
+  it('does not send for another user', async () => {
+    await expect(createInvitation('t1', 'bo@example.com', undefined, 'u2')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('times out under the overall deadline', async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    await expect(
+      createInvitation('t1', 'bo@example.com', undefined, undefined, 10),
+    ).rejects.toMatchObject({ kind: 'timeout' });
+  });
+});
+
+describe('revokeInvitation', () => {
+  it('DELETEs the invitation and resolves on 204', async () => {
+    fetchMock.mockResolvedValue(ok(204));
+    await expect(revokeInvitation('t1', 'i1', undefined, 'u1')).resolves.toBeUndefined();
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/invitations\/i1$/);
+    expect(call().init.method).toBe('DELETE');
+    expect(call().init.body).toBeUndefined();
+  });
+
+  it('does not send for another user', async () => {
+    await expect(revokeInvitation('t1', 'i1', undefined, 'u2')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('resendInvitation', () => {
+  it('POSTs to /resend without a body and returns the invitation', async () => {
+    const resent = { ...invitation, lastSentAt: '2026-11-21T11:00:00Z' };
+    fetchMock.mockResolvedValue(ok(200, resent));
+    await expect(resendInvitation('t1', 'i1', undefined, 'u1')).resolves.toEqual(resent);
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/invitations\/i1\/resend$/);
+    expect(call().init.method).toBe('POST');
+    expect(call().init.body).toBeUndefined();
+  });
+
+  it('rejects a malformed answer', async () => {
+    fetchMock.mockResolvedValue(ok(200, { ...invitation, status: 'NOPE' }));
+    await expect(resendInvitation('t1', 'i1')).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
+  it('surfaces the problem code and Retry-After of a 429', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ title: 'Too Many Requests', code: 'resend_cooldown' }), {
+        status: 429,
+        headers: { 'content-type': 'application/problem+json', 'retry-after': '30' },
+      }),
+    );
+    await expect(resendInvitation('t1', 'i1')).rejects.toMatchObject({
+      status: 429,
+      code: 'resend_cooldown',
+      retryAfterSeconds: 30,
+    });
+  });
+});

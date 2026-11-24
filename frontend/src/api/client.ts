@@ -24,12 +24,22 @@ export class ApiError extends Error {
   readonly title?: string;
   readonly detail?: string;
   readonly fieldErrors: FieldError[];
+  /** The machine-readable `code` property of a problem body (invitation 409/429 answers), if any. */
+  readonly code?: string;
+  /** Whole seconds from a valid `Retry-After` header (see `parseRetryAfter`), if any. */
+  readonly retryAfterSeconds?: number;
 
   constructor(
     kind: ApiErrorKind,
     status: number,
     message: string,
-    extra: { title?: string; detail?: string; fieldErrors?: FieldError[] } = {},
+    extra: {
+      title?: string;
+      detail?: string;
+      fieldErrors?: FieldError[];
+      code?: string;
+      retryAfterSeconds?: number;
+    } = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -38,6 +48,8 @@ export class ApiError extends Error {
     this.title = extra.title;
     this.detail = extra.detail;
     this.fieldErrors = extra.fieldErrors ?? [];
+    this.code = extra.code;
+    this.retryAfterSeconds = extra.retryAfterSeconds;
   }
 
   get isSessionExpired() {
@@ -224,9 +236,28 @@ async function send(
   }
 }
 
+/** A `Retry-After` longer than this is not believed (one day). */
+export const MAX_RETRY_AFTER_SECONDS = 86_400;
+
+/**
+ * `Retry-After` as whole seconds. Only the delay-seconds form is read (the backend never sends an
+ * HTTP date): anything else (absent, empty, negative, zero, fractional, a date) is undefined, and a
+ * huge value is capped at `MAX_RETRY_AFTER_SECONDS`.
+ */
+export function parseRetryAfter(value: string | null | undefined): number | undefined {
+  const text = value?.trim();
+  if (!text || !/^\d+$/.test(text)) return undefined;
+  const seconds = Number(text);
+  if (seconds < 1) return undefined;
+  // Digits beyond the range of a number overflow to Infinity: still just "a very long time".
+  return Math.min(seconds, MAX_RETRY_AFTER_SECONDS);
+}
+
 async function toApiError(res: Response): Promise<ApiError> {
   let title: string | undefined;
   let detail: string | undefined;
+  let code: string | undefined;
+  const retryAfterSeconds = parseRetryAfter(res.headers.get('retry-after'));
   let fieldErrors: FieldError[] = [];
   try {
     const type = res.headers.get('content-type') ?? '';
@@ -236,6 +267,7 @@ async function toApiError(res: Response): Promise<ApiError> {
         const p = body as Record<string, unknown>;
         if (typeof p.title === 'string') title = p.title;
         if (typeof p.detail === 'string') detail = p.detail;
+        if (typeof p.code === 'string') code = p.code;
         if (Array.isArray(p.errors)) {
           fieldErrors = p.errors.flatMap((e): FieldError[] => {
             const item = e as Record<string, unknown> | null;
@@ -257,6 +289,8 @@ async function toApiError(res: Response): Promise<ApiError> {
       title,
       detail,
       fieldErrors,
+      code,
+      retryAfterSeconds,
     },
   );
 }

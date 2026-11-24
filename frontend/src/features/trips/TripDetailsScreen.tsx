@@ -26,11 +26,12 @@ import { Icon } from '@/components/Icon';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { CollaborationSection } from '@/features/members/CollaborationSection';
 import { colors, MIN_TOUCH, radii, spacing, useIsReady, useLayout } from '@/theme';
 
 import { getTripStatus } from './dates';
 import { formatDateRange, formatDuration, TRIP_STATUS_LABEL } from './format';
-import { mapTripDetails } from './mapTrip';
+import { isTripOwner, mapTripDetails } from './mapTrip';
 import type { TripDetails } from './types';
 import { useDeleteTrip, type DeleteOutcome } from './useDeleteTrip';
 import { useTrip } from './useTrip';
@@ -135,7 +136,7 @@ function TripDetailsPage({ id }: { id: string }) {
   // The one reminder about an uncertain delete of this trip (stable id: never two, see `remind`).
   const checkToastId = `trip-delete-check:${id}`;
   const trip = result.trip ? mapTripDetails(result.trip) : null;
-  const isOwner = trip !== null && userId !== null && trip.ownerId === userId;
+  const isOwner = trip !== null && isTripOwner(trip, userId);
   const busy = del.busy;
 
   // The cached entry of a trip that is gone is removed once the page is left (not before: it would
@@ -321,6 +322,7 @@ function TripDetailsPage({ id }: { id: string }) {
         <TripBody
           trip={trip}
           isOwner={isOwner}
+          focused={focused}
           isWide={isWide}
           isReady={isReady}
           busy={busy}
@@ -347,6 +349,7 @@ function TripDetailsPage({ id }: { id: string }) {
 type TripBodyProps = {
   trip: TripDetails;
   isOwner: boolean;
+  focused: boolean;
   isWide: boolean;
   isReady: boolean;
   busy: boolean;
@@ -359,6 +362,7 @@ type TripBodyProps = {
 function TripBody({
   trip,
   isOwner,
+  focused,
   isWide,
   isReady,
   busy,
@@ -448,6 +452,8 @@ function TripBody({
           </Card>
         ) : null}
       </View>
+
+      <CollaborationSection tripId={trip.id} isOwner={isOwner} focused={focused} disabled={busy} />
 
       {isOwner && showDelete ? (
         <Card style={styles.danger} accessibilityLabel="Danger zone">

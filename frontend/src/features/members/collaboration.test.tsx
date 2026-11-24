@@ -1,0 +1,927 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import {
+  cleanup,
+  fireEvent,
+  renderRouter,
+  screen,
+  waitFor,
+  within,
+} from 'expo-router/testing-library';
+import { router } from 'expo-router';
+import { act } from 'react';
+import { Text } from 'react-native';
+
+import { ApiError } from '@/api/client';
+import {
+  createInvitation,
+  listInvitations,
+  listMembers,
+  resendInvitation,
+  revokeInvitation,
+  type InvitationDto,
+  type MemberDto,
+} from '@/api/collaboration';
+import { clearQueryClient, createQueryClient } from '@/api/queryClient';
+import { getTrip, listTrips, type TripDto } from '@/api/trips';
+import { unstable_settings } from '@/app/_layout';
+import TripLayout, { unstable_settings as tripSettings } from '@/app/(tabs)/trips/[id]/_layout';
+import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
+import TripInvite from '@/app/(tabs)/trips/[id]/invite';
+import { FeedbackProvider } from '@/components/feedback';
+import { RootNavigator } from '@/features/auth/RootNavigator';
+
+import { tripKeys } from '@/features/trips/useTrips';
+
+import { memberKeys } from './memberKeys';
+import {
+  CHECK_AGAIN_ACCESSIBILITY_LABEL,
+  CHECK_AGAIN_LABEL,
+  INVITE_CREATED_MESSAGE,
+  INVITE_HELP_TEXT,
+  INVITE_RESEND_RECORDED_MESSAGE,
+  PERMISSION_CHANGED_MESSAGE,
+  RESEND_FAILED_TITLE,
+  resendLabel,
+  revokeLabel,
+  STILL_NO_ACCESS_MESSAGE,
+} from './messages';
+
+/**
+ * Real expo-router, root navigator, trip stack, details page and Invite dialog. Only the network
+ * (api/trips, api/collaboration), the session and the tab navigator (a plain Slot) are stand-ins.
+ */
+
+let mockUserId = 'user-1';
+const mockListeners = new Set<() => void>();
+jest.mock('@/features/auth/AuthProvider', () => ({
+  // Reactive like the real provider: a user change re-renders every consumer.
+  useAuth: () => {
+    const id = jest.requireActual('react').useSyncExternalStore(
+      (listener: () => void) => {
+        mockListeners.add(listener);
+        return () => mockListeners.delete(listener);
+      },
+      () => mockUserId,
+    );
+    return { status: 'signedIn', user: { id } };
+  },
+}));
+const switchUser = (id: string) =>
+  act(async () => {
+    mockUserId = id;
+    mockListeners.forEach((l) => l());
+  });
+jest.mock(
+  'react-native-safe-area-context',
+  () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
+);
+jest.mock('@/lib/supabase', () => ({
+  supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
+}));
+jest.mock('@/api/trips', () => ({ listTrips: jest.fn(), getTrip: jest.fn() }));
+jest.mock('@/api/collaboration', () => ({
+  listMembers: jest.fn(),
+  listInvitations: jest.fn(),
+  createInvitation: jest.fn(),
+  revokeInvitation: jest.fn(),
+  resendInvitation: jest.fn(),
+}));
+
+const getTripMock = getTrip as jest.Mock;
+const membersMock = listMembers as jest.Mock;
+const invitationsMock = listInvitations as jest.Mock;
+const createMock = createInvitation as jest.Mock;
+const revokeMock = revokeInvitation as jest.Mock;
+const resendMock = resendInvitation as jest.Mock;
+
+const trip: TripDto = {
+  id: 't1',
+  name: 'Spring in Lisbon',
+  destinationCity: 'Lisbon',
+  destinationCountry: 'PT',
+  startDate: '2099-03-12',
+  endDate: '2099-03-18',
+  description: null,
+  ownerId: 'user-1',
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  role: 'OWNER',
+  memberCount: 2,
+};
+const owner: MemberDto = {
+  userId: 'user-1',
+  displayName: 'Ana',
+  role: 'OWNER',
+  joinedAt: '2026-01-01T00:00:00Z',
+};
+const guest: MemberDto = {
+  userId: 'user-2',
+  displayName: 'Bo',
+  role: 'MEMBER',
+  joinedAt: '2026-01-02T00:00:00Z',
+};
+const inv = (id: string, email: string, status: InvitationDto['status'], extra = {}) => ({
+  id,
+  tripId: 't1',
+  inviteeEmail: email,
+  status,
+  createdAt: '2026-11-20T10:00:00Z',
+  lastSentAt: '2026-11-20T10:00:00Z',
+  expiresAt: '2099-01-01T00:00:00Z',
+  ...extra,
+});
+
+const http = (status: number, code?: string, retryAfterSeconds?: number) =>
+  new ApiError('http', status, 'RAW SERVER TEXT', { code, retryAfterSeconds });
+const net = () => new ApiError('network', 0, 'x');
+
+let client = createQueryClient({ retryDelay: 0 });
+function Root() {
+  return (
+    <QueryClientProvider client={client}>
+      <FeedbackProvider>
+        <RootNavigator />
+      </FeedbackProvider>
+    </QueryClientProvider>
+  );
+}
+const routes = {
+  _layout: { default: Root, unstable_settings },
+  '(auth)/_layout': () => {
+    const { Slot } = jest.requireActual('expo-router');
+    return <Slot />;
+  },
+  '(auth)/login': () => <Text>login</Text>,
+  '(tabs)/_layout': () => {
+    const { Slot } = jest.requireActual('expo-router');
+    return <Slot />;
+  },
+  '(tabs)/index': () => <Text>my trips</Text>,
+  '(tabs)/trips/[id]/_layout': { default: TripLayout, unstable_settings: tripSettings },
+  '(tabs)/trips/[id]/index': TripDetailsRoute,
+  '(tabs)/trips/[id]/invite': TripInvite,
+};
+
+let invitations: InvitationDto[] = [];
+
+beforeEach(() => {
+  [getTripMock, membersMock, invitationsMock, createMock, revokeMock, resendMock].forEach((m) =>
+    m.mockReset(),
+  );
+  (listTrips as jest.Mock).mockReset();
+  client = createQueryClient({ retryDelay: 0 });
+  mockUserId = 'user-1';
+  invitations = [inv('i1', 'cy@example.com', 'PENDING')];
+  getTripMock.mockImplementation(async () => trip);
+  membersMock.mockImplementation(async () => [owner, guest]);
+  invitationsMock.mockImplementation(async (_id: string, filter: string) =>
+    filter === 'ALL' ? invitations : invitations.filter((i) => i.status === 'PENDING'),
+  );
+});
+afterEach(async () => {
+  await cleanup();
+  clearQueryClient(client);
+});
+
+async function openDetails() {
+  await renderRouter(routes, { initialUrl: '/trips/t1' });
+  await screen.findByRole('header', { name: 'Spring in Lisbon' });
+}
+const btn = (name: string) => screen.getByRole('button', { name });
+const dialog = () => within(screen.getByTestId('alert-dialog'));
+const behind = { includeHiddenElements: true };
+
+describe('members', () => {
+  it('lists display names with a role badge and marks the signed-in user', async () => {
+    await openDetails();
+    expect(await screen.findByText('Ana')).toBeTruthy();
+    expect(screen.getByText('Bo')).toBeTruthy();
+    expect(screen.getByText('Owner')).toBeTruthy();
+    expect(screen.getByText('Member')).toBeTruthy();
+    expect(screen.getByText('2 members')).toBeTruthy();
+    expect(screen.getAllByText('You')).toHaveLength(1);
+    expect(membersMock).toHaveBeenCalledWith('t1', expect.anything(), 'user-1');
+  });
+
+  it('invites the owner to invite someone when they are the only member', async () => {
+    membersMock.mockImplementation(async () => [owner]);
+    await openDetails();
+    expect(await screen.findByText(/It's just you so far/)).toBeTruthy();
+    expect(screen.getByText('1 member')).toBeTruthy();
+  });
+
+  it('shows a loading state, then an error with Retry', async () => {
+    membersMock.mockRejectedValueOnce(http(500));
+    await openDetails();
+    expect(await screen.findByText('Could not load members')).toBeTruthy();
+    await fireEvent.press(
+      within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
+        name: 'Retry',
+      })[0],
+    );
+    expect(await screen.findByText('Ana')).toBeTruthy();
+    expect(membersMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('owner and member', () => {
+  it('the owner sees Invite and the invitations with Resend and Revoke', async () => {
+    await openDetails();
+    expect(await screen.findByText('cy@example.com')).toBeTruthy();
+    expect(btn('Invite')).toBeTruthy();
+    expect(btn(resendLabel('cy@example.com'))).toBeTruthy();
+    expect(btn(revokeLabel('cy@example.com'))).toBeTruthy();
+    // The filter tab and the row's status badge both say it, in words.
+    expect(screen.getAllByText('Pending')).toHaveLength(2);
+    expect(invitationsMock).toHaveBeenCalledWith('t1', 'PENDING', expect.anything(), 'user-1');
+  });
+
+  it('a member sees the members only and the invitations are never requested', async () => {
+    getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER', ownerId: 'user-2' }));
+    await openDetails();
+    expect(await screen.findByText('Ana')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
+    expect(screen.queryByText('Invitations')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Resend invitation/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit trip' })).toBeNull();
+    expect(invitationsMock).not.toHaveBeenCalled();
+  });
+
+  it('the reported role wins over ownerId', async () => {
+    getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER' }));
+    await openDetails();
+    await screen.findByText('Ana');
+    expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
+    expect(invitationsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('invitation filter', () => {
+  beforeEach(() => {
+    invitations = [
+      inv('i1', 'cy@example.com', 'PENDING'),
+      inv('i2', 'di@example.com', 'EXPIRED'),
+      inv('i3', 'ed@example.com', 'REVOKED'),
+      inv('i4', 'fa@example.com', 'ACCEPTED'),
+      inv('i5', 'gu@example.com', 'PENDING', { expiresAt: '2020-01-01T00:00:00Z' }),
+    ];
+  });
+
+  it('PENDING by default, ALL on request; only a pending row has actions', async () => {
+    await openDetails();
+    expect(await screen.findByText('cy@example.com')).toBeTruthy();
+    expect(screen.queryByText('di@example.com')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+    expect(await screen.findByText('di@example.com')).toBeTruthy();
+    expect(invitationsMock).toHaveBeenCalledWith('t1', 'ALL', expect.anything(), 'user-1');
+    for (const label of ['Expired', 'Revoked', 'Accepted']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    }
+    // The server's status decides: the two PENDING rows are open, EXPIRED, REVOKED, ACCEPTED are not.
+    expect(screen.getAllByRole('button', { name: /^Resend invitation/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Revoke invitation for/ })).toHaveLength(2);
+    // Distinguishable by invitee, with the visible text unchanged.
+    expect(btn(resendLabel('gu@example.com'))).toBeTruthy();
+    expect(btn(revokeLabel('gu@example.com'))).toBeTruthy();
+    expect(screen.getAllByText('Resend')).toHaveLength(2);
+    expect(screen.getByRole('tab', { name: 'All' }).props.accessibilityState.selected).toBe(true);
+  });
+
+  it('the device clock is not consulted: PENDING past its expiresAt keeps its actions', async () => {
+    // The real clock is long past 2020; the server (whose clock decides) still says PENDING.
+    invitations = [inv('i5', 'gu@example.com', 'PENDING', { expiresAt: '2020-01-01T00:00:00Z' })];
+    await openDetails();
+    await screen.findByText('gu@example.com');
+    expect(btn(resendLabel('gu@example.com'))).toBeTruthy();
+    expect(btn(revokeLabel('gu@example.com'))).toBeTruthy();
+    expect(screen.queryByText('Expired')).toBeNull();
+  });
+
+  it('a server status of EXPIRED hides the actions', async () => {
+    invitations = [inv('i2', 'di@example.com', 'EXPIRED', { expiresAt: '2099-01-01T00:00:00Z' })];
+    await openDetails();
+    await fireEvent.press(await screen.findByRole('tab', { name: 'All' }));
+    await screen.findByText('di@example.com');
+    expect(screen.getAllByText('Expired').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Resend invitation/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Revoke invitation for/ })).toBeNull();
+  });
+
+  it('the row buttons have one distinguishable name per invitee', async () => {
+    invitations = [inv('i1', 'cy@example.com', 'PENDING'), inv('i2', 'di@example.com', 'PENDING')];
+    await openDetails();
+    await screen.findByText('di@example.com');
+    const names = [...screen.getAllByRole('button', { name: /^(Resend|Revoke) invitation/ })].map(
+      (b) => b.props.accessibilityLabel,
+    );
+    expect(names).toHaveLength(4);
+    expect(new Set(names).size).toBe(4);
+    expect(screen.getAllByText('Revoke')).toHaveLength(2);
+  });
+
+  it('shows dates, and the recorded send only when it differs from the creation', async () => {
+    invitations = [
+      inv('i1', 'cy@example.com', 'PENDING', { lastSentAt: '2026-11-21T10:00:00Z' }),
+      inv('i2', 'di@example.com', 'PENDING'),
+    ];
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    expect(screen.getAllByText(/^Created \d+ \w+ 2026, \d\d:\d\d$/)).toHaveLength(2);
+    expect(screen.getAllByText(/^Expires 1 Jan 2099, /)).toHaveLength(2);
+    expect(screen.getAllByText(/^Last send recorded /)).toHaveLength(1);
+  });
+});
+
+describe('empty invitation lists', () => {
+  it('PENDING and ALL have their own empty state', async () => {
+    invitations = [];
+    await openDetails();
+    expect(await screen.findByText('No pending invitations')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+    expect(await screen.findByText('No invitations yet')).toBeTruthy();
+  });
+
+  it('a failed list shows a Retry that loads it', async () => {
+    invitationsMock.mockRejectedValueOnce(http(500));
+    await openDetails();
+    expect(await screen.findByText('Could not load invitations')).toBeTruthy();
+    await fireEvent.press(
+      within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
+        name: 'Retry',
+      })[0],
+    );
+    expect(await screen.findByText('cy@example.com')).toBeTruthy();
+  });
+});
+
+describe('revoke', () => {
+  it('asks first; Keep invitation sends nothing', async () => {
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    expect(await screen.findByText('Revoke this invitation?')).toBeTruthy();
+    await fireEvent.press(dialog().getByRole('button', { name: 'Keep invitation' }));
+    expect(revokeMock).not.toHaveBeenCalled();
+  });
+
+  it('confirming sends once, says so and refreshes the list', async () => {
+    revokeMock.mockImplementation(async () => {
+      invitations = [];
+    });
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await screen.findByTestId('alert-dialog');
+    await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
+    expect(await screen.findByText('Invitation revoked.')).toBeTruthy();
+    expect(revokeMock).toHaveBeenCalledTimes(1);
+    expect(revokeMock).toHaveBeenCalledWith('t1', 'i1', undefined, 'user-1');
+    expect(await screen.findByText('No pending invitations')).toBeTruthy();
+    expect(screen.queryByText('cy@example.com')).toBeNull();
+  });
+
+  it('409 invitation_not_pending says so in words and refreshes the list', async () => {
+    revokeMock.mockImplementation(async () => {
+      invitations = [];
+      throw http(409, 'invitation_not_pending');
+    });
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await screen.findByTestId('alert-dialog');
+    await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
+    expect(await screen.findByText('That invitation can no longer be changed.')).toBeTruthy();
+    expect(await screen.findByText('No pending invitations')).toBeTruthy();
+    expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
+  });
+
+  it('404 says the invitation is gone and reads the list and the trip again', async () => {
+    revokeMock.mockRejectedValue(http(404));
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    const tripReads = getTripMock.mock.calls.length;
+    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await screen.findByTestId('alert-dialog');
+    await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
+    expect(await screen.findByText(/That invitation could not be found/)).toBeTruthy();
+    await waitFor(() => expect(getTripMock.mock.calls.length).toBeGreaterThan(tripReads));
+  });
+
+  it('an unclear result is not reported as success and the list is read again', async () => {
+    revokeMock.mockRejectedValue(net());
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    const reads = invitationsMock.mock.calls.length;
+    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await screen.findByTestId('alert-dialog');
+    await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
+    expect(await screen.findByText(/couldn't confirm the invitation was revoked/)).toBeTruthy();
+    expect(revokeMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(invitationsMock.mock.calls.length).toBeGreaterThan(reads));
+  });
+});
+
+describe('resend', () => {
+  it('records a send, says delivery is not available and shows the new time', async () => {
+    resendMock.mockImplementation(async () => {
+      invitations = [
+        inv('i1', 'cy@example.com', 'PENDING', { lastSentAt: '2026-11-21T11:00:00Z' }),
+      ];
+      return invitations[0];
+    });
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    expect(await screen.findByText(INVITE_RESEND_RECORDED_MESSAGE)).toBeTruthy();
+    expect(resendMock).toHaveBeenCalledTimes(1);
+    expect(resendMock).toHaveBeenCalledWith('t1', 'i1', undefined, 'user-1');
+    expect(await screen.findByText(/^Last send recorded /)).toBeTruthy();
+  });
+
+  it('a 429 resend_cooldown shows the server Retry-After and sends no second request', async () => {
+    resendMock.mockRejectedValue(http(429, 'resend_cooldown', 42));
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    expect(
+      await screen.findByText(
+        'Please wait before resending this invitation. Try again in 42 seconds.',
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText(RESEND_FAILED_TITLE)).toBeTruthy();
+    expect(resendMock).toHaveBeenCalledTimes(1);
+    // The server stays the authority: the button is usable again straight away.
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await waitFor(() => expect(resendMock).toHaveBeenCalledTimes(2));
+  });
+
+  it('a 429 hourly_limit_reached shows the wait in minutes', async () => {
+    resendMock.mockRejectedValue(http(429, 'hourly_limit_reached', 1500));
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    expect(await screen.findByText(/Try again in 25 minutes\./)).toBeTruthy();
+  });
+
+  it('409 invitation_not_pending refreshes the list', async () => {
+    resendMock.mockImplementation(async () => {
+      invitations = [];
+      throw http(409, 'invitation_not_pending');
+    });
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    expect(await screen.findByText('That invitation can no longer be changed.')).toBeTruthy();
+    expect(await screen.findByText('No pending invitations')).toBeTruthy();
+  });
+
+  it('an unclear result says it could not be confirmed (no retry on its own)', async () => {
+    resendMock.mockRejectedValue(new ApiError('timeout', 0, 'x'));
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    expect(await screen.findByText(/couldn't confirm the send was recorded/)).toBeTruthy();
+    expect(resendMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('losing access while the page is open', () => {
+  it('a 403 on a resend hides the owner controls at once and reads the trip again', async () => {
+    resendMock.mockRejectedValue(http(403));
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    const tripReads = getTripMock.mock.calls.length;
+    getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER' }));
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    expect(await screen.findByText('Permissions changed')).toBeTruthy();
+    expect(screen.getAllByText(/Your role on this trip has changed/).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
+    expect(screen.queryByRole('button', { name: /^Resend invitation/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Revoke invitation for/ })).toBeNull();
+    await waitFor(() => expect(getTripMock.mock.calls.length).toBeGreaterThan(tripReads));
+    // The members stay visible, read-only.
+    expect(screen.getByText('Ana')).toBeTruthy();
+  });
+
+  it('a 403 on the invitation list hides the controls even if the trip still says owner', async () => {
+    invitationsMock.mockRejectedValue(http(403));
+    await openDetails();
+    expect(await screen.findByText('Permissions changed')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
+    expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();
+    expect(screen.getByText('Ana')).toBeTruthy();
+  });
+
+  it('a 403 on the list is asked once: no new request or toast when the page is focused again', async () => {
+    invitationsMock.mockRejectedValue(http(403));
+    await openDetails();
+    expect(await screen.findByText('Permissions changed')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
+    const reads = invitationsMock.mock.calls.length;
+    expect(reads).toBeGreaterThan(0);
+
+    // Away to the Invite dialog (the details lose focus) and back.
+    await act(async () => router.push('/trips/t1/invite'));
+    await screen.findByTestId('modal-dialog');
+    await act(async () => router.back());
+    await screen.findByRole('header', { name: 'Spring in Lisbon' });
+    for (let i = 0; i < 10; i++) await act(async () => {});
+    expect(invitationsMock.mock.calls.length).toBe(reads);
+    expect(screen.getAllByText('Permissions changed')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
+  });
+
+  describe('Check again after a refused invitation list', () => {
+    const checkAgain = () => btn(CHECK_AGAIN_ACCESSIBILITY_LABEL);
+    async function openDenied() {
+      invitationsMock.mockRejectedValueOnce(http(403));
+      await openDetails();
+      expect(await screen.findByText('Permissions changed')).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
+      expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();
+      expect(screen.getByText(CHECK_AGAIN_LABEL)).toBeTruthy();
+      // Let the trip read triggered by the refusal settle.
+      for (let i = 0; i < 5; i++) await act(async () => {});
+      return invitationsMock.mock.calls.length;
+    }
+
+    it('one more request; a success shows the owner controls and the list again', async () => {
+      const reads = await openDenied();
+      await fireEvent.press(checkAgain());
+      expect(await screen.findByText('cy@example.com')).toBeTruthy();
+      expect(invitationsMock.mock.calls.length).toBe(reads + 1);
+      expect(btn('Invite')).toBeTruthy();
+      expect(screen.queryByText(CHECK_AGAIN_LABEL)).toBeNull();
+      // Only the toast (not the banner) still carries the sentence.
+      expect(screen.getAllByText(PERMISSION_CHANGED_MESSAGE)).toHaveLength(1);
+      for (let i = 0; i < 5; i++) await act(async () => {});
+      expect(invitationsMock.mock.calls.length).toBe(reads + 1);
+    });
+
+    it('refused again: still hidden, one request, inline note, no second toast, no loop', async () => {
+      invitationsMock.mockRejectedValue(http(403));
+      await openDetails();
+      expect(await screen.findByText('Permissions changed')).toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
+      for (let i = 0; i < 5; i++) await act(async () => {});
+      const reads = invitationsMock.mock.calls.length;
+
+      await fireEvent.press(checkAgain());
+      expect(await screen.findByText(STILL_NO_ACCESS_MESSAGE)).toBeTruthy();
+      await waitFor(() => expect(checkAgain().props.accessibilityState.disabled).toBe(false));
+      expect(checkAgain().props.accessibilityState.busy).toBe(false);
+      expect(invitationsMock.mock.calls.length).toBe(reads + 1);
+      expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
+      expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();
+      expect(screen.getAllByText('Permissions changed')).toHaveLength(1);
+
+      // Waiting and focusing the page again ask nothing more.
+      await act(async () => router.push('/trips/t1/invite'));
+      await screen.findByTestId('modal-dialog');
+      await act(async () => router.back());
+      await screen.findByRole('header', { name: 'Spring in Lisbon' });
+      for (let i = 0; i < 10; i++) await act(async () => {});
+      expect(invitationsMock.mock.calls.length).toBe(reads + 1);
+      expect(screen.getAllByText('Permissions changed')).toHaveLength(1);
+      expect(screen.getByText(STILL_NO_ACCESS_MESSAGE)).toBeTruthy();
+    });
+
+    it('a second press while the check is in flight sends nothing more', async () => {
+      const reads = await openDenied();
+      let finish!: (items: InvitationDto[]) => void;
+      invitationsMock.mockImplementation(
+        () => new Promise<InvitationDto[]>((resolve) => (finish = resolve)),
+      );
+      await fireEvent.press(checkAgain());
+      await waitFor(() => expect(checkAgain().props.accessibilityState.busy).toBe(true));
+      expect(checkAgain().props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(checkAgain());
+      for (let i = 0; i < 3; i++) await act(async () => {});
+      expect(invitationsMock.mock.calls.length).toBe(reads + 1);
+
+      await act(async () => finish(invitations));
+      expect(await screen.findByText('cy@example.com')).toBeTruthy();
+      expect(invitationsMock.mock.calls.length).toBe(reads + 1);
+    });
+
+    it('a network error during the check is not a denial: load error with Retry', async () => {
+      await openDenied();
+      invitationsMock.mockRejectedValue(net());
+      await fireEvent.press(checkAgain());
+      expect(await screen.findByText('Could not load invitations')).toBeTruthy();
+      expect(screen.queryByText(CHECK_AGAIN_LABEL)).toBeNull();
+      expect(screen.queryByText(STILL_NO_ACCESS_MESSAGE)).toBeNull();
+      expect(screen.getAllByText('Permissions changed')).toHaveLength(1);
+      expect(btn('Invite')).toBeTruthy();
+
+      invitationsMock.mockImplementation(async () => invitations);
+      await fireEvent.press(
+        within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
+          name: 'Retry',
+        })[0],
+      );
+      expect(await screen.findByText('cy@example.com')).toBeTruthy();
+    });
+
+    it('a member never sees Check again and never asks for the list', async () => {
+      getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER', ownerId: 'user-2' }));
+      await openDetails();
+      expect(await screen.findByText('Ana')).toBeTruthy();
+      expect(screen.queryByText(CHECK_AGAIN_LABEL)).toBeNull();
+      expect(invitationsMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a network error on the list is not a denial: controls stay and Retry loads it', async () => {
+    invitationsMock.mockRejectedValue(net());
+    await openDetails();
+    expect(await screen.findByText('Could not load invitations')).toBeTruthy();
+    expect(screen.queryByText('Permissions changed')).toBeNull();
+    expect(btn('Invite')).toBeTruthy();
+    invitationsMock.mockImplementation(async () => invitations);
+    await fireEvent.press(
+      within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
+        name: 'Retry',
+      })[0],
+    );
+    expect(await screen.findByText('cy@example.com')).toBeTruthy();
+    expect(screen.queryByText('Permissions changed')).toBeNull();
+  });
+
+  it('a role that leaves OWNER and comes back after a denial asks for the list again', async () => {
+    invitationsMock.mockRejectedValueOnce(http(403));
+    getTripMock.mockReset();
+    getTripMock.mockImplementationOnce(async () => trip);
+    getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER' }));
+    await openDetails();
+    expect(await screen.findByText('Permissions changed')).toBeTruthy();
+    // The refusal made the trip be read again: it now says MEMBER.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Invitations')).toBeNull());
+    const reads = invitationsMock.mock.calls.length;
+
+    getTripMock.mockImplementation(async () => trip);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: tripKeys.detail('user-1', 't1') });
+    });
+    expect(await screen.findByText('cy@example.com')).toBeTruthy();
+    expect(invitationsMock.mock.calls.length).toBeGreaterThan(reads);
+    expect(btn('Invite')).toBeTruthy();
+  });
+
+  it('a 404 on the members takes the trip out of reach through the existing path', async () => {
+    membersMock.mockRejectedValue(http(404));
+    // The trip loads once; it is then read again (dropUnavailableTrip) and its own 404 decides.
+    let rejectTrip!: (e: unknown) => void;
+    getTripMock
+      .mockResolvedValueOnce(trip)
+      .mockImplementation(() => new Promise((_, reject) => (rejectTrip = reject)));
+    await openDetails();
+    expect(await screen.findByText('Trip no longer accessible')).toBeTruthy();
+    await waitFor(() => expect(getTripMock).toHaveBeenCalledTimes(2));
+    rejectTrip(http(404));
+    expect(await screen.findByText('Trip not found')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
+  });
+});
+
+describe('Invite dialog', () => {
+  async function openInvite() {
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn('Invite'));
+    await screen.findByLabelText('Email address');
+    expect(screen).toHavePathname('/trips/t1/invite');
+  }
+  const email = () => screen.getByLabelText('Email address');
+  const submit = () => btn('Create invitation');
+  async function type(text: string) {
+    await fireEvent.changeText(email(), text);
+  }
+
+  it('is a dialog over the details with a labelled email field and truthful help', async () => {
+    await openInvite();
+    expect(screen.getByTestId('modal-dialog')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Invite' })).toBeTruthy();
+    expect(screen.getByText(INVITE_HELP_TEXT)).toBeTruthy();
+    expect(email().props.keyboardType).toBe('email-address');
+    expect(email().props.autoCapitalize).toBe('none');
+    expect(email().props.autoComplete).toBe('email');
+    expect(screen.getAllByText('Spring in Lisbon', behind).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['', 'Enter your email address.'],
+    ['   ', 'Enter your email address.'],
+    ['nobody', 'Enter a valid email address.'],
+    ['a@b', 'Enter a valid email address.'],
+    [`${'a'.repeat(250)}@example.com`, 'Enter a valid email address.'],
+  ])('refuses %p without a request', async (text, message) => {
+    await openInvite();
+    await type(text);
+    await fireEvent.press(submit());
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('trims whitespace, sends one request, then closes with an honest toast', async () => {
+    let finish!: (i: InvitationDto) => void;
+    createMock.mockImplementation(
+      () => new Promise<InvitationDto>((resolve) => (finish = resolve)),
+    );
+    await openInvite();
+    await type('  New.Person@Example.com  ');
+    await fireEvent.press(submit());
+    // Busy: a second press and a second Enter send nothing more.
+    await fireEvent.press(submit());
+    await fireEvent(email(), 'submitEditing');
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock).toHaveBeenCalledWith('t1', 'New.Person@Example.com', undefined, 'user-1');
+    expect(submit().props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Close' }).props.accessibilityState.disabled).toBe(
+      true,
+    );
+
+    invitations = [inv('i9', 'new.person@example.com', 'PENDING'), ...invitations];
+    await finish(invitations[0]);
+    expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+    expect(screen).toHavePathname('/trips/t1');
+    expect(await screen.findByText('new.person@example.com')).toBeTruthy();
+  });
+
+  it.each([
+    [409, 'already_member', 'That person is already a member of this trip.'],
+    [
+      409,
+      'already_pending',
+      'An invitation to that email is already pending. You can resend it from the list.',
+    ],
+    [400, undefined, 'Enter a valid email address.'],
+    [409, 'trip_full', 'This trip has reached its member limit.'],
+    [
+      429,
+      'pending_limit_reached',
+      'Too many pending invitations. Revoke one or wait for some to expire.',
+    ],
+    [
+      429,
+      'hourly_limit_reached',
+      "You've reached the hourly invitation limit for this trip. Try again in 3 minutes.",
+    ],
+  ] as const)(
+    '%i %s is explained in words, never with the server text',
+    async (status, code, text) => {
+      createMock.mockRejectedValue(http(status, code, status === 429 ? 170 : undefined));
+      await openInvite();
+      await type('bo@example.com');
+      await fireEvent.press(submit());
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
+      expect(screen).toHavePathname('/trips/t1/invite');
+      // After a definite refusal the form can be submitted again.
+      expect(submit().props.accessibilityState.disabled).toBe(false);
+    },
+  );
+
+  it('editing the email clears the field error', async () => {
+    createMock.mockRejectedValue(http(409, 'already_member'));
+    await openInvite();
+    await type('bo@example.com');
+    await fireEvent.press(submit());
+    await screen.findByText('That person is already a member of this trip.');
+    await type('other@example.com');
+    expect(screen.queryByText('That person is already a member of this trip.')).toBeNull();
+  });
+
+  it('a 403 replaces the form with a neutral explanation', async () => {
+    createMock.mockRejectedValue(http(403));
+    await openInvite();
+    await type('bo@example.com');
+    await fireEvent.press(submit());
+    expect(await screen.findByText('Only the owner can invite people')).toBeTruthy();
+    expect(screen.queryByLabelText('Email address')).toBeNull();
+  });
+
+  describe('a create whose outcome is unknown', () => {
+    it('is never retried; the list is read once and a found email counts as created', async () => {
+      createMock.mockImplementation(async () => {
+        invitations = [inv('i9', 'bo@example.com', 'PENDING'), ...invitations];
+        throw net();
+      });
+      await openInvite();
+      await type('Bo@example.com');
+      await fireEvent.press(submit());
+      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(screen).toHavePathname('/trips/t1');
+    });
+
+    it('an email that is not in the list was not created: try again is possible', async () => {
+      createMock.mockRejectedValue(new ApiError('timeout', 0, 'x'));
+      await openInvite();
+      await type('bo@example.com');
+      await fireEvent.press(submit());
+      expect(
+        await screen.findByText('The invitation was not created. You can try again.'),
+      ).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(submit().props.accessibilityState.disabled).toBe(false));
+    });
+
+    it('when the list cannot be read either, submit stays off until Check again settles it', async () => {
+      createMock.mockRejectedValue(net());
+      await openInvite();
+      await type('bo@example.com');
+      const reads = invitationsMock.mock.calls.length;
+      invitationsMock.mockRejectedValue(net());
+      await fireEvent.press(submit());
+      expect(
+        await screen.findByText(/couldn't confirm whether the invitation was created/),
+      ).toBeTruthy();
+      expect(submit().props.accessibilityState.disabled).toBe(true);
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(invitationsMock.mock.calls.length).toBeGreaterThan(reads);
+
+      invitationsMock.mockImplementation(async () => [inv('i9', 'bo@example.com', 'PENDING')]);
+      await fireEvent.press(btn('Check again'));
+      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('when the list cannot be read either, the invitation lists are marked stale (one POST only)', async () => {
+      createMock.mockRejectedValue(net());
+      await openInvite();
+      const key = memberKeys.invitations('user-1', 't1', 'PENDING');
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+      await type('bo@example.com');
+      invitationsMock.mockRejectedValue(net());
+      await fireEvent.press(submit());
+      await screen.findByText(/couldn't confirm whether the invitation was created/);
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(createMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('closing the dialog while unconfirmed marks the lists stale again', async () => {
+      createMock.mockRejectedValue(net());
+      await openInvite();
+      await type('bo@example.com');
+      invitationsMock.mockRejectedValue(net());
+      await fireEvent.press(submit());
+      await screen.findByText(/couldn't confirm whether the invitation was created/);
+      const key = memberKeys.invitations('user-1', 't1', 'PENDING');
+      client.setQueryData(key, client.getQueryData(key));
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+
+      await fireEvent.press(btn('Close'));
+      await fireEvent.press(
+        await within(await screen.findByTestId('alert-dialog')).findByRole('button', {
+          name: 'Discard changes',
+        }),
+      );
+      await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(createMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a user change while the create runs leaves the form usable and writes nothing for the new user', async () => {
+      let finish!: (i: InvitationDto) => void;
+      createMock.mockImplementation(
+        () => new Promise<InvitationDto>((resolve) => (finish = resolve)),
+      );
+      await openInvite();
+      await type('bo@example.com');
+      await fireEvent.press(submit());
+      expect(submit().props.accessibilityState.disabled).toBe(true);
+
+      // The other account already has this trip cached, so the dialog stays up after the switch.
+      client.setQueryData(tripKeys.detail('user-2', 't1'), trip);
+      await switchUser('user-2');
+      await act(async () => finish(inv('i9', 'bo@example.com', 'PENDING')));
+
+      await waitFor(() => expect(submit().props.accessibilityState.disabled).toBe(false));
+      expect(screen).toHavePathname('/trips/t1/invite');
+      expect(screen.queryByText(INVITE_CREATED_MESSAGE)).toBeNull();
+      expect(
+        client.getQueryData(memberKeys.invitations('user-2', 't1', 'PENDING')),
+      ).toBeUndefined();
+      expect(client.getQueryData(memberKeys.invitations('user-2', 't1', 'ALL'))).toBeUndefined();
+    });
+  });
+
+  it('closing returns to the details', async () => {
+    await openInvite();
+    await fireEvent.press(btn('Close'));
+    expect(screen).toHavePathname('/trips/t1');
+    expect(screen.queryByLabelText('Email address')).toBeNull();
+  });
+
+  it('a member who opens the dialog directly gets no form and no request', async () => {
+    getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER' }));
+    await renderRouter(routes, { initialUrl: '/trips/t1/invite' });
+    expect(await screen.findByText('Only the owner can invite people')).toBeTruthy();
+    expect(screen.queryByLabelText('Email address')).toBeNull();
+    expect(createMock).not.toHaveBeenCalled();
+    expect(invitationsMock).not.toHaveBeenCalled();
+  });
+});

@@ -70,6 +70,17 @@ export function formatDuration(startIso: string, endIso: string): string | null 
   return `${days} days · ${nights} ${nights === 1 ? 'night' : 'nights'}`;
 }
 
+/**
+ * A UTC instant (ISO string) in the device's time zone, e.g. "12 Mar 2027, 14:05", or null when it
+ * is not a date. Formatted by hand for the same reason as the other helpers here.
+ */
+export function formatInstant(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${formatDay(date, true)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** The words for a trip's status; the same on the cards and on the trip's page. */
 export const TRIP_STATUS_LABEL: Record<TripStatus, string> = {
   upcoming: 'Upcoming',
