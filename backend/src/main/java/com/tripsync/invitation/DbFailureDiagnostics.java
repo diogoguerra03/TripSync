@@ -26,6 +26,29 @@ record DbFailureDiagnostics(String exceptionClass, String sqlState, String const
     static final int MAX_DEPTH = 16;
     private static final int MAX_VALUE_LENGTH = 64;
 
+    /** SQLStates that are legitimate outcomes of concurrent transactions, not bugs. */
+    static final Set<String> CONCURRENCY_SQL_STATES = Set.of(
+            "40001", // serialization_failure
+            "40P01", // deadlock_detected
+            "55P03", // lock_not_available
+            "23503", // foreign_key_violation: a trip/user deleted concurrently
+            "23505"); // unique_violation: a lost duplicate race
+
+    /**
+     * Whether the failure is a legitimate concurrency outcome (a retry may succeed and nothing was applied) as
+     * opposed to a server bug. Decided by SQLState ({@link #CONCURRENCY_SQL_STATES}); other states, notably
+     * 23514 (CHECK) and 23502 (NOT NULL), are bugs and must surface as 500. Without any SQLState in the cause
+     * chain, only Spring's concurrency-typed exceptions count (they are translated from 40001/40P01/55P03 and
+     * the like); an integrity violation of unknown cause does not.
+     */
+    static boolean isConcurrencyOutcome(Throwable failure) {
+        String sqlState = describe(failure).sqlState();
+        if (sqlState != null) {
+            return CONCURRENCY_SQL_STATES.contains(sqlState);
+        }
+        return failure instanceof org.springframework.dao.ConcurrencyFailureException;
+    }
+
     static DbFailureDiagnostics describe(Throwable failure) {
         if (failure == null) {
             return new DbFailureDiagnostics("null", null, null);

@@ -25,15 +25,29 @@ import org.springframework.core.env.Profiles;
  * With a key, the Supabase URL is validated by {@link AuthProperties#validate()} (https, host, no
  * userinfo/query/fragment; http only with allow-insecure-http) and the endpoint is derived from the same
  * value as the JWT issuer, so it is consistent with it by construction.
+ *
+ * <p>The bean exposed to the application is ALWAYS wrapped in {@link ThrottledEmailVerification} (also the
+ * "not configured" one), so the local throttle applies to every caller; its limits are validated at startup
+ * ({@link EmailVerificationThrottleProperties#validate()}).
  */
 @Configuration
-@EnableConfigurationProperties({AuthProperties.class, EmailVerificationProperties.class})
+@EnableConfigurationProperties({AuthProperties.class, EmailVerificationProperties.class,
+        EmailVerificationThrottleProperties.class})
 public class EmailVerificationConfig {
 
     private static final Logger log = LoggerFactory.getLogger(EmailVerificationConfig.class);
 
     @Bean
-    EmailVerification emailVerification(AuthProperties auth, EmailVerificationProperties props, Environment env) {
+    EmailVerification emailVerification(AuthProperties auth, EmailVerificationProperties props,
+            EmailVerificationThrottleProperties throttle, Environment env) {
+        EmailVerification verification = unthrottledVerification(auth, props, env);
+        throttle.validate();
+        return new ThrottledEmailVerification(verification,
+                new EmailVerificationThrottle(throttle, java.time.Clock.systemUTC()));
+    }
+
+    /** The Supabase verifier, or the fail-closed placeholder when no key is configured (dev/test). */
+    EmailVerification unthrottledVerification(AuthProperties auth, EmailVerificationProperties props, Environment env) {
         boolean prod = env.acceptsProfiles(Profiles.of("prod"));
         props.validate(prod);
         if (!props.hasKey()) {

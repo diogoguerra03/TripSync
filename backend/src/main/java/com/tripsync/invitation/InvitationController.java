@@ -38,11 +38,32 @@ import org.springframework.web.bind.annotation.RestController;
  *        204 revoked (also when it already was REVOKED) | 403 | 404 trip (missing / not a member) or
  *        "Invitation not found." (no such invitation IN THIS TRIP) | 409 code invitation_not_pending
  *        (accepted, declined, expired) | 400 bad id
+ * POST   /api/v1/trips/{tripId}/invitations/{invitationId}/resend   (no body; any body is ignored)
+ *        200 InvitationResponse with the new lastSentAt (expiresAt is NOT extended). Records the logical send
+ *        and calls the notifier; NO email is delivered in this phase (no provider installed).
+ *        400 bad id | 403 MEMBER | 404 trip (missing / not a member) or "Invitation not found." (no such
+ *        invitation IN THIS TRIP) | 409 code invitation_not_pending (revoked, accepted, declined, expired,
+ *        pending-but-past-expiry: nothing is written)
+ *        429 code resend_cooldown (+ Retry-After: seconds until lastSentAt + 60 s) | hourly_limit_reached
+ *        (+ Retry-After: until the count of send events drops below 30; creations and resends share the limit)
  * InvitationResponse: { id, tripId, inviteeEmail (normalized), status (effective: PENDING|ACCEPTED|DECLINED|
  *        REVOKED|EXPIRED), createdAt, lastSentAt, expiresAt }
  * </pre>
  *
- * Problem bodies of 409/429 carry a machine {@code code} property.
+ * Problem bodies of 409/429 carry a machine {@code code} property. Final matrix of codes of this feature
+ * (owner side here, invitee side in {@link InviteeInvitationController}):
+ * <pre>
+ * 409 already_member | already_pending | trip_full          owner create (accept: trip_full)
+ * 409 invitation_not_pending                                 owner revoke / resend on a non-open invitation
+ * 409 invitation_state_changed                               invitee accept/decline lost a race or hit a concurrency failure
+ * 410 invitation_expired | _revoked | _declined | _already_used   invitee side only (terminal states)
+ * 429 pending_limit_reached (no Retry-After)                 owner create
+ * 429 hourly_limit_reached (Retry-After)                     owner create, resend
+ * 429 resend_cooldown (Retry-After)                          owner resend
+ * 429 verification_throttled (Retry-After)                   invitee endpoints, local throttle before Supabase
+ * </pre>
+ * Retry-After is always whole seconds, at least 1, derived from the database clock (limits) or the throttle's
+ * own window (verification_throttled).
  */
 @RestController
 @RequestMapping("/api/v1/trips/{tripId}/invitations")
@@ -73,6 +94,14 @@ public class InvitationController {
     public InvitationListResponse list(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
             @RequestParam(required = false) String status) {
         return InvitationListResponse.from(service.list(jwt, PathIds.tripId(tripId), status));
+    }
+
+    @PostMapping("/{invitationId}/resend")
+    public InvitationResponse resend(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
+            @PathVariable String invitationId) {
+        UUID trip = PathIds.tripId(tripId);
+        UUID invitation = PathIds.invitationId(invitationId);
+        return InvitationResponse.from(service.resend(jwt, trip, invitation));
     }
 
     @DeleteMapping("/{invitationId}")

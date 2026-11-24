@@ -76,44 +76,92 @@ public class InvitationRepository {
                 .param("tripId", tripId).query(Integer.class).single();
     }
 
-    /** Invitations of the trip (any status) sent within the last hour. */
+    /**
+     * Send events of the trip (CREATE and RESEND, whatever the invitation's status now is) within the last hour:
+     * a TRUE rolling-hour count over trip_invitation_sends, so a resend counts as a send of its own and the send
+     * it repeats stays in the window until its own hour is over. Under the trip lock.
+     */
     int countSentLastHour(UUID tripId) {
-        return jdbc.sql("SELECT count(*) FROM trip_invitations WHERE trip_id = :tripId "
-                + "AND last_sent_at > clock_timestamp() - interval '1 hour'")
+        return jdbc.sql("SELECT count(*) FROM trip_invitation_sends WHERE trip_id = :tripId "
+                + "AND sent_at > clock_timestamp() - interval '1 hour'")
                 .param("tripId", tripId).query(Integer.class).single();
     }
 
     /**
      * Seconds (rounded up) until the {@code skip + 1}-th oldest send of the last hour leaves the window, i.e.
-     * until the caller is under the limit again when {@code skip = count - limit}. At least 1.
+     * until the caller is under the limit again when {@code skip = count - limit} (that send leaving leaves
+     * {@code limit - 1} sends). Database clock; at least 1.
      */
     long secondsUntilSendSlotFrees(UUID tripId, int skip) {
         return jdbc.sql("""
-                SELECT CAST(CEIL(EXTRACT(EPOCH FROM (last_sent_at + interval '1 hour' - clock_timestamp()))) AS bigint)
-                FROM trip_invitations
-                WHERE trip_id = :tripId AND last_sent_at > clock_timestamp() - interval '1 hour'
-                ORDER BY last_sent_at OFFSET :skip LIMIT 1
+                SELECT CAST(CEIL(EXTRACT(EPOCH FROM (sent_at + interval '1 hour' - clock_timestamp()))) AS bigint)
+                FROM trip_invitation_sends
+                WHERE trip_id = :tripId AND sent_at > clock_timestamp() - interval '1 hour'
+                ORDER BY sent_at OFFSET :skip LIMIT 1
                 """).param("tripId", tripId).param("skip", Math.max(0, skip))
                 .query(Long.class).optional().map(s -> Math.max(1, s)).orElse(1L);
     }
 
     /**
      * Inserts a PENDING invitation: created_at = last_sent_at = one clock reading, expires_at = that + TTL,
-     * invited_by as given (always the authenticated owner). The conflict clause makes a duplicate PENDING
-     * (trip, email) a no-op (defence in depth behind the checks under the trip lock).
+     * invited_by as given (always the authenticated owner), and, in the SAME statement, its CREATE send event
+     * (sent_at = created_at). The conflict clause makes a duplicate PENDING (trip, email) a no-op (defence in
+     * depth behind the checks under the trip lock) and then no send event is written either.
      *
      * @return the new row, or empty if a PENDING one for the same trip and email already exists
      */
     Optional<Invitation> insertPending(UUID tripId, String email, UUID invitedBy) {
         UUID id = jdbc.sql("""
-                WITH t AS (SELECT clock_timestamp() AS ts)
-                INSERT INTO trip_invitations (trip_id, invitee_email, invited_by, status, created_at, last_sent_at, expires_at)
-                SELECT :tripId, :email, :invitedBy, 'PENDING', t.ts, t.ts, t.ts + make_interval(days => :ttlDays) FROM t
-                ON CONFLICT (trip_id, invitee_email) WHERE status = 'PENDING' DO NOTHING
-                RETURNING id
+                WITH t AS (SELECT clock_timestamp() AS ts),
+                ins AS (
+                    INSERT INTO trip_invitations (trip_id, invitee_email, invited_by, status, created_at, last_sent_at, expires_at)
+                    SELECT :tripId, :email, :invitedBy, 'PENDING', t.ts, t.ts, t.ts + make_interval(days => :ttlDays) FROM t
+                    ON CONFLICT (trip_id, invitee_email) WHERE status = 'PENDING' DO NOTHING
+                    RETURNING id, created_at
+                )
+                INSERT INTO trip_invitation_sends (trip_id, invitation_id, sent_at, kind)
+                SELECT :tripId, ins.id, ins.created_at, 'CREATE' FROM ins
+                RETURNING invitation_id
                 """).param("tripId", tripId).param("email", email).param("invitedBy", invitedBy)
                 .param("ttlDays", InvitationLimits.TTL_DAYS).query(UUID.class).optional().orElse(null);
         return id == null ? Optional.empty() : find(tripId, id);
+    }
+
+    /**
+     * Whole seconds (rounded up) that must still pass before the invitation may be sent again, from its
+     * last_sent_at and the database clock; 0 when the cooldown is over (exactly {@link InvitationLimits#RESEND_COOLDOWN_SECONDS}
+     * seconds after the last send is already allowed). Scoped by (trip, id); empty for another trip's id.
+     */
+    Optional<Long> resendCooldownRemainingSeconds(UUID tripId, UUID id) {
+        return jdbc.sql("""
+                SELECT GREATEST(0, CAST(CEIL(EXTRACT(EPOCH FROM
+                    (last_sent_at + make_interval(secs => :cooldown) - clock_timestamp()))) AS bigint))
+                FROM trip_invitations WHERE id = :id AND trip_id = :tripId
+                """).param("cooldown", (double) InvitationLimits.RESEND_COOLDOWN_SECONDS)
+                .param("id", id).param("tripId", tripId).query(Long.class).optional();
+    }
+
+    /**
+     * Records an accepted resend: last_sent_at := GREATEST(clock_timestamp(), last_sent_at) and a RESEND send
+     * event with that same instant, in ONE statement. expires_at is NEVER touched. The WHERE re-checks
+     * PENDING and {@code expires_at > the new last_sent_at}, so the V4 CHECK (expires_at > last_sent_at) can
+     * never be violated: a row that expired in the meantime simply matches nothing.
+     *
+     * @return 1, or 0 when the invitation is not an open, unexpired invitation of this trip
+     */
+    int recordResend(UUID tripId, UUID id) {
+        return jdbc.sql("""
+                WITH t AS (SELECT clock_timestamp() AS ts),
+                upd AS (
+                    UPDATE trip_invitations i SET last_sent_at = GREATEST(t.ts, i.last_sent_at)
+                    FROM t
+                    WHERE i.id = :id AND i.trip_id = :tripId AND i.status = 'PENDING'
+                        AND i.expires_at > GREATEST(t.ts, i.last_sent_at)
+                    RETURNING i.id, i.trip_id, i.last_sent_at
+                )
+                INSERT INTO trip_invitation_sends (trip_id, invitation_id, sent_at, kind)
+                SELECT upd.trip_id, upd.id, upd.last_sent_at, 'RESEND' FROM upd
+                """).param("id", id).param("tripId", tripId).update();
     }
 
     Optional<Invitation> find(UUID tripId, UUID id) {

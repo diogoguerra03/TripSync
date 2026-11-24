@@ -31,8 +31,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  *       also return tripsync_test. You create that empty database yourself; tests never create or drop
  *       databases and never run Flyway clean. They run Flyway migrate (the app's own migrations) and clean up
  *       only the rows they inserted, so the database can be shared and re-used. The single exception is the
- *       migration tests (TripMembersMigrationTest, InvitationsMigrationTest), which create and drop (CASCADE)
- *       scratch schemas named v3_scratch_ / v4_scratch_ + 12 random hex digits, inside this same guarded
+ *       migration tests (TripMembersMigrationTest, InvitationsMigrationTest, InvitationSendsMigrationTest), which create and drop (CASCADE)
+ *       scratch schemas named v3_scratch_ / v4_scratch_ / v5_scratch_ + 12 random hex digits, inside this same guarded
  *       database, to migrate legacy data.</li>
  *   <li>Testcontainers postgres:17-alpine (same image as docker-compose.yml) when Docker is available.
  *       This is what CI uses.</li>

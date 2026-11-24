@@ -228,6 +228,16 @@ tripsync/
 - Convites (4.3B) ficam associados ao email e exigem email verificado (falha fechada; `user_metadata.email_verified` não é de confiança).
 - `users.email` pode divergir temporariamente do email verificado no Supabase após uma mudança de email: `ensureProvisioned`/`UserService` copiam o claim `email` do JWT, que fica desatualizado até o token ser renovado. `users.email` nunca autoriza operações do convidado (usam o email verificado pelo Supabase), mas a verificação `already_member` do lado do dono lê `users.email` e pode errar brevemente até ao próximo pedido com token novo; sem redesenho do provisioning nesta fase.
 - Deploy da migração V3: parar o backend antigo, migrar, arrancar o novo; builds antigo e novo não podem coexistir (o antigo cria viagens sem linha `OWNER` e falha no commit).
+- Deploy da migração V5: parar TODAS as instâncias antigas (pré-V5) antes de aplicar a V5, porque não registam os envios em `trip_invitation_sends`; uma instância antiga que crie convites depois da V5 gera convites sem evento `CREATE` e afrouxa em silêncio o limite de 30 por hora. Todas as instâncias têm de correr código compatível com a V5 antes de retomar escritas de convites (criar/reenviar); sem deploy rolling nem instâncias sobrepostas.
+
+### Limitações conhecidas (Fase 4.3B-3: reenvio e endurecimento)
+
+- **Reenvio não envia email.** `POST /trips/{tripId}/invitations/{invitationId}/resend` (só `OWNER`) regista o envio lógico (evento `RESEND` em `trip_invitation_sends`, novo `last_sent_at`) e chama `InvitationNotifier.onInvitationResent` depois do commit, mas nenhum fornecedor de email está instalado (`NoopInvitationNotifier`): nada é entregue. Só convites `PENDING` e não expirados; qualquer outro estado (revogado, aceite, recusado, expirado, ou `PENDING` já passado de `expires_at`) devolve `409 invitation_not_pending` (convenção do lado do dono, igual a revogar; `410` fica reservado ao lado do convidado) e não escreve nada. O reenvio **não** prolonga `expires_at` (decisão que substitui a nota da V4).
+- **Cooldown de 60 s** desde `last_sent_at`: `429 resend_cooldown` + `Retry-After` (segundos inteiros, mínimo 1, relógio da BD). Exatamente 60 s já é permitido.
+- **Limite horário (30 envios por viagem, janela deslizante) conta eventos de envio**, não linhas de convite. Contar linhas por `last_sent_at` subcontava reenvios (um convite criado em t0 e reenviado em t0+30 min contava uma vez), por isso a V5 cria `trip_invitation_sends` (um evento `CREATE` por criação e um `RESEND` por reenvio aceite; backfill de um `CREATE` com `sent_at = created_at` por convite existente, a janela fica equivalente). `429 hourly_limit_reached` traz `Retry-After` = instante em que o envio mais antigo que bloqueia sai da janela. Contagem e inserção ocorrem sob o lock da linha da viagem (ordem: viagem, convite, eventos), pelo que criar/reenviar em paralelo nunca excede o limite.
+- **Throttle local da verificação Supabase** (`tripsync.auth.email-verification.throttle.*`): por utilizador (30/min, chave = `sub` do JWT validado), global (120/min e 20 em simultâneo), estado por utilizador limitado (10 000, LRU). Aplica-se antes da chamada externa e de qualquer trabalho na BD, nos quatro endpoints do convidado; excesso devolve `429 verification_throttled` + `Retry-After`. Falha fechada (nunca salta a verificação). **Contadores por instância**: com N instâncias os limites efetivos são N vezes maiores (sem armazenamento partilhado); rever com um limitador partilhado se houver scale-out. Um atacante com várias contas válidas pode esgotar o limite global (negação de serviço dos endpoints do convidado), aceite como compromisso.
+- **Erros de commit do convidado**: só `40001`, `40P01`, `55P03`, `23503` e `23505` viram `409 invitation_state_changed`; `23514` (CHECK), `23502` (NOT NULL) e desconhecidos propagam como 500 com log de classe/SQLState.
+- **`users.email` vs email verificado (não alterado).** Sincronizar `users.email` com o email verificado no accept não resolve na prática: `UserService.getOrProvision` volta a copiar o claim `email` do JWT em qualquer pedido normal (ex.: `GET /me`) com o token antigo, desfazendo a sincronização (ping-pong) até o token ser renovado. Uma solução fiável precisa de um marcador persistente (`iat` do token ou coluna de origem do email), ou seja, schema/redesenho do provisioning, fora do âmbito. Continua: `users.email` nunca autoriza o convidado; só a verificação `already_member` do dono pode errar brevemente.
 
 ---
 
@@ -245,6 +255,7 @@ POST   /trips/{tripId}/archive
 
 GET    /trips/{tripId}/members
 POST   /trips/{tripId}/invitations
+POST   /trips/{tripId}/invitations/{invitationId}/resend
 POST   /invitations/{token}/accept
 
 GET    /trips/{tripId}/activities

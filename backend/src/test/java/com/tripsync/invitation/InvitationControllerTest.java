@@ -196,4 +196,55 @@ class InvitationControllerTest {
                 .andExpect(jsonPath("$.detail").value("Invitation not found."))
                 .andExpect(content().string(not(containsString(INV.toString()))));
     }
+
+    // ---- resend
+
+    @Test
+    void resendReturns200WithTheInvitationAndTheUnchangedExpiryAndNoSecrets() throws Exception {
+        when(service.resend(any(), eq(TRIP), eq(INV))).thenReturn(invitation(InvitationStatus.PENDING));
+
+        mockMvc.perform(post(BASE + "/" + INV + "/resend").with(token()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(INV.toString()))
+                .andExpect(jsonPath("$.tripId").value(TRIP.toString()))
+                .andExpect(jsonPath("$.inviteeEmail").value(EMAIL))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.lastSentAt").value("2030-01-01T00:00:00Z"))
+                .andExpect(jsonPath("$.expiresAt").value("2030-01-08T00:00:00Z"))
+                .andExpect(jsonPath("$.token").doesNotExist());
+    }
+
+    @Test
+    void resendNeedsAuthenticationAndValidIdsBeforeTheServiceIsCalled() throws Exception {
+        mockMvc.perform(post(BASE + "/" + INV + "/resend")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post(BASE + "/nope/resend").with(token())).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Invalid invitation id."))
+                .andExpect(content().string(not(containsString("nope"))));
+        mockMvc.perform(post("/api/v1/trips/bad/invitations/" + INV + "/resend").with(token()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.detail").value("Invalid trip id."));
+        mockMvc.perform(post(BASE + "/3-3-3-3-3/resend").with(token())).andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void resendRendersCooldownAndHourlyLimitWithRetryAfterAndNotPendingAs409() throws Exception {
+        doThrow(InvitationLimitException.resendCooldown(41)).when(service).resend(any(), any(), any());
+        problem(mockMvc.perform(post(BASE + "/" + INV + "/resend").with(token())), 429)
+                .andExpect(jsonPath("$.code").value("resend_cooldown"))
+                .andExpect(header().string("Retry-After", "41"));
+
+        doThrow(InvitationLimitException.hourlyLimit(300)).when(service).resend(any(), any(), any());
+        problem(mockMvc.perform(post(BASE + "/" + INV + "/resend").with(token())), 429)
+                .andExpect(jsonPath("$.code").value("hourly_limit_reached"))
+                .andExpect(header().string("Retry-After", "300"));
+
+        doThrow(InvitationConflictException.notPending()).when(service).resend(any(), any(), any());
+        problem(mockMvc.perform(post(BASE + "/" + INV + "/resend").with(token())), 409)
+                .andExpect(jsonPath("$.code").value("invitation_not_pending"));
+
+        doThrow(new InvitationNotFoundException()).when(service).resend(any(), any(), any());
+        problem(mockMvc.perform(post(BASE + "/" + INV + "/resend").with(token())), 404)
+                .andExpect(jsonPath("$.detail").value("Invitation not found."));
+    }
 }

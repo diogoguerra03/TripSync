@@ -76,6 +76,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * leave/remove only delete a member row (no trip lock), which can only lower the count. Everything that can
  * race resolves to exactly one winner.
  *
+ * <p>Throttling: {@code verification} is the throttled decorator ({@code ThrottledEmailVerification}), so every
+ * call above is subject to the per-user and global limits BEFORE the outbound call and before any database work;
+ * a local rejection is 429 verification_throttled (see {@code EmailVerificationThrottle}).
+ *
  * <p>users.email may temporarily diverge from the verified Supabase email after an email change:
  * {@code ensureProvisioned} (accept) copies the JWT {@code email} claim, which stays stale until the token is
  * refreshed. users.email is NEVER used to authorize an invitee operation (the verified email above is), but the
@@ -85,12 +89,13 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Preview of a REVOKED invitation: {@link #get} returns only id, status, createdAt and expiresAt; the trip
  * and inviter details are stripped (see {@link InviteeInvitationResponse}). Other statuses keep their preview.
  *
- * <p>Logging: nothing here logs emails, tokens or Supabase answers. The one exception path is the mapping of a
- * residual constraint/lock failure to 409 invitation_state_changed, which logs ONE WARN line with the exception
- * class simple name, the SQLState and (when available) the constraint name, via {@link DbFailureDiagnostics};
- * never the message, SQL, parameters, ids or the exception object. WARN is used for both integrity and
- * concurrency failures: under the trip/invitation locks neither should happen, so each occurrence is worth
- * seeing; the client may simply retry.
+ * <p>Logging: nothing here logs emails, tokens or Supabase answers. Commit-time failures are classified by
+ * SQLState ({@link DbFailureDiagnostics#isConcurrencyOutcome}): serialization failure, deadlock, lock not
+ * available, a foreign key violated by a concurrent delete and a lost unique race become 409
+ * invitation_state_changed with ONE WARN line; every other integrity violation (CHECK, NOT NULL, unknown) is a
+ * bug, is logged at ERROR and propagates as the generic 500. Both lines carry only the exception class simple
+ * name, the SQLState and (when available) the constraint name; never the message, SQL, parameters, ids or the
+ * exception object. Under the locks neither should happen, so each occurrence is worth seeing.
  */
 @Service
 public class InviteeInvitationService {
@@ -168,11 +173,18 @@ public class InviteeInvitationService {
         try {
             return transaction.execute(status -> work.get());
         } catch (DataIntegrityViolationException | ConcurrencyFailureException e) {
-            // Should be impossible under the locks; if it ever happens nothing was applied (rolled back) and the
-            // client gets a safe, detail-free 409 instead of a 500. Only class, SQLState and constraint are logged.
-            log.warn("Invitation transaction failed, answered 409 invitation_state_changed: {}",
+            // Only legitimate concurrency outcomes (40001, 40P01, 55P03, 23503, 23505) become the detail-free 409:
+            // nothing was applied (rolled back) and a retry may succeed. Any other failure (23514 CHECK, 23502
+            // NOT NULL, unknown) is a server bug: logged at ERROR with class/SQLState/constraint only and
+            // rethrown, so the client gets the generic 500. Never the message, SQL or parameters.
+            if (DbFailureDiagnostics.isConcurrencyOutcome(e)) {
+                log.warn("Invitation transaction failed, answered 409 invitation_state_changed: {}",
+                        DbFailureDiagnostics.describe(e));
+                throw InvitationConflictException.stateChanged();
+            }
+            log.error("Invitation transaction failed with an integrity error that is not a concurrency outcome: {}",
                     DbFailureDiagnostics.describe(e));
-            throw InvitationConflictException.stateChanged();
+            throw e;
         }
     }
 

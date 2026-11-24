@@ -38,14 +38,18 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>409 {@code trip_full}: the trip has {@link InvitationLimits#MAX_MEMBERS} members (pending invitations
  *       reserve no seat; accepting re-checks under the same lock in 4.3B-2);</li>
  *   <li>429 {@code pending_limit_reached}: {@link InvitationLimits#MAX_PENDING} pending invitations;</li>
- *   <li>429 {@code hourly_limit_reached}: {@link InvitationLimits#MAX_SENDS_PER_HOUR} sends within the last
- *       hour, any status, with Retry-After;</li>
+ *   <li>429 {@code hourly_limit_reached}: {@link InvitationLimits#MAX_SENDS_PER_HOUR} send EVENTS (creations
+ *       and accepted resends, any invitation status) within the last rolling hour, with Retry-After;</li>
  *   <li>INSERT (the conflict clause turns a lost duplicate race into {@code already_pending}).</li>
  * </ol>
  * State conflicts (409) deliberately precede limits (429): "this is a duplicate" is more useful than "you
  * are over a limit". Whether an email has an ACCOUNT never changes the outcome (same 201); the only email
  * knowledge the endpoint gives away is that a guessed address IS a member of the owner's own trip, which the
  * owner can already see by name. No member email is ever returned.
+ *
+ * <p>Resend ({@link #resend}) follows the same authorization, lock order and rules; see there. Lock order of
+ * every write: trip row, invitation row, send-event rows (insert only), so create, resend, revoke, accept and
+ * decline of one trip are serialised by the trip lock and cannot deadlock one another.
  *
  * <p>The notifier is called after the transaction committed; its failure is logged (class name only) and
  * swallowed. A failed write (rollback) never notifies.
@@ -149,6 +153,62 @@ public class InvitationService {
                 throw InvitationConflictException.notPending();
             }
         });
+    }
+
+    /**
+     * Resends a PENDING, unexpired invitation of the trip. This RECORDS the logical send (a RESEND send event and
+     * a new last_sent_at) and notifies the {@link InvitationNotifier}; in this phase NO email is delivered (no
+     * provider is installed). It never extends expires_at. Order (the first failing rule answers), after the same
+     * unlocked owner check and trip-row lock + owner re-check as create/revoke:
+     * <ol>
+     *   <li>the invitation is loaded by (trip, id) only: missing or of another trip 404 "Invitation not found.";</li>
+     *   <li>effective status not PENDING (REVOKED, ACCEPTED, DECLINED, EXPIRED, or PENDING past expiry) 409
+     *       {@code invitation_not_pending}, nothing written (not even the lazy EXPIRED flip);</li>
+     *   <li>429 {@code resend_cooldown} while less than {@link InvitationLimits#RESEND_COOLDOWN_SECONDS} seconds
+     *       passed since last_sent_at (exactly 60 s is allowed), Retry-After = seconds left, DB clock;</li>
+     *   <li>429 {@code hourly_limit_reached} when the trip already has {@link InvitationLimits#MAX_SENDS_PER_HOUR}
+     *       send events in the last hour (the resend itself is one more), Retry-After from the actual next eligible
+     *       instant, same calculation as create;</li>
+     *   <li>one statement: last_sent_at := GREATEST(clock, last_sent_at) and the RESEND event.</li>
+     * </ol>
+     * Rejected attempts write nothing. 409 for terminal states is the owner-side convention shared with revoke
+     * (410 is reserved for the invitee side).
+     */
+    Invitation resend(Jwt jwt, UUID tripId, UUID invitationId) {
+        UUID caller = TripService.subject(jwt);
+        trips.requireOwner(caller, tripId);
+        Invitation resent = transaction.execute(status -> {
+            trips.lockAsOwner(caller, tripId);
+            Invitation existing = invitations.find(tripId, invitationId).orElseThrow(InvitationNotFoundException::new);
+            if (existing.status() != InvitationStatus.PENDING) {
+                throw InvitationConflictException.notPending();
+            }
+            long cooldown = invitations.resendCooldownRemainingSeconds(tripId, invitationId)
+                    .orElseThrow(InvitationNotFoundException::new);
+            if (cooldown > 0) {
+                throw InvitationLimitException.resendCooldown(cooldown);
+            }
+            int sent = invitations.countSentLastHour(tripId);
+            if (sent >= InvitationLimits.MAX_SENDS_PER_HOUR) {
+                throw InvitationLimitException.hourlyLimit(
+                        invitations.secondsUntilSendSlotFrees(tripId, sent - InvitationLimits.MAX_SENDS_PER_HOUR));
+            }
+            if (invitations.recordResend(tripId, invitationId) != 1) {
+                throw InvitationConflictException.notPending(); // expired between the check and the write
+            }
+            return invitations.find(tripId, invitationId).orElseThrow(InvitationNotFoundException::new);
+        });
+
+        notifyResent(resent);
+        return resent;
+    }
+
+    private void notifyResent(Invitation resent) {
+        try {
+            notifier.onInvitationResent(new InvitationNotification(resent.id(), resent.tripId()));
+        } catch (RuntimeException e) {
+            log.warn("Invitation notifier failed: {}", e.getClass().getName());
+        }
     }
 
     private void notifyCreated(Invitation created) {

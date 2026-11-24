@@ -79,7 +79,12 @@ class ApplicationContextSecurityTest {
 
     @Test
     void emailVerificationBeanIsWiredWithoutNetworkAccess() {
-        assertThat(emailVerification).isInstanceOf(NotConfiguredEmailVerification.class);
+        // real wiring: the throttled decorator around the fail-closed "not configured" verifier
+        assertThat(emailVerification).isInstanceOf(ThrottledEmailVerification.class);
+        assertThat(((ThrottledEmailVerification) emailVerification).delegate())
+                .isInstanceOf(NotConfiguredEmailVerification.class);
+        org.junit.jupiter.api.Assertions.assertThrows(EmailVerificationException.class,
+                () -> emailVerification.verify("t", java.util.UUID.randomUUID()));
     }
 
     @Test

@@ -601,6 +601,16 @@ class TripInvitationApiTest extends TripInvitationTestSupport {
         revokeInvitation(owner, trip, id).andExpect(status().isNoContent());
         revokeInvitation(owner, trip, UUID.randomUUID()).andExpect(status().isNotFound());
 
+        // resend: every outcome (conflict, cooldown, success, 403, 404) leaves no email in the DEBUG logs either
+        resendInvitation(owner, trip, id).andExpect(status().isConflict()); // revoked
+        UUID again = idOf(inviteEmail(owner, trip, marker + "-r@example.com").andExpect(status().isCreated()));
+        resendInvitation(owner, trip, again).andExpect(status().isTooManyRequests()); // cooldown
+        backdateLastSend(again, 120);
+        resendInvitation(owner, trip, again).andExpect(status().isOk());
+        resendInvitation(member, trip, again).andExpect(status().isForbidden());
+        resendInvitation(insertUser(), trip, again).andExpect(status().isNotFound());
+        resendInvitation(owner, trip, UUID.randomUUID()).andExpect(status().isNotFound());
+
         assertThat(output.getAll()).doesNotContain(marker).doesNotContain(memberEmail);
     }
 }

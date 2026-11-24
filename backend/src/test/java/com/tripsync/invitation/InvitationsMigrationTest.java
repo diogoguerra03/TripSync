@@ -176,7 +176,7 @@ class InvitationsMigrationTest {
                 var membersBefore = query(c, "SELECT * FROM trip_members ORDER BY trip_id, user_id");
                 assertThat(query(c, "SELECT to_regclass('" + schema + ".trip_invitations')::text AS t").get(0).get("t")).isNull();
 
-                var result = flyway(schema, null).migrate();
+                var result = flyway(schema, "4").migrate();
                 assertThat(result.success).isTrue();
                 assertThat(result.migrationsExecuted).isEqualTo(1);
                 assertThat(query(c, "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"))
@@ -185,7 +185,7 @@ class InvitationsMigrationTest {
                 assertThat(query(c, "SELECT * FROM trips ORDER BY id")).isEqualTo(tripsBefore);
                 assertThat(query(c, "SELECT * FROM trip_members ORDER BY trip_id, user_id")).isEqualTo(membersBefore);
                 assertThat(count(c, "trip_invitations")).isZero();
-                assertThat(flyway(schema, null).migrate().migrationsExecuted).isZero();
+                assertThat(flyway(schema, "4").migrate().migrationsExecuted).isZero();
 
                 // ---- a valid row of every status is accepted
                 insert(c, new Row(tripA, owner).with("invitee_email", "pending@example.com"));

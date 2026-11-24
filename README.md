@@ -116,5 +116,15 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
 - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (a `sb_publishable_...` key only, never secret/service_role; required
   in `prod`) configure Supabase. Email verification is described in
   `docs/supabase-email-verification-check.md`.
+- Email verification throttle (`tripsync.auth.email-verification.throttle.*` in `backend/src/main/resources/application.yml`):
+  `per-user-per-minute` (30), `max-tracked-users` (10000), `global-concurrent` (20), `global-per-minute` (120).
+  Allowed ranges: 1..300, 100..100000, 1..200, 1..10000; additionally `per-user-per-minute` x `max-tracked-users`
+  must not exceed 1000000 (startup validation fails otherwise).
+  Applied before every Supabase verification call; excess requests get `429 verification_throttled` with
+  `Retry-After`. Counters are per backend instance (N instances allow N times the limits; there is no shared store).
+- Invitation resend records the send (and applies a 60 s cooldown and the 30-per-hour limit) but sends no email until
+  a real `InvitationNotifier` is installed.
 - Database schema changes go in `backend/src/main/resources/db/migration` (`V1__name.sql`, ...).
   Hibernate only validates the schema (`ddl-auto: validate`).
+- Migration V5 (invitation send events) needs a stop-and-migrate deploy: stop all pre-V5 backend instances before applying
+  it, and only resume invitation create/resend once every instance runs V5-compatible code (no rolling deploy).

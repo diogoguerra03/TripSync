@@ -224,4 +224,35 @@ class InviteeInvitationControllerTest {
             problem(mockMvc.perform(post(BASE + "/" + INV + "/accept").with(token())), expected[i]);
         }
     }
+
+    @Test
+    void theLocalVerificationThrottleIs429WithCodeAndRetryAfterOnEveryInviteeEndpointAndDiffersFromTheOtherFailures()
+            throws Exception {
+        var throttled = new com.tripsync.auth.VerificationThrottledException(7);
+        doThrow(throttled).when(service).list(any());
+        doThrow(throttled).when(service).get(any(), any());
+        doThrow(throttled).when(service).accept(any(), any());
+        doThrow(throttled).when(service).decline(any(), any());
+
+        for (ResultActions result : List.of(
+                mockMvc.perform(get(BASE).with(token())),
+                mockMvc.perform(get(BASE + "/" + INV).with(token())),
+                mockMvc.perform(post(BASE + "/" + INV + "/accept").with(token())),
+                mockMvc.perform(post(BASE + "/" + INV + "/decline").with(token())))) {
+            problem(result, 429).andExpect(jsonPath("$.code").value("verification_throttled"))
+                    .andExpect(jsonPath("$.title").value("Too Many Requests"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                            .string("Retry-After", "7"))
+                    .andExpect(content().string(not(containsString("me@example.com"))))
+                    .andExpect(content().string(not(containsString(ME.toString()))));
+        }
+    }
+
+    @Test
+    void aMalformedIdIs400BeforeTheVerificationThrottleCouldBeConsumed() throws Exception {
+        mockMvc.perform(get(BASE + "/nope").with(token())).andExpect(status().isBadRequest());
+        mockMvc.perform(post(BASE + "/nope/accept").with(token())).andExpect(status().isBadRequest());
+        mockMvc.perform(post(BASE + "/nope/decline").with(token())).andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+    }
 }

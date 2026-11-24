@@ -40,6 +40,38 @@ abstract class TripInvitationTestSupport extends TripDbTestSupport {
         return mockMvc.perform(delete("/api/v1/trips/" + tripId + "/invitations/" + invitationId).with(token(user)));
     }
 
+    ResultActions resendInvitation(UUID user, Object tripId, Object invitationId) throws Exception {
+        return mockMvc.perform(post("/api/v1/trips/" + tripId + "/invitations/" + invitationId + "/resend")
+                .with(token(user)));
+    }
+
+    /** Adds a RESEND event {@code secondsAgo} seconds ago to an invitation (does not touch last_sent_at). */
+    void seedResendEvent(UUID tripId, UUID invitationId, long secondsAgo) {
+        jdbc.update("INSERT INTO trip_invitation_sends (trip_id, invitation_id, sent_at, kind) "
+                + "VALUES (?, ?, now() - make_interval(secs => ?), 'RESEND')", tripId, invitationId, (double) secondsAgo);
+    }
+
+    /**
+     * Moves the invitation's last send (and its send events: all of them) to {@code secondsAgo} seconds ago,
+     * keeping every CHECK satisfied (created_at moves too, expires_at stays in the future).
+     */
+    void backdateLastSend(UUID invitationId, long secondsAgo) {
+        jdbc.update("UPDATE trip_invitations SET created_at = now() - make_interval(secs => ?), "
+                + "last_sent_at = now() - make_interval(secs => ?) WHERE id = ?",
+                (double) secondsAgo, (double) secondsAgo, invitationId);
+        jdbc.update("UPDATE trip_invitation_sends SET sent_at = now() - make_interval(secs => ?) WHERE invitation_id = ?",
+                (double) secondsAgo, invitationId);
+    }
+
+    int sendRows(UUID tripId) {
+        return jdbc.queryForObject("SELECT count(*) FROM trip_invitation_sends WHERE trip_id = ?", Integer.class, tripId);
+    }
+
+    int sendRows(UUID invitationId, String kind) {
+        return jdbc.queryForObject("SELECT count(*) FROM trip_invitation_sends WHERE invitation_id = ? AND kind = ?",
+                Integer.class, invitationId, kind);
+    }
+
     /**
      * Inserts an invitation directly. Sent {@code sentSecondsAgo} seconds ago (created_at = last_sent_at), valid
      * for 7 days from then (so a send older than 7 days is already expired); non-PENDING rows are responded to at
@@ -54,6 +86,10 @@ abstract class TripInvitationTestSupport extends TripDbTestSupport {
                     CASE WHEN ? = 'ACCEPTED' THEN CAST(? AS uuid) ELSE NULL END
                 FROM (SELECT now() - make_interval(secs => ?) AS t) x
                 """, id, tripId, email, inviter, status, status, status, inviter.toString(), (double) sentSecondsAgo);
+        // The hourly limit counts send EVENTS (V5): every seeded invitation also has its CREATE event, at the same
+        // instant, so "N invitations sent X seconds ago" still means "N sends in the window".
+        jdbc.update("INSERT INTO trip_invitation_sends (trip_id, invitation_id, sent_at, kind) "
+                + "SELECT trip_id, id, created_at, 'CREATE' FROM trip_invitations WHERE id = ?", id);
         return id;
     }
 

@@ -47,7 +47,7 @@ class EmailVerificationConfigTest {
     }
 
     private static EmailVerification build(String url, boolean insecure, EmailVerificationProperties p, boolean prod) {
-        return new EmailVerificationConfig().emailVerification(
+        return new EmailVerificationConfig().unthrottledVerification(
                 new AuthProperties(url, null, null, insecure), p, env(prod));
     }
 

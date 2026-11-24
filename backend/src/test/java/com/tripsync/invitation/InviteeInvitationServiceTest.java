@@ -245,15 +245,43 @@ class InviteeInvitationServiceTest {
     }
 
     @Test
-    void residualConstraintAndLockFailuresBecomeAGeneric409NeverA500() {
+    void concurrencyOutcomesBecomeAGeneric409() {
         locked(InvitationStatus.PENDING, false, null);
-        for (RuntimeException failure : List.of(new DataIntegrityViolationException("secret SQL " + EMAIL),
+        for (RuntimeException failure : List.of(
+                new DataIntegrityViolationException("secret SQL " + EMAIL, new java.sql.SQLException("x", "23505")),
+                new DataIntegrityViolationException("secret SQL " + EMAIL, new java.sql.SQLException("x", "23503")),
+                new org.springframework.dao.CannotSerializeTransactionException("secret",
+                        new java.sql.SQLException("x", "40001")),
+                new org.springframework.dao.DeadlockLoserDataAccessException("secret",
+                        new java.sql.SQLException("x", "40P01")),
+                new CannotAcquireLockException("secret", new java.sql.SQLException("x", "55P03")),
                 new CannotAcquireLockException("secret"))) {
             doThrow(failure).when(trips).addMemberIfRoom(TRIP, ME);
             assertThatThrownBy(() -> service.accept(jwt, INV)).satisfies(t -> {
                 ErrorResponseException e = problem(t, HttpStatus.CONFLICT, "invitation_state_changed");
                 assertThat(e.getBody().getDetail()).doesNotContain("secret").doesNotContain(EMAIL);
             });
+        }
+    }
+
+    @Test
+    void integrityViolationsThatAreBugsPropagateAs500WithAnErrorLogOfClassAndSqlStateOnly() {
+        locked(InvitationStatus.PENDING, false, null);
+        for (DataIntegrityViolationException failure : List.of(
+                new DataIntegrityViolationException("secret SQL " + EMAIL, new java.sql.SQLException("x " + EMAIL, "23514")),
+                new DataIntegrityViolationException("secret SQL " + EMAIL, new java.sql.SQLException("x " + EMAIL, "23502")),
+                new DataIntegrityViolationException("secret SQL " + EMAIL))) {
+            logs.list.clear();
+            doThrow(failure).when(trips).addMemberIfRoom(TRIP, ME);
+
+            assertThatThrownBy(() -> service.accept(jwt, INV)).isSameAs(failure);
+
+            assertThat(logs.list).hasSize(1);
+            ILoggingEvent event = logs.list.get(0);
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).contains("DataIntegrityViolationException")
+                    .doesNotContain(EMAIL).doesNotContain("secret");
         }
     }
 

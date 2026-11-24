@@ -91,4 +91,29 @@ class DbFailureDiagnosticsTest {
         assertThat(text).contains("23505").doesNotContain("INSERT").doesNotContain("secret").doesNotContain("@")
                 .doesNotContain("duplicate");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"40001", "40P01", "55P03", "23503", "23505"})
+    void concurrencyStatesAreLegitimateOutcomes(String state) {
+        assertThat(DbFailureDiagnostics.isConcurrencyOutcome(
+                new DataIntegrityViolationException("x", new SQLException("y", state)))).isTrue();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"23514", "23502", "22001", "42P01", "XX000"})
+    void otherStatesAreBugs(String state) {
+        assertThat(DbFailureDiagnostics.isConcurrencyOutcome(
+                new DataIntegrityViolationException("x", new SQLException("y", state)))).isFalse();
+        // even if Spring typed it as a concurrency failure, a known non-concurrency SQLState wins
+        assertThat(DbFailureDiagnostics.isConcurrencyOutcome(
+                new CannotAcquireLockException("x", new SQLException("y", state)))).isFalse();
+    }
+
+    @Test
+    void withoutASqlStateOnlyConcurrencyTypedExceptionsCount() {
+        assertThat(DbFailureDiagnostics.isConcurrencyOutcome(new CannotAcquireLockException("x"))).isTrue();
+        assertThat(DbFailureDiagnostics.isConcurrencyOutcome(new DataIntegrityViolationException("x"))).isFalse();
+        assertThat(DbFailureDiagnostics.isConcurrencyOutcome(new RuntimeException("x"))).isFalse();
+        assertThat(DbFailureDiagnostics.isConcurrencyOutcome(null)).isFalse();
+    }
 }
