@@ -36,6 +36,17 @@ public class InvitationRepository {
             FROM trip_invitations i CROSS JOIN (SELECT clock_timestamp() AS ts OFFSET 0) c
             """;
 
+    /** The invitee's view: whitelisted columns only (no trip id/description/owner, no inviter id/email). */
+    private static final String INVITEE_SELECT = """
+            SELECT i.id,
+                CASE WHEN i.status = 'PENDING' AND i.expires_at <= c.ts THEN 'EXPIRED' ELSE i.status END AS status,
+                i.created_at, i.expires_at, t.name AS trip_name, t.destination_city, t.destination_country,
+                t.start_date, t.end_date, u.display_name AS inviter_name
+            FROM trip_invitations i CROSS JOIN (SELECT clock_timestamp() AS ts OFFSET 0) c
+            JOIN trips t ON t.id = i.trip_id
+            JOIN users u ON u.id = i.invited_by
+            """;
+
     private final JdbcClient jdbc;
 
     InvitationRepository(JdbcClient jdbc) {
@@ -134,6 +145,83 @@ public class InvitationRepository {
                 UPDATE trip_invitations SET status = 'REVOKED', responded_at = GREATEST(clock_timestamp(), created_at)
                 WHERE id = :id AND trip_id = :tripId AND status = 'PENDING' AND expires_at > clock_timestamp()
                 """).param("id", id).param("tripId", tripId).update();
+    }
+
+    // ---- invitee side: authorization is "invitee_email = :email" (the Supabase-verified, normalized email) in
+    // the same statement; the id alone is never a credential.
+
+    /**
+     * The caller's PENDING, not expired invitations, newest first (created_at DESC, id), at most {@code limit}
+     * (served by trip_invitations_pending_invitee_idx). Joins only the whitelisted trip columns and the inviter's
+     * display name. No write.
+     */
+    List<InviteeInvitation> findPendingForEmail(String email, int limit) {
+        return jdbc.sql(INVITEE_SELECT
+                + "WHERE i.invitee_email = :email AND i.status = 'PENDING' AND i.expires_at > c.ts "
+                + "ORDER BY i.created_at DESC, i.id LIMIT :limit")
+                .param("email", email).param("limit", limit).query(InvitationRepository::mapInvitee).list();
+    }
+
+    /** One invitation of this email in ANY status; empty for an unknown id and for another account's id alike. */
+    Optional<InviteeInvitation> findForEmail(UUID id, String email) {
+        return jdbc.sql(INVITEE_SELECT + "WHERE i.id = :id AND i.invitee_email = :email")
+                .param("id", id).param("email", email).query(InvitationRepository::mapInvitee).optional();
+    }
+
+    /** Unlocked read of the trip of the caller's invitation (first step of accept/decline: the trip lock comes next). */
+    Optional<UUID> findTripId(UUID id, String email) {
+        return jdbc.sql("SELECT trip_id FROM trip_invitations WHERE id = :id AND invitee_email = :email")
+                .param("id", id).param("email", email).query(UUID.class).optional();
+    }
+
+    /**
+     * SELECT ... FOR UPDATE of the caller's invitation, after the trip row lock. Under READ COMMITTED a row
+     * changed while waiting is re-evaluated, so the values are those committed before the lock was granted.
+     */
+    Optional<LockedInvitation> lockForEmail(UUID id, UUID tripId, String email) {
+        return jdbc.sql("SELECT id, trip_id, status, expires_at <= clock_timestamp() AS expired, accepted_by "
+                + "FROM trip_invitations WHERE id = :id AND trip_id = :tripId AND invitee_email = :email FOR UPDATE")
+                .param("id", id).param("tripId", tripId).param("email", email)
+                .query((rs, row) -> new LockedInvitation(rs.getObject("id", UUID.class),
+                        rs.getObject("trip_id", UUID.class), InvitationStatus.valueOf(rs.getString("status")),
+                        rs.getBoolean("expired"), rs.getObject("accepted_by", UUID.class)))
+                .optional();
+    }
+
+    /**
+     * PENDING and not expired -> ACCEPTED by {@code userId}; responded_at as for revoke. Scoped by id, trip and the
+     * invitee's verified email like the lock that precedes it. @return 1, or 0 if not open.
+     */
+    int markAccepted(UUID id, UUID tripId, String email, UUID userId) {
+        return jdbc.sql("""
+                UPDATE trip_invitations SET status = 'ACCEPTED', accepted_by = :userId,
+                    responded_at = GREATEST(clock_timestamp(), created_at)
+                WHERE id = :id AND trip_id = :tripId AND invitee_email = :email
+                    AND status = 'PENDING' AND expires_at > clock_timestamp()
+                """).param("id", id).param("tripId", tripId).param("email", email).param("userId", userId).update();
+    }
+
+    /** PENDING and not expired -> DECLINED; scoped as {@link #markAccepted}. @return 1, or 0 if not open. */
+    int markDeclined(UUID id, UUID tripId, String email) {
+        return jdbc.sql("""
+                UPDATE trip_invitations SET status = 'DECLINED', responded_at = GREATEST(clock_timestamp(), created_at)
+                WHERE id = :id AND trip_id = :tripId AND invitee_email = :email
+                    AND status = 'PENDING' AND expires_at > clock_timestamp()
+                """).param("id", id).param("tripId", tripId).param("email", email).update();
+    }
+
+    private static InviteeInvitation mapInvitee(ResultSet rs, int row) throws SQLException {
+        return new InviteeInvitation(
+                rs.getObject("id", UUID.class),
+                InvitationStatus.valueOf(rs.getString("status")),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("expires_at", OffsetDateTime.class).toInstant(),
+                rs.getString("trip_name"),
+                rs.getString("destination_city"),
+                rs.getString("destination_country"),
+                rs.getObject("start_date", java.time.LocalDate.class),
+                rs.getObject("end_date", java.time.LocalDate.class),
+                rs.getString("inviter_name"));
     }
 
     private static Invitation map(ResultSet rs, int row) throws SQLException {

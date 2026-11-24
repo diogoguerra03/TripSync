@@ -448,7 +448,7 @@ class TripServiceTest {
         Set<String> methods = Arrays.stream(TripMemberRepository.class.getMethods())
                 .map(Method::getName).collect(Collectors.toSet());
         assertThat(methods).containsExactlyInAnyOrder("findRole", "findMembers", "countMembers", "findMemberEmails",
-                "insertOwner", "deleteMember"); // the writes are still only insertOwner and deleteMember
+                "insertOwner", "deleteMember", "insertMemberIfRoom"); // the only writes: owner at creation, plain-member add (accept, capped), plain-member delete
         assertThat(TripMemberRepository.MEMBER_LIMIT).isEqualTo(50);
     }
 }

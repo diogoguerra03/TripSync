@@ -21,10 +21,9 @@ interface TripMemberRepository extends Repository<TripMember, TripMemberId> {
     /**
      * Maximum number of members {@link #findMembers} returns (no pagination yet). This MUST equal the maximum
      * number of members a trip may have, owner included, so the list can never silently omit a member.
-     * Nothing in the application adds members yet; Phase 4.3B (invite/accept) must enforce this maximum
-     * transactionally, under the trip row lock (e.g. {@code SELECT ... FOR UPDATE} on the trip, then count
-     * members, then insert) so two concurrent accepts cannot exceed it. Raising it needs pagination or a
-     * matching change of that enforcement.
+     * Accepting an invitation is the only way to add members ({@link #insertMemberIfRoom}); it enforces this
+     * maximum under the trip row lock (count and insert in one statement), so two concurrent accepts cannot
+     * exceed it. Raising it needs pagination or a matching change of that enforcement.
      */
     int MEMBER_LIMIT = 50;
 
@@ -81,4 +80,19 @@ interface TripMemberRepository extends Repository<TripMember, TripMemberId> {
     @Query(value = "DELETE FROM trip_members WHERE trip_id = :tripId AND user_id = :userId AND role = 'MEMBER'",
             nativeQuery = true)
     int deleteMember(@Param("tripId") UUID tripId, @Param("userId") UUID userId);
+
+    /**
+     * Inserts a plain MEMBER row if the trip has fewer than {@code limit} members, counted in the same
+     * statement; an existing (trip, user) row is left alone (ON CONFLICT DO NOTHING). Exact only under the
+     * trip row lock ({@link TripRepository#lockById}). joined_at is the wall clock.
+     *
+     * @return 1 if inserted, 0 if the trip is full or the user already is a member
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "INSERT INTO trip_members (trip_id, user_id, role, joined_at) "
+            + "SELECT CAST(:tripId AS uuid), CAST(:userId AS uuid), 'MEMBER', clock_timestamp() "
+            + "WHERE (SELECT count(*) FROM trip_members WHERE trip_id = CAST(:tripId AS uuid)) < :limit "
+            + "ON CONFLICT (trip_id, user_id) DO NOTHING", nativeQuery = true)
+    int insertMemberIfRoom(@Param("tripId") UUID tripId, @Param("userId") UUID userId, @Param("limit") int limit);
 }

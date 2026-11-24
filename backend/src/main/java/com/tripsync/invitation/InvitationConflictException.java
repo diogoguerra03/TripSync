@@ -32,6 +32,12 @@ class InvitationConflictException extends ErrorResponseException {
         return new InvitationConflictException("invitation_not_pending", "Only a pending invitation can be revoked.");
     }
 
+    /** The invitation changed under the caller (or a constraint refused the write); nothing was applied. */
+    static InvitationConflictException stateChanged() {
+        return new InvitationConflictException("invitation_state_changed",
+                "The invitation changed while it was being processed. Please retry.");
+    }
+
     private static ProblemDetail problem(String code, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
         problem.setTitle("Conflict");

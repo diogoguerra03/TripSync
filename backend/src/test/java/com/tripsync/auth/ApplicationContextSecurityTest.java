@@ -6,7 +6,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.tripsync.invitation.InvitationRepository;
 import com.tripsync.invitation.InvitationService;
+import com.tripsync.invitation.InviteeInvitationService;
 import com.tripsync.trip.TripAccess;
+import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
@@ -53,7 +55,13 @@ class ApplicationContextSecurityTest {
     private TripOwnership tripOwnership;
 
     @MockitoBean
+    private TripJoiner tripJoiner;
+
+    @MockitoBean
     private InvitationService invitationService;
+
+    @MockitoBean
+    private InviteeInvitationService inviteeInvitationService; // needs a TransactionTemplate
 
     @MockitoBean
     private InvitationRepository invitationRepository; // needs a JdbcClient, which this test excludes
@@ -88,5 +96,17 @@ class ApplicationContextSecurityTest {
     void otherActuatorEndpointsAndApiRequireAuth() throws Exception {
         mockMvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/trips")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void inviteeEndpointsRequireAValidTokenBeforeAnythingElse() throws Exception {
+        String id = "44444444-4444-4444-4444-444444444444";
+        mockMvc.perform(get("/api/v1/invitations")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/invitations/" + id)).andExpect(status().isUnauthorized());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/invitations/" + id + "/accept"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/invitations").header("Authorization", "Bearer not-a-jwt"))
+                .andExpect(status().isUnauthorized());
+        org.mockito.Mockito.verifyNoInteractions(inviteeInvitationService);
     }
 }

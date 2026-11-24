@@ -226,6 +226,7 @@ tripsync/
 - Máximo de 50 membros por viagem, dono incluído. A Fase 4.3B tem de o impor de forma transacional (sob o lock da linha da viagem, em convidar/aceitar); o limite da listagem `GET /trips/{id}/members` é o mesmo valor (`MEMBER_LIMIT`), pelo que nunca trunca.
 - `GET /trips` devolve no máximo 200 viagens (sem paginação).
 - Convites (4.3B) ficam associados ao email e exigem email verificado (falha fechada; `user_metadata.email_verified` não é de confiança).
+- `users.email` pode divergir temporariamente do email verificado no Supabase após uma mudança de email: `ensureProvisioned`/`UserService` copiam o claim `email` do JWT, que fica desatualizado até o token ser renovado. `users.email` nunca autoriza operações do convidado (usam o email verificado pelo Supabase), mas a verificação `already_member` do lado do dono lê `users.email` e pode errar brevemente até ao próximo pedido com token novo; sem redesenho do provisioning nesta fase.
 - Deploy da migração V3: parar o backend antigo, migrar, arrancar o novo; builds antigo e novo não podem coexistir (o antigo cria viagens sem linha `OWNER` e falha no commit).
 
 ---
