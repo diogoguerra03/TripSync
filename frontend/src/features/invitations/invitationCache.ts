@@ -1,0 +1,68 @@
+import type { QueryClient } from '@tanstack/react-query';
+
+import type { InviteeInvitationDto } from '@/api/invitations';
+import { memberKeys } from '@/features/members/memberKeys';
+import { tripKeys } from '@/features/trips/useTrips';
+
+import { invitationKeys } from './invitationKeys';
+
+/**
+ * Cache edits for one user's invitations. Like `tripCache`, every function takes the user the
+ * request was made for (not whoever is signed in now) and only changes entries that exist: an
+ * updater that returns `undefined` creates nothing, so a late answer cannot bring back what
+ * sign-out cleared.
+ */
+
+/** The invitation leaves the inbox (answered, or no longer open). */
+export function removeFromInbox(client: QueryClient, owner: string | null, invitationId: string) {
+  client.setQueryData<InviteeInvitationDto[]>(invitationKeys.mine(owner), (old) =>
+    old ? old.filter((i) => i.id !== invitationId) : undefined,
+  );
+}
+
+/** Reads the inbox and the trip list again (the ones on screen now, the rest when next shown). */
+export function refreshLists(client: QueryClient, owner: string | null) {
+  void client.invalidateQueries({ queryKey: invitationKeys.mine(owner) });
+  void client.invalidateQueries({ queryKey: tripKeys.list(owner) });
+}
+
+/**
+ * Marks every invitation and the trip list stale without reading them now (`refetchType: 'none'`):
+ * whoever shows them next (My Trips when focused again) reads them from the server. Used when the
+ * outcome of a response is unknown, so nothing on screen can be trusted. Never sends a POST.
+ */
+export function markStale(client: QueryClient, owner: string | null) {
+  void client.invalidateQueries({ queryKey: invitationKeys.all(owner), refetchType: 'none' });
+  void client.invalidateQueries({ queryKey: tripKeys.list(owner), refetchType: 'none' });
+}
+
+/**
+ * The invitation was accepted: the trip list and the inbox are read again, and the joined trip's
+ * own entries are marked stale so its page loads fresh. Membership is never created locally.
+ * This invitation's own entry is only marked (the preview is about to be left).
+ */
+export function afterAccepted(
+  client: QueryClient,
+  owner: string | null,
+  invitationId: string,
+  tripId: string,
+) {
+  removeFromInbox(client, owner, invitationId);
+  void client.invalidateQueries({
+    queryKey: invitationKeys.detail(owner, invitationId),
+    refetchType: 'none',
+  });
+  refreshLists(client, owner);
+  void client.invalidateQueries({ queryKey: tripKeys.detail(owner, tripId) });
+  void client.invalidateQueries({ queryKey: memberKeys.list(owner, tripId), exact: true });
+}
+
+/** The invitation was declined: gone from the inbox; nothing about any trip changes. */
+export function afterDeclined(client: QueryClient, owner: string | null, invitationId: string) {
+  removeFromInbox(client, owner, invitationId);
+  void client.invalidateQueries({
+    queryKey: invitationKeys.detail(owner, invitationId),
+    refetchType: 'none',
+  });
+  void client.invalidateQueries({ queryKey: invitationKeys.mine(owner) });
+}

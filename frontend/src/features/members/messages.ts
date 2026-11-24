@@ -4,9 +4,9 @@ import { describeError, isUncertainOutcome } from '@/api/describeError';
 /**
  * Every sentence of the collaboration screens that talks about invitations reaching people lives
  * here, so a test can check that none of them claims an email went out or that the invitee can see
- * it: the backend notifier does nothing yet (no email provider, no email is sent), and the
- * invitee's inbox with accept and decline is not implemented in the app yet (planned for 4.3C-2).
- * An invitation is only recorded in TripSync.
+ * it: the backend notifier does nothing yet (no email provider, no email is sent). An invitation is
+ * only recorded in TripSync; the invitee's own screens (inbox, accept, decline) are in
+ * features/invitations and have their own guard test.
  */
 export const INVITE_CREATED_MESSAGE = 'Invitation created. Email delivery is not available yet.';
 export const INVITE_RESEND_RECORDED_MESSAGE = 'Send recorded. Email delivery is not available yet.';

@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Banner } from '@/components/Banner';
@@ -9,6 +9,7 @@ import { useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
+import { PendingInvitations } from '@/features/invitations/PendingInvitations';
 import { colors, spacing } from '@/theme';
 
 import { TripGrid } from './TripGrid';
@@ -55,7 +56,11 @@ export function MyTripsView({
   isRefreshing,
   refreshFailed,
   refetch,
-}: TripsResult) {
+  inbox,
+}: TripsResult & {
+  /** The pending-invitations card: independent of the trips below (it never hides them). */
+  inbox?: ReactNode;
+}) {
   const hasTrips = upcoming.length + past.length > 0;
 
   let content;
@@ -101,6 +106,7 @@ export function MyTripsView({
         ) : undefined
       }
     >
+      {inbox}
       {/* The trips below are the ones saved earlier: say whether they are being refreshed or the
           refresh failed, so they are never mistaken for an up-to-date list. */}
       {isRefreshing ? <Banner tone="info" message="Refreshing your trips..." /> : null}
@@ -187,7 +193,7 @@ export function MyTripsScreen() {
     setCreatedId(null);
   }, [createdId, createdName, toast]);
 
-  return <MyTripsView {...trips} />;
+  return <MyTripsView {...trips} inbox={<PendingInvitations />} />;
 }
 
 const styles = StyleSheet.create({

@@ -56,6 +56,16 @@ export function RootNavigator() {
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />
+        {/* The invitation preview with Accept and Decline: the same kind of dialog over My Trips. A
+            link opened while signed out goes to the sign-in screen (nothing remembers it). */}
+        <Stack.Screen
+          name="invitations/[id]"
+          options={{
+            presentation: 'transparentModal',
+            animation: 'fade',
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={status === 'signedOut'}>
         <Stack.Screen name="(auth)" />

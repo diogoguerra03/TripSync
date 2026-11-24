@@ -5,6 +5,7 @@ import { Text } from 'react-native';
 
 import { listTrips, type TripDto } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { invitationKeys } from '@/features/invitations/invitationKeys';
 import { memberKeys } from '@/features/members/memberKeys';
 import { tripKeys, useTrips } from '@/features/trips/useTrips';
 
@@ -187,6 +188,40 @@ describe('collaboration keys', () => {
     await act(async () => view.rerender(treeFor()));
     expect(client.getQueryCache().getAll()).toHaveLength(0);
     expect(client.getQueryData(memberKeys.list('u1', 't1'))).toBeUndefined();
+  });
+});
+
+describe('invitee inbox keys', () => {
+  const treeFor = () => (
+    <QueryProvider>
+      <Probe />
+    </QueryProvider>
+  );
+  const seed = (userId: string) => {
+    client.setQueryData(invitationKeys.mine(userId), ['pending invitation']);
+    client.setQueryData(invitationKeys.detail(userId, 'i1'), ['one invitation']);
+  };
+
+  it('are cleared when the user signs out', async () => {
+    authAs('u1');
+    const view = await render(treeFor());
+    seed('u1');
+    expect(client.getQueryCache().getAll()).toHaveLength(2);
+    authAs(null);
+    await act(async () => view.rerender(treeFor()));
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(client.getQueryData(invitationKeys.mine('u1'))).toBeUndefined();
+  });
+
+  it('are cleared when another account signs in on the same device', async () => {
+    authAs('u1');
+    const view = await render(treeFor());
+    seed('u1');
+    authAs('u2');
+    await act(async () => view.rerender(treeFor()));
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(client.getQueryData(invitationKeys.detail('u1', 'i1'))).toBeUndefined();
+    expect(client.getQueryData(invitationKeys.mine('u2'))).toBeUndefined();
   });
 });
 

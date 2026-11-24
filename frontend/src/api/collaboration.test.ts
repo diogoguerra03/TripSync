@@ -43,6 +43,18 @@ const call = (n = 0) => ({
   init: fetchMock.mock.calls[n][1] as RequestInit,
 });
 
+/** A fetch that never answers, but rejects with an AbortError when its signal aborts. */
+function hangUntilAborted(signal?: AbortSignal | null): Promise<Response> {
+  return new Promise<Response>((_, reject) => {
+    const onAbort = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort);
+  });
+}
+
 beforeEach(() => {
   jest.resetAllMocks();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -142,7 +154,10 @@ describe('createInvitation', () => {
   });
 
   it('times out under the overall deadline', async () => {
-    fetchMock.mockImplementation(() => new Promise(() => {}));
+    // Hangs until the client aborts it (as a real fetch does), so its own timer is not left pending.
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      hangUntilAborted(init.signal),
+    );
     await expect(
       createInvitation('t1', 'bo@example.com', undefined, undefined, 10),
     ).rejects.toMatchObject({ kind: 'timeout' });

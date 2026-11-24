@@ -13,6 +13,9 @@ import { CREATED_NOTICE_WAIT_MS, MyTripsScreen } from './MyTripsScreen';
 
 jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
 jest.mock('@/api/trips', () => ({ listTrips: jest.fn() }));
+// My Trips also shows the pending-invitations card; here the inbox is always empty (it has its own
+// tests in features/invitations). A plain function, so `resetAllMocks` leaves it alone.
+jest.mock('@/api/invitations', () => ({ listMyInvitations: async () => [] }));
 jest.mock('@/features/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 'user-1' }, status: 'signedIn' }),
 }));
@@ -32,6 +35,7 @@ jest.mock('expo-router', () => {
     // Trip cards are links to the details; navigation itself is covered by tripDetails tests.
     Link: ({ children }: { children: unknown }) => children,
     useLocalSearchParams: jest.fn(),
+    useIsFocused: () => true,
     useNavigation: () => ({ setParams: mockSetParams }),
     useFocusEffect: (effect: () => void | (() => void)) => {
       const focused = react.useSyncExternalStore(

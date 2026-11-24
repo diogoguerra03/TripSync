@@ -68,6 +68,8 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
 // The collaboration section of the details page has nothing to show here (see collaboration.test).
+// My Trips also shows the pending-invitations card; here the inbox is always empty.
+jest.mock('@/api/invitations', () => ({ listMyInvitations: async () => [] }));
 jest.mock('@/api/collaboration', () => ({
   listMembers: jest.fn(async () => []),
   listInvitations: jest.fn(async () => []),

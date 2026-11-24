@@ -62,6 +62,8 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
 jest.mock('@/api/trips', () => ({ listTrips: jest.fn(), createTrip: jest.fn() }));
+// My Trips also shows the pending-invitations card; here the inbox is always empty.
+jest.mock('@/api/invitations', () => ({ listMyInvitations: async () => [] }));
 
 const listMock = listTrips as jest.Mock;
 const createMock = createTrip as jest.Mock;

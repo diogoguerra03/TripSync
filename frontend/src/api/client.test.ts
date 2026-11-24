@@ -431,6 +431,32 @@ describe('apiFetch', () => {
       await expect(apiFetch('/thing')).rejects.toMatchObject({ kind: 'http', status: 502 });
     });
 
+    it('keeps the title and detail of a 502/503 problem body, and none from a gateway page', async () => {
+      fetchMock.mockResolvedValueOnce(
+        json(
+          503,
+          {
+            title: 'Service Unavailable',
+            detail: 'Email verification is temporarily unavailable.',
+          },
+          'application/problem+json',
+        ),
+      );
+      await expect(apiFetch('/thing')).rejects.toMatchObject({
+        status: 503,
+        title: 'Service Unavailable',
+        detail: 'Email verification is temporarily unavailable.',
+      });
+      fetchMock.mockResolvedValueOnce(
+        new Response('<html>Bad gateway</html>', {
+          status: 502,
+          headers: { 'content-type': 'text/html' },
+        }),
+      );
+      const error = (await apiFetch('/thing').catch((e) => e)) as ApiError;
+      expect([error.title, error.detail]).toEqual([undefined, undefined]);
+    });
+
     it('maps fetch failures to a network error that holds no token', async () => {
       fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
       const error = (await apiFetch('/thing').catch((e) => e)) as ApiError;
