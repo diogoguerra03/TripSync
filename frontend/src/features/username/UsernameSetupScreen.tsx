@@ -13,7 +13,7 @@ import {
   EMPTY_USERNAME_MESSAGE,
   USERNAME_RULES_HINT,
 } from './usernameMessages';
-import { useClaimUsername } from './useClaimUsername';
+import { useSetUsername } from './useSetUsername';
 
 /**
  * Account completion, shown by `AccountSetupGate` on the `account-setup` route, which is the only
@@ -24,7 +24,7 @@ import { useClaimUsername } from './useClaimUsername';
  */
 export function UsernameSetupScreen() {
   const { signOut } = useAuth();
-  const { claim, isPending } = useClaimUsername();
+  const { save, isPending } = useSetUsername();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -38,7 +38,7 @@ export function UsernameSetupScreen() {
     }
     setError(null);
     try {
-      await claim(username);
+      await save(username);
       // Success replaces the current-user entry, which removes this screen: nothing else to do.
     } catch (e) {
       setError(describeUsernameError(e));

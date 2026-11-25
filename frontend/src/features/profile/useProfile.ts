@@ -38,8 +38,14 @@ export function useProfile() {
 
   const mutation = useMutation<Me, Error, Variables>({
     mutationFn: ({ displayName, userId: owner }) => updateMe(displayName, undefined, owner),
-    onSuccess: (me, { userId: owner }) => {
-      queryClient.setQueryData<Me>(meKeys.current(owner), (old) => (old ? me : undefined));
+    onSuccess: async (me, { userId: owner }) => {
+      // A read that started before the save must not overwrite its answer with the old name.
+      await queryClient.cancelQueries({ queryKey: meKeys.current(owner) });
+      // Only the field this save owns: another save of the same user (the username) may have been answered
+      // first, and this older answer must not bring its old values back.
+      queryClient.setQueryData<Me>(meKeys.current(owner), (old) =>
+        old ? { ...old, displayName: me.displayName } : undefined,
+      );
     },
   });
 

@@ -1,4 +1,10 @@
-import { formatDateRange, formatInstant, formatLongDate, formatShortDate } from './format';
+import {
+  formatDateRange,
+  formatInstant,
+  formatLongInstant,
+  formatLongDate,
+  formatShortDate,
+} from './format';
 
 describe('formatDateRange', () => {
   it('omits the start year when both dates are in the same year', () => {
@@ -30,6 +36,17 @@ describe('formatShortDate / formatLongDate', () => {
   it('is null for text that is not a date', () => {
     expect(formatShortDate('2027-02-29')).toBeNull();
     expect(formatShortDate('12/03/2027')).toBeNull();
+  });
+});
+
+describe('formatLongInstant', () => {
+  it('shows the day in the device time zone with the full month name', () => {
+    expect(formatLongInstant(new Date(2026, 11, 24, 15, 0).toISOString())).toBe('24 December 2026');
+    expect(formatLongInstant(new Date(2027, 0, 3, 0, 5).toISOString())).toBe('3 January 2027');
+  });
+
+  it('is null for text that is not a date', () => {
+    expect(formatLongInstant('soon')).toBeNull();
   });
 });
 

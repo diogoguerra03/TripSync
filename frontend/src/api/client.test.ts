@@ -405,6 +405,32 @@ describe('apiFetch', () => {
       expect(error).toMatchObject({ status: 429, code: 'resend_cooldown', retryAfterSeconds: 42 });
     });
 
+    it('keeps the nextChangeAt of a username cooldown answer, only when it is text', async () => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 'username_change_cooldown',
+            nextChangeAt: '2026-12-24T12:00:00Z',
+          }),
+          { status: 409, headers: { 'content-type': 'application/problem+json' } },
+        ),
+      );
+      const error = (await apiFetch('/thing').catch((e) => e)) as ApiError;
+      expect(error).toMatchObject({
+        code: 'username_change_cooldown',
+        nextChangeAt: '2026-12-24T12:00:00Z',
+      });
+
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ nextChangeAt: 5 }), {
+          status: 409,
+          headers: { 'content-type': 'application/problem+json' },
+        }),
+      );
+      const other = (await apiFetch('/thing').catch((e) => e)) as ApiError;
+      expect(other.nextChangeAt).toBeUndefined();
+    });
+
     it('has no code or Retry-After when the server sent none (or a code that is not text)', async () => {
       fetchMock.mockResolvedValue(
         json(409, { title: 'Conflict', code: 7 }, 'application/problem+json'),

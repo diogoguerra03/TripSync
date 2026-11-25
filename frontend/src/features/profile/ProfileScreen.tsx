@@ -11,11 +11,12 @@ import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { normalizeDisplayName, validateDisplayName } from '@/features/auth/validation';
+import { UsernameSection } from '@/features/username/UsernameSection';
 import { spacing, useLayout } from '@/theme';
 
 import { useProfile } from './useProfile';
 
-export function ProfileScreen() {
+export function ProfileScreen({ now }: { now?: Date } = {}) {
   const { isWide, isReady } = useLayout();
   const { signOut } = useAuth();
   const toast = useToast();
@@ -73,6 +74,7 @@ export function ProfileScreen() {
             </Text>
             <Text selectable>{state.me.email}</Text>
           </View>
+          <UsernameSection key={state.me.id} me={state.me} now={now} />
           <TextField
             label="Display name"
             value={name}

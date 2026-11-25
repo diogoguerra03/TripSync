@@ -28,6 +28,8 @@ export class ApiError extends Error {
   readonly code?: string;
   /** Whole seconds from a valid `Retry-After` header (see `parseRetryAfter`), if any. */
   readonly retryAfterSeconds?: number;
+  /** The `nextChangeAt` property of a username cooldown answer (ISO instant), if any. */
+  readonly nextChangeAt?: string;
 
   constructor(
     kind: ApiErrorKind,
@@ -39,6 +41,7 @@ export class ApiError extends Error {
       fieldErrors?: FieldError[];
       code?: string;
       retryAfterSeconds?: number;
+      nextChangeAt?: string;
     } = {},
   ) {
     super(message);
@@ -50,6 +53,7 @@ export class ApiError extends Error {
     this.fieldErrors = extra.fieldErrors ?? [];
     this.code = extra.code;
     this.retryAfterSeconds = extra.retryAfterSeconds;
+    this.nextChangeAt = extra.nextChangeAt;
   }
 
   get isSessionExpired() {
@@ -257,6 +261,7 @@ async function toApiError(res: Response): Promise<ApiError> {
   let title: string | undefined;
   let detail: string | undefined;
   let code: string | undefined;
+  let nextChangeAt: string | undefined;
   const retryAfterSeconds = parseRetryAfter(res.headers.get('retry-after'));
   let fieldErrors: FieldError[] = [];
   try {
@@ -268,6 +273,7 @@ async function toApiError(res: Response): Promise<ApiError> {
         if (typeof p.title === 'string') title = p.title;
         if (typeof p.detail === 'string') detail = p.detail;
         if (typeof p.code === 'string') code = p.code;
+        if (typeof p.nextChangeAt === 'string') nextChangeAt = p.nextChangeAt;
         if (Array.isArray(p.errors)) {
           fieldErrors = p.errors.flatMap((e): FieldError[] => {
             const item = e as Record<string, unknown> | null;
@@ -291,6 +297,7 @@ async function toApiError(res: Response): Promise<ApiError> {
       fieldErrors,
       code,
       retryAfterSeconds,
+      nextChangeAt,
     },
   );
 }

@@ -81,6 +81,13 @@ export function formatInstant(iso: string): string | null {
   return `${formatDay(date, true)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** A UTC instant as a long date in the device's time zone, e.g. "24 December 2026", or null when it is not a date. */
+export function formatLongInstant(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getDate()} ${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
+}
+
 /** The words for a trip's status; the same on the cards and on the trip's page. */
 export const TRIP_STATUS_LABEL: Record<TripStatus, string> = {
   upcoming: 'Upcoming',
