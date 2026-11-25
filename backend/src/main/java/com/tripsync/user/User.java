@@ -31,6 +31,13 @@ public class User {
     @Column(name = "updated_at", nullable = false, updatable = false)
     private Instant updatedAt;
 
+    /** Public handle (canonical form, see {@link Usernames}); null until claimed. Never an identity. */
+    @Column(name = "username", length = 30, insertable = false, updatable = false)
+    private String username;
+
+    @Column(name = "username_changed_at", insertable = false, updatable = false)
+    private Instant usernameChangedAt;
+
     protected User() {
     }
 
@@ -52,5 +59,13 @@ public class User {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public Instant getUsernameChangedAt() {
+        return usernameChangedAt;
     }
 }

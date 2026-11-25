@@ -923,6 +923,119 @@ describe('accept', () => {
     expect(screen.queryByTestId('modal-dialog')).toBeNull();
   });
 
+  const hidden = (name: string) =>
+    screen.queryByRole('button', { name, includeHiddenElements: true });
+
+  it('a 200 while the sheet is mounted but not focused shows only the joined state, never Accept or Decline again', async () => {
+    const pending = deferred<{ tripId: string; role: string }>();
+    acceptMock.mockReturnValue(pending.promise);
+    await openLoadedPreview();
+    await fireEvent.press(btn(msg.ACCEPT_ACCESSIBILITY_LABEL));
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledTimes(1));
+    // Another screen on top: the sheet stays mounted but is no longer focused.
+    await act(async () => router.push('/trips/new'));
+    await screen.findByText('new trip');
+    const dismiss = jest.spyOn(router, 'dismissTo');
+    const replace = jest.spyOn(router, 'replace');
+    try {
+      await act(async () => pending.resolve({ tripId: TRIP, role: 'MEMBER' }));
+      expect(
+        await screen.findByText(msg.JOINED_MESSAGE, { includeHiddenElements: true }),
+      ).toBeTruthy();
+      expect(dismiss).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      dismiss.mockRestore();
+      replace.mockRestore();
+    }
+    expect(acceptMock).toHaveBeenCalledTimes(1);
+    expect(hidden(msg.ACCEPT_ACCESSIBILITY_LABEL)).toBeNull();
+    expect(hidden(msg.DECLINE_ACCESSIBILITY_LABEL)).toBeNull();
+    expect(screen.queryByText(msg.PENDING_INTRO, { includeHiddenElements: true })).toBeNull();
+    expect(hidden(msg.GO_TO_MY_TRIPS_LABEL)).toBeTruthy();
+    expect(screen.queryByText('Pending', { includeHiddenElements: true })).toBeNull();
+  });
+
+  async function declineWhileUnfocused(
+    settle: (pending: ReturnType<typeof deferred<void>>) => void,
+  ) {
+    const pending = deferred<void>();
+    declineMock.mockReturnValue(pending.promise);
+    await openLoadedPreview();
+    await fireEvent.press(btn(msg.DECLINE_ACCESSIBILITY_LABEL));
+    await screen.findByTestId('alert-dialog');
+    await fireEvent.press(dialog().getByRole('button', { name: msg.DECLINE_CONFIRM_LABEL }));
+    await waitFor(() => expect(declineMock).toHaveBeenCalledTimes(1));
+    // Another screen on top: the sheet stays mounted but is no longer focused.
+    await act(async () => router.push('/trips/new'));
+    await screen.findByText('new trip');
+    const dismiss = jest.spyOn(router, 'dismissTo');
+    const replace = jest.spyOn(router, 'replace');
+    const back = jest.spyOn(router, 'back');
+    const before = {
+      get: getMock.mock.calls.length,
+      list: listMock.mock.calls.length,
+      trips: listTripsMock.mock.calls.length,
+    };
+    try {
+      await act(async () => settle(pending));
+      expect(
+        await screen.findByText(msg.DECLINED_VIEW_MESSAGE, { includeHiddenElements: true }),
+      ).toBeTruthy();
+      expect(dismiss).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+      expect(back).not.toHaveBeenCalled();
+    } finally {
+      dismiss.mockRestore();
+      replace.mockRestore();
+      back.mockRestore();
+    }
+    expect(declineMock).toHaveBeenCalledTimes(1);
+    expect(hidden(msg.ACCEPT_ACCESSIBILITY_LABEL)).toBeNull();
+    // The (already answered) confirm dialog has a button with the same label: only the sheet's own
+    // Decline button counts.
+    const dialogs = screen.queryAllByTestId('alert-dialog', { includeHiddenElements: true });
+    const inDialog = dialogs.flatMap((d) =>
+      within(d).queryAllByRole('button', {
+        name: msg.DECLINE_ACCESSIBILITY_LABEL,
+        includeHiddenElements: true,
+      }),
+    );
+    expect(
+      screen.queryAllByRole('button', {
+        name: msg.DECLINE_ACCESSIBILITY_LABEL,
+        includeHiddenElements: true,
+      }),
+    ).toHaveLength(inDialog.length);
+    expect(screen.queryByText(msg.PENDING_INTRO, { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText('Pending', { includeHiddenElements: true })).toBeNull();
+    expect(screen.getByText('Declined', { includeHiddenElements: true })).toBeTruthy();
+    // The header's X and the footer's Close action.
+    expect(
+      screen.queryAllByRole('button', { name: 'Close', includeHiddenElements: true }),
+    ).toHaveLength(2);
+    return before;
+  }
+
+  it('a 204 decline while the sheet is mounted but not focused shows only the declined state, never Accept or Decline again', async () => {
+    const before = await declineWhileUnfocused((pending) => pending.resolve());
+    // Nothing is read again and the trips list is left alone.
+    expect(getMock).toHaveBeenCalledTimes(before.get);
+    expect(listMock).toHaveBeenCalledTimes(before.list);
+    expect(listTripsMock).toHaveBeenCalledTimes(before.trips);
+    expect(
+      screen.getAllByText(msg.DECLINED_TOAST_TITLE, { includeHiddenElements: true }),
+    ).toHaveLength(1);
+  });
+
+  it('a decline confirmed by reading back while the sheet is not focused shows only the declined state', async () => {
+    await declineWhileUnfocused((pending) => {
+      detail = invite({ status: 'DECLINED' });
+      pending.reject(net());
+    });
+    expect(declineMock).toHaveBeenCalledTimes(1);
+  });
+
   it('says Member when the server says MEMBER', async () => {
     acceptMock.mockResolvedValue({ tripId: TRIP, role: 'MEMBER' });
     await openLoadedPreview();

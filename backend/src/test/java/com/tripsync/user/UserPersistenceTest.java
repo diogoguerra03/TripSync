@@ -127,15 +127,16 @@ class UserPersistenceTest {
                 ORDER BY ordinal_position
                 """);
         assertThat(columns).extracting(c -> c.get("column_name")).containsExactly(
-                "id", "email", "display_name", "created_at", "updated_at");
+                "id", "email", "display_name", "created_at", "updated_at", "username", "username_changed_at");
         assertThat(columns).extracting(c -> c.get("data_type")).containsExactly(
                 "uuid", "character varying", "character varying",
-                "timestamp with time zone", "timestamp with time zone");
+                "timestamp with time zone", "timestamp with time zone", "character varying", "timestamp with time zone");
         assertThat(columns).extracting(c -> c.get("character_maximum_length"))
-                .containsExactly(null, 320, 100, null, null);
-        assertThat(columns).extracting(c -> c.get("is_nullable")).containsOnly("NO");
+                .containsExactly(null, 320, 100, null, null, 30, null);
+        assertThat(columns).extracting(c -> c.get("is_nullable"))
+                .containsExactly("NO", "NO", "NO", "NO", "NO", "YES", "YES");
         assertThat(columns).extracting(c -> c.get("column_default"))
-                .containsExactly(null, null, null, "now()", "now()");
+                .containsExactly(null, null, null, "now()", "now()", null, null);
     }
 
     @Test
@@ -161,6 +162,21 @@ class UserPersistenceTest {
     }
 
     // ---- repository
+
+    @Test
+    void entityReadsNullUsernameForProvisionedUsersAndTheStoredOneWhenSet() {
+        UUID id = newId();
+        assertThat(repo.insertIfAbsent(id, "u@example.com", "U")).isEqualTo(1); // native INSERT, no username column
+        User fresh = repo.findById(id).orElseThrow();
+        assertThat(fresh.getUsername()).isNull();
+        assertThat(fresh.getUsernameChangedAt()).isNull();
+
+        jdbc.update("UPDATE users SET username = 'some.name', username_changed_at = TIMESTAMPTZ '2026-01-02T03:04:05Z' "
+                + "WHERE id = ?", id);
+        User claimed = tx.execute(status -> repo.findById(id).orElseThrow());
+        assertThat(claimed.getUsername()).isEqualTo("some.name");
+        assertThat(claimed.getUsernameChangedAt()).isEqualTo(Instant.parse("2026-01-02T03:04:05Z"));
+    }
 
     @Test
     void insertIsIdempotentAndKeepsFirstRow() {

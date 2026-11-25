@@ -100,20 +100,23 @@ function NotFoundSheet() {
 function Details({
   invitation,
   joined,
+  declinedHere,
   notice,
 }: {
   invitation: InviteeInvitationDto;
   joined: boolean;
+  declinedHere: boolean;
   notice: string | null;
 }) {
   const { trip, invitedBy, status } = invitation;
   const expiry = formatInstant(invitation.expiresAt);
+  const actionable = status === 'PENDING' && !joined && !declinedHere;
   const terminalMessage =
     status === 'ACCEPTED'
       ? joined
         ? null
         : ACCEPTED_VIEW_MESSAGE
-      : status === 'DECLINED'
+      : status === 'DECLINED' || declinedHere
         ? DECLINED_VIEW_MESSAGE
         : status === 'EXPIRED'
           ? EXPIRED_MESSAGE
@@ -124,8 +127,8 @@ function Details({
   return (
     <View style={styles.stack}>
       <Badge
-        label={INVITATION_STATUS_LABEL[status]}
-        tone={status === 'PENDING' ? 'accent' : 'neutral'}
+        label={INVITATION_STATUS_LABEL[joined ? 'ACCEPTED' : declinedHere ? 'DECLINED' : status]}
+        tone={actionable ? 'accent' : 'neutral'}
       />
       {trip ? (
         <View style={styles.trip}>
@@ -141,7 +144,7 @@ function Details({
           {invitedByText(invitedBy.displayName)}
         </Text>
       ) : null}
-      {expiry && status === 'PENDING' ? (
+      {expiry && actionable ? (
         <Text variant="caption" color="muted">
           {expiresText(expiry)}
         </Text>
@@ -151,7 +154,7 @@ function Details({
           {expiredText(expiry)}
         </Text>
       ) : null}
-      {status === 'PENDING' && !notice ? <Text>{PENDING_INTRO}</Text> : null}
+      {actionable && !notice ? <Text>{PENDING_INTRO}</Text> : null}
       {joined ? <Banner tone="success" message={JOINED_MESSAGE} /> : null}
       {terminalMessage ? <Banner tone="info" message={terminalMessage} /> : null}
       {notice ? <Banner tone="error" message={notice} /> : null}
@@ -177,6 +180,9 @@ function InvitationSheet({ id }: { id: string }) {
   const [gone, setGone] = useState(false);
   // An accept that was settled by reading the invitation: no trip id is known, so no trip is opened.
   const [joined, setJoined] = useState(false);
+  // A decline that was confirmed while the sheet was not focused (so it did not leave): the cached
+  // invitation still says PENDING, which must not bring the actions back.
+  const [declinedHere, setDeclinedHere] = useState(false);
   // The server asked to wait (429): only a hint to keep the buttons off for that long.
   const [cooling, setCooling] = useState(false);
   // A read-back found the invitation still PENDING: "Check again" is offered next to the actions.
@@ -220,6 +226,7 @@ function InvitationSheet({ id }: { id: string }) {
     setNotice(null);
     setGone(false);
     setJoined(false);
+    setDeclinedHere(false);
     setCooling(false);
     setStillPending(false);
   }
@@ -259,7 +266,10 @@ function InvitationSheet({ id }: { id: string }) {
       // A toast is a courtesy.
     }
     if (mounted.current && navigation.isFocused()) leave();
-    else if (mounted.current) setPhase('idle');
+    else if (mounted.current) {
+      setPhase('idle');
+      setDeclinedHere(true);
+    }
   }
 
   /** One GET of the invitation, then the answer to "did it go through?". Never a POST. */
@@ -439,7 +449,7 @@ function InvitationSheet({ id }: { id: string }) {
   }
 
   const { status } = invitation;
-  const canRespond = status === 'PENDING' && !gone;
+  const canRespond = status === 'PENDING' && !gone && !joined && !declinedHere;
   const showNotice = status === 'PENDING' || joined ? notice : null;
   let footer;
   if (canRespond && phase === 'unconfirmed') {
@@ -488,13 +498,20 @@ function InvitationSheet({ id }: { id: string }) {
         onPress={onGoToMyTrips}
       />
     );
+  } else if (declinedHere) {
+    footer = <Button label={CLOSE_LABEL} variant="secondary" onPress={leave} />;
   }
 
   return (
     <ModalSheet title={PREVIEW_TITLE} onClose={leave} closeDisabled={busy} footer={footer}>
       <View style={styles.stack}>
         {phase === 'checking' ? <Banner tone="info" message={CHECKING_MESSAGE} /> : null}
-        <Details invitation={invitation} joined={joined} notice={showNotice} />
+        <Details
+          invitation={invitation}
+          joined={joined}
+          declinedHere={declinedHere}
+          notice={showNotice}
+        />
       </View>
     </ModalSheet>
   );

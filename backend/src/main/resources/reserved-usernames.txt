@@ -1,0 +1,27 @@
+# Reserved usernames: names nobody may claim as their public username.
+#
+# Format: one name per line, read as UTF-8 (LF or CRLF line endings both work).
+#   - Blank lines and lines whose first non-blank character is '#' are ignored. There are no trailing comments.
+#   - Every other line (surrounding ASCII whitespace is trimmed) must be a valid CANONICAL username: lowercase
+#     ASCII a-z 0-9 '.' '_', 3..30 characters, at least one letter, no leading/trailing/adjacent separators.
+#   - Duplicates and invalid entries fail application start-up (the message names this file, the line number and
+#     a reason code, never the line content).
+# Matching is exact on the canonical username (no substring or lookalike matching). To reserve another name,
+# add a line here; no code or migration change is needed.
+admin
+administrator
+support
+tripsync
+system
+staff
+official
+security
+root
+help
+moderator
+mod
+abuse
+postmaster
+noreply
+api
+www

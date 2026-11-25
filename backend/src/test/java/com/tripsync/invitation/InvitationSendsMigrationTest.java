@@ -151,14 +151,14 @@ class InvitationSendsMigrationTest {
                 assertThat(query(c, "SELECT to_regclass('" + schema + ".trip_invitation_sends')::text AS t").get(0).get("t"))
                         .isNull();
 
-                var result = flyway(schema, null).migrate();
+                var result = flyway(schema, "5").migrate(); // V5 only: later migrations have their own tests
 
                 assertThat(result.success).isTrue();
                 assertThat(result.migrationsExecuted).isEqualTo(1);
                 assertThat(query(c, "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"))
                         .extracting(r -> r.get("version") + ":" + r.get("success"))
                         .containsExactly("1:true", "2:true", "3:true", "4:true", "5:true");
-                assertThat(flyway(schema, null).migrate().migrationsExecuted).isZero();
+                assertThat(flyway(schema, "5").migrate().migrationsExecuted).isZero();
 
                 // V4 data untouched
                 assertThat(query(c, "SELECT * FROM trip_invitations ORDER BY id")).isEqualTo(invitationsBefore);
