@@ -33,6 +33,10 @@ export type InvitationDto = InviteeIdentity & {
   expiresAt: string;
 };
 
+/** Who a new invitation is for: exactly one identity, as the server requires. */
+export type InviteeInput =
+  { email: string; username?: never } | { username: string; email?: never };
+
 const ROLES: readonly string[] = ['OWNER', 'MEMBER'];
 const STATUSES: readonly string[] = ['PENDING', 'ACCEPTED', 'DECLINED', 'REVOKED', 'EXPIRED'];
 
@@ -133,7 +137,7 @@ export async function listInvitations(
  */
 export async function createInvitation(
   tripId: string,
-  email: string,
+  invitee: InviteeInput,
   signal?: AbortSignal,
   expectUserId?: string,
   deadlineMs: number = INVITATION_WRITE_DEADLINE_MS,
@@ -143,7 +147,11 @@ export async function createInvitation(
       (s) =>
         apiFetch<unknown>(`${tripPath(tripId)}/invitations`, {
           method: 'POST',
-          json: { email },
+          // Built key by key: only one identity can ever be on the wire.
+          json:
+            invitee.username !== undefined
+              ? { username: invitee.username }
+              : { email: invitee.email },
           signal: s,
           expectUserId,
         }),

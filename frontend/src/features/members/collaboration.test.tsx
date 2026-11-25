@@ -41,6 +41,8 @@ import {
   INVITE_CREATED_MESSAGE,
   INVITE_HELP_TEXT,
   INVITE_RESEND_RECORDED_MESSAGE,
+  INVITE_USERNAME_HELP_TEXT,
+  INVITE_USERNAME_NOT_FOUND_MESSAGE,
   PERMISSION_CHANGED_MESSAGE,
   RESEND_FAILED_TITLE,
   resendLabel,
@@ -818,6 +820,13 @@ describe('Invite dialog', () => {
   }
   const email = () => screen.getByLabelText('Email address');
   const submit = () => btn('Create invitation');
+  const modeTab = (name: 'Email' | 'Username') => screen.getByRole('tab', { name });
+  const username = () => screen.getByLabelText('Username');
+  async function openByUsername(text?: string) {
+    await openInvite();
+    await fireEvent.press(modeTab('Username'));
+    if (text !== undefined) await fireEvent.changeText(username(), text);
+  }
   async function type(text: string) {
     await fireEvent.changeText(email(), text);
   }
@@ -833,10 +842,16 @@ describe('Invite dialog', () => {
     expect(screen.getAllByText('Spring in Lisbon', behind).length).toBeGreaterThan(0);
   });
 
-  it('invites by email only: there is no username option', async () => {
+  it('starts in Email mode: nothing about the text chooses the mode', async () => {
     await openInvite();
-    expect(screen.queryByLabelText(/username/i)).toBeNull();
-    expect(screen.queryByText(/username/i)).toBeNull();
+    expect(modeTab('Email').props.accessibilityState.selected).toBe(true);
+    expect(modeTab('Username').props.accessibilityState.selected).toBe(false);
+    expect(screen.queryByLabelText('Username')).toBeNull();
+    await type('@someone');
+    await fireEvent.press(submit());
+    expect(await screen.findByText('Enter a valid email address.')).toBeTruthy();
+    expect(screen.queryByLabelText('Username')).toBeNull();
+    expect(createMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -865,7 +880,12 @@ describe('Invite dialog', () => {
     await fireEvent.press(submit());
     await fireEvent(email(), 'submitEditing');
     expect(createMock).toHaveBeenCalledTimes(1);
-    expect(createMock).toHaveBeenCalledWith('t1', 'New.Person@Example.com', undefined, 'user-1');
+    expect(createMock).toHaveBeenCalledWith(
+      't1',
+      { email: 'New.Person@Example.com' },
+      undefined,
+      'user-1',
+    );
     expect(submit().props.accessibilityState.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Close' }).props.accessibilityState.disabled).toBe(
       true,
@@ -929,6 +949,233 @@ describe('Invite dialog', () => {
     await fireEvent.press(submit());
     expect(await screen.findByText('Only the owner can invite people')).toBeTruthy();
     expect(screen.queryByLabelText('Email address')).toBeNull();
+  });
+
+  describe('by username', () => {
+    const created = () => userInv('u9', 'dee.d', 'PENDING');
+
+    it('has its own labelled field, without autofill or suggestions', async () => {
+      await openByUsername();
+      expect(modeTab('Username').props.accessibilityState.selected).toBe(true);
+      expect(screen.queryByLabelText('Email address')).toBeNull();
+      expect(screen.getByText(INVITE_USERNAME_HELP_TEXT)).toBeTruthy();
+      expect(username().props).toMatchObject({
+        placeholder: '@username',
+        autoCapitalize: 'none',
+        autoComplete: 'off',
+        autoCorrect: false,
+        spellCheck: false,
+      });
+    });
+
+    it.each(['', '   ', '@', ' @ '])('refuses %p without a request', async (text) => {
+      await openByUsername(text);
+      await fireEvent.press(submit());
+      expect(await screen.findByText('Enter a username.')).toBeTruthy();
+      expect(createMock).not.toHaveBeenCalled();
+    });
+
+    it('sends only the username, once, and shows the answer as @username', async () => {
+      let finish!: (i: InvitationDto) => void;
+      createMock.mockImplementation(
+        () => new Promise<InvitationDto>((resolve) => (finish = resolve)),
+      );
+      await openByUsername();
+      // An email left in the other mode is not submitted.
+      await fireEvent.press(modeTab('Email'));
+      await type('left@example.com');
+      await fireEvent.press(modeTab('Username'));
+      await fireEvent.changeText(username(), '  @Dee.D  ');
+      await fireEvent.press(submit());
+      await fireEvent.press(submit());
+      await fireEvent(username(), 'submitEditing');
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(createMock.mock.calls[0][1]).toStrictEqual({ username: '@Dee.D' });
+      // While it runs the mode is locked and stays clear.
+      expect(modeTab('Email').props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(modeTab('Email'));
+      expect(modeTab('Username').props.accessibilityState.selected).toBe(true);
+      expect(username().props.editable).toBe(false);
+
+      invitations = [created(), ...invitations];
+      await act(async () => finish(created()));
+      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(screen).toHavePathname('/trips/t1');
+      expect(await screen.findByText('@dee.d')).toBeTruthy();
+      expect(btn(revokeLabel('@dee.d'))).toBeTruthy();
+      expect(screen.queryByRole('button', { name: resendLabel('@dee.d') })).toBeNull();
+    });
+
+    it('sends only the email after a username was typed in the other mode', async () => {
+      createMock.mockResolvedValue(inv('i9', 'bo@example.com', 'PENDING'));
+      await openByUsername('dee.d');
+      await fireEvent.press(modeTab('Email'));
+      expect(email().props.value).toBe('');
+      await type('bo@example.com');
+      await fireEvent.press(submit());
+      expect(createMock.mock.calls[0][1]).toStrictEqual({ email: 'bo@example.com' });
+    });
+
+    it('typing looks nothing up and the username is never logged', async () => {
+      const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+        jest.spyOn(console, level),
+      );
+      (supabase.auth.getSession as jest.Mock).mockResolvedValue({
+        data: { session: { access_token: 'tok', user: { id: 'user-1' } } },
+        error: null,
+      });
+      const realFetch = globalThis.fetch;
+      const fetchSpy = jest.fn();
+      globalThis.fetch = fetchSpy;
+      try {
+        createMock.mockRejectedValue(http(404, 'user_not_found'));
+        await openByUsername();
+        const reads = [membersMock, invitationsMock, getTripMock].map((m) => m.mock.calls.length);
+        for (const text of ['s', 'se', 'secretname']) {
+          await fireEvent.changeText(username(), text);
+        }
+        expect(createMock).not.toHaveBeenCalled();
+        await fireEvent.press(submit());
+        await screen.findByText(INVITE_USERNAME_NOT_FOUND_MESSAGE);
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect([membersMock, invitationsMock, getTripMock].map((m) => m.mock.calls.length)).toEqual(
+          reads,
+        );
+        // Serialised, so that an object holding the username would be caught too.
+        const logged = logs
+          .flatMap((spy) => spy.mock.calls.flat())
+          .map((a) => (a instanceof Error ? a.message : JSON.stringify(a)));
+        expect(logged.join('\n')).not.toContain('secretname');
+      } finally {
+        globalThis.fetch = realFetch;
+        logs.forEach((spy) => spy.mockRestore());
+      }
+    });
+
+    it('an unknown username stays on the form: the trip is not treated as lost', async () => {
+      createMock.mockRejectedValue(http(404, 'user_not_found'));
+      await openByUsername('nobody');
+      const tripReads = getTripMock.mock.calls.length;
+      await fireEvent.press(submit());
+      expect(await screen.findByText(INVITE_USERNAME_NOT_FOUND_MESSAGE)).toBeTruthy();
+      expect(screen).toHavePathname('/trips/t1/invite');
+      expect(screen.queryByText('Trip not found')).toBeNull();
+      expect(username().props.value).toBe('nobody');
+      expect(client.getQueryData(tripKeys.detail('user-1', 't1'))).toBeTruthy();
+      expect(getTripMock.mock.calls.length).toBe(tripReads);
+      expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
+    });
+
+    it('a 404 about the trip is still a lost trip', async () => {
+      createMock.mockRejectedValue(http(404));
+      await openByUsername('dee.d');
+      await fireEvent.press(submit());
+      expect(await screen.findByText('Trip not found')).toBeTruthy();
+    });
+
+    it.each([
+      [400, undefined, 'Enter a valid username.'],
+      [409, 'already_pending', 'An invitation to that user is already pending.'],
+      [409, 'already_member', 'That person is already a member of this trip.'],
+      [429, 'username_throttled', 'Too many username attempts. Try again in 3 minutes.'],
+      [
+        429,
+        'hourly_limit_reached',
+        "You've reached the hourly invitation limit for this trip. Try again in 3 minutes.",
+      ],
+      [500, undefined, 'The invitation was not created. You can try again.'],
+    ] as const)('%i %s is explained and can be retried', async (status, code, message) => {
+      createMock.mockRejectedValue(http(status, code, status === 429 ? 170 : undefined));
+      await openByUsername('dee.d');
+      await fireEvent.press(submit());
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(screen).toHavePathname('/trips/t1/invite');
+      await waitFor(() => expect(submit().props.accessibilityState.disabled).toBe(false));
+    });
+
+    it.each([
+      ['a field error', http(404, 'user_not_found'), INVITE_USERNAME_NOT_FOUND_MESSAGE],
+      ['a banner', http(429, 'username_throttled'), 'Too many username attempts. Try again later.'],
+    ])('switching modes drops %s of the other mode', async (_name, error, message) => {
+      createMock.mockRejectedValue(error);
+      await openByUsername('dee.d');
+      await fireEvent.press(submit());
+      await screen.findByText(message);
+      await fireEvent.press(modeTab('Email'));
+      expect(screen.queryByText(message)).toBeNull();
+      await fireEvent.press(modeTab('Username'));
+      expect(screen.queryByText(message)).toBeNull();
+      expect(username().props.value).toBe('dee.d');
+    });
+
+    it('a lost answer is settled by finding the @username in the list (one POST)', async () => {
+      createMock.mockImplementation(async () => {
+        invitations = [created(), ...invitations];
+        throw net();
+      });
+      await openByUsername(' @Dee.D');
+      await fireEvent.press(submit());
+      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a lost answer with only other people in the list was not created', async () => {
+      createMock.mockImplementation(async () => {
+        invitations = [userInv('u1', 'dee', 'PENDING'), userInv('u2', null, 'PENDING')];
+        throw net();
+      });
+      await openByUsername('dee.d');
+      await fireEvent.press(submit());
+      expect(
+        await screen.findByText('The invitation was not created. You can try again.'),
+      ).toBeTruthy();
+    });
+
+    it('when the list cannot be read either, Check again settles it without a second POST', async () => {
+      createMock.mockRejectedValue(net());
+      await openByUsername('@Dee.D');
+      invitationsMock.mockRejectedValue(net());
+      await fireEvent.press(submit());
+      expect(
+        await screen.findByText(/couldn't confirm whether the invitation was created/),
+      ).toBeTruthy();
+      expect(submit().props.accessibilityState.disabled).toBe(true);
+      expect(modeTab('Email').props.accessibilityState.disabled).toBe(true);
+
+      invitationsMock.mockImplementation(async () => [created()]);
+      await fireEvent.press(btn('Check again'));
+      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a half-typed username is guarded like a half-typed email', async () => {
+      await openByUsername('dee');
+      await fireEvent.press(modeTab('Email'));
+      await fireEvent.press(btn('Close'));
+      expect(await screen.findByText('What you typed will be lost.')).toBeTruthy();
+    });
+
+    it('another account starts with an empty form, and a late answer changes nothing for it', async () => {
+      let finish!: (i: InvitationDto) => void;
+      createMock.mockImplementation(
+        () => new Promise<InvitationDto>((resolve) => (finish = resolve)),
+      );
+      await openByUsername('dee.d');
+      await fireEvent.press(submit());
+      client.setQueryData(tripKeys.detail('user-2', 't1'), trip);
+      client.setQueryData(memberKeys.invitations('user-2', 't1', 'PENDING'), []);
+      await switchUser('user-2');
+
+      expect(modeTab('Email').props.accessibilityState.selected).toBe(true);
+      expect(email().props.value).toBe('');
+      await act(async () => finish(created()));
+      expect(screen.queryByText(INVITE_CREATED_MESSAGE)).toBeNull();
+      expect(screen).toHavePathname('/trips/t1/invite');
+      expect(client.getQueryData(memberKeys.invitations('user-2', 't1', 'PENDING'))).toEqual([]);
+      await fireEvent.press(modeTab('Username'));
+      expect(username().props.value).toBe('');
+    });
   });
 
   describe('a create whose outcome is unknown', () => {
@@ -1041,7 +1288,7 @@ describe('Invite dialog', () => {
       expect(createMock).toHaveBeenCalledTimes(1);
     });
 
-    it('a user change while the create runs leaves the form usable and writes nothing for the new user', async () => {
+    it('a user change while the create runs gives a usable new form and writes nothing for the new user', async () => {
       let finish!: (i: InvitationDto) => void;
       createMock.mockImplementation(
         () => new Promise<InvitationDto>((resolve) => (finish = resolve)),

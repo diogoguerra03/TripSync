@@ -8,6 +8,7 @@ import {
   resendInvitation,
   revokeInvitation,
   type InvitationDto,
+  type InviteeInput,
 } from '@/api/collaboration';
 import { isUncertainOutcome } from '@/api/describeError';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -41,7 +42,21 @@ export type CreateOutcome =
 /** What the list says about an invitation whose creation was unclear. */
 export type Reconciliation = 'found' | 'absent' | 'unknown';
 
-type CreateVariables = { email: string; userId: string };
+type CreateVariables = { invitee: InviteeInput; userId: string };
+
+/**
+ * Whether a listed invitation is for what was just submitted. Only used to settle an unclear create.
+ * The username comparison mirrors the little the server does to it (trim, one leading @, case); the
+ * server alone decides what is a valid username.
+ */
+function isFor(item: InvitationDto, invitee: InviteeInput): boolean {
+  if (invitee.username !== undefined) {
+    const wanted = invitee.username.trim().replace(/^@/, '').toLowerCase();
+    return item.inviteeType === 'USER' && item.inviteeUsername?.toLowerCase() === wanted;
+  }
+  const wanted = invitee.email.trim().toLowerCase();
+  return item.inviteeType === 'EMAIL' && item.inviteeEmail.toLowerCase() === wanted;
+}
 
 /**
  * Creates an invitation, exactly once per call and never retried (a second POST could answer 409
@@ -49,7 +64,7 @@ type CreateVariables = { email: string; userId: string };
  * user id travels in the variables and is sent with the request (`expectUserId`).
  *
  * After an unclear result the open lists are cancelled (an answer that started before could
- * predate the invitation) and `reconcile(email)` reads the open list once, so the caller can say
+ * predate the invitation) and `reconcile(invitee)` reads the open list once, so the caller can say
  * whether the invitation exists instead of guessing.
  */
 export function useCreateInvitation(tripId: string) {
@@ -58,7 +73,7 @@ export function useCreateInvitation(tripId: string) {
   const started = useRef(false);
 
   const { mutateAsync } = useMutation<InvitationDto, Error, CreateVariables>({
-    mutationFn: ({ email, userId: owner }) => createInvitation(tripId, email, undefined, owner),
+    mutationFn: ({ invitee, userId: owner }) => createInvitation(tripId, invitee, undefined, owner),
     onSuccess: (invitation, { userId: owner }) => {
       addInvitation(queryClient, owner, tripId, invitation);
       void refreshInvitations(queryClient, owner, tripId);
@@ -72,12 +87,12 @@ export function useCreateInvitation(tripId: string) {
   });
 
   const create = useCallback(
-    async (email: string): Promise<CreateOutcome> => {
+    async (invitee: InviteeInput): Promise<CreateOutcome> => {
       if (userId === null) return { kind: 'failed', error: noUser() };
       if (started.current) return { kind: 'ignored' };
       started.current = true;
       try {
-        const invitation = await mutateAsync({ email, userId });
+        const invitation = await mutateAsync({ invitee, userId });
         return { kind: 'created', invitation };
       } catch (error) {
         return isUncertainOutcome(error) ? { kind: 'uncertain', error } : { kind: 'failed', error };
@@ -101,9 +116,9 @@ export function useCreateInvitation(tripId: string) {
     });
   }, [queryClient, tripId, userId]);
 
-  /** One GET of the open list; says whether `email` is in it (compared case-insensitively). */
+  /** One GET of the open list; says whether an invitation for `invitee` is in it. */
   const reconcile = useCallback(
-    async (email: string): Promise<Reconciliation> => {
+    async (invitee: InviteeInput): Promise<Reconciliation> => {
       if (userId === null) return 'unknown';
       try {
         const items = await queryClient.fetchQuery({
@@ -112,12 +127,7 @@ export function useCreateInvitation(tripId: string) {
           staleTime: 0,
         });
         void refreshInvitations(queryClient, userId, tripId);
-        const wanted = email.trim().toLowerCase();
-        // User-bound invitations have no email, so they can never be the one just created.
-        const found = items.some(
-          (i) => i.inviteeType === 'EMAIL' && i.inviteeEmail.toLowerCase() === wanted,
-        );
-        return found ? 'found' : 'absent';
+        return items.some((i) => isFor(i, invitee)) ? 'found' : 'absent';
       } catch (error) {
         reactToAccessError(queryClient, userId, tripId, error);
         // The cancelled lists were left as they were before the create: they must not be trusted.

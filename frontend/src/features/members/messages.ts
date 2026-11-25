@@ -13,6 +13,11 @@ export const INVITE_RESEND_RECORDED_MESSAGE = 'Send recorded. Email delivery is 
 export const INVITE_HELP_TEXT =
   'The invitation is recorded in TripSync. Email delivery is not available yet, so the invitee will not be notified.';
 
+export const INVITE_USERNAME_HELP_TEXT =
+  'Enter their TripSync username. They will not be notified.';
+export const EMPTY_INVITE_USERNAME_MESSAGE = 'Enter a username.';
+export const INVITE_USERNAME_NOT_FOUND_MESSAGE = 'No TripSync user was found with that username.';
+
 export const INVITE_UNCERTAIN_MESSAGE =
   "We couldn't confirm whether the invitation was created. Check the list before trying again.";
 export const INVITE_NOT_CREATED_MESSAGE = 'The invitation was not created. You can try again.';
@@ -58,7 +63,7 @@ export const revokeHint = (invitee: string) => `Revokes the invitation to ${invi
 /** The Invite dialog. */
 export const INVITE_CHECKING_MESSAGE = 'Checking whether the invitation was created...';
 export const INVITE_DISCARD_TITLE = 'Discard this invitation?';
-export const INVITE_DISCARD_DESCRIPTION = 'The email address you typed will be lost.';
+export const INVITE_DISCARD_DESCRIPTION = 'What you typed will be lost.';
 export const OWNER_ONLY_TITLE = 'Only the owner can invite people';
 
 /** "N seconds", "N minutes" or "N hours", rounded up so that waiting that long is enough. */
@@ -89,22 +94,35 @@ const isHttp = (error: unknown, status?: number): error is ApiError =>
 /** 403: the account is not (or no longer) the owner of this trip. */
 export const isForbidden = (error: unknown) => isHttp(error, 403);
 
+/** Which identity a new invitation was submitted with. */
+export type InviteBy = 'email' | 'username';
+
+/** 404 about the invitee, not the trip: nobody has the username that was submitted. */
+export const isUserNotFound = (error: unknown) =>
+  isHttp(error, 404) && error.code === 'user_not_found';
+
 /**
  * What to tell the user about a failed collaboration request. Never the server's own text: only
  * the status and the machine `code` choose a sentence, and `Retry-After` supplies the wait.
  * (Uncertain outcomes of writes have their own wording, see `INVITE_UNCERTAIN_MESSAGE` and co.)
  */
-export function describeInvitationError(error: unknown, action: InvitationAction): string {
+export function describeInvitationError(
+  error: unknown,
+  action: InvitationAction,
+  by: InviteBy = 'email',
+): string {
   if (!isHttp(error)) return describeError(error);
   const { status, code } = error;
 
   if (status === 400) {
-    return action === 'create'
-      ? 'Enter a valid email address.'
-      : 'That request could not be processed. Reload the page and try again.';
+    if (action !== 'create') {
+      return 'That request could not be processed. Reload the page and try again.';
+    }
+    return by === 'username' ? 'Enter a valid username.' : 'Enter a valid email address.';
   }
   if (status === 403) return PERMISSION_CHANGED_MESSAGE;
   if (status === 404) {
+    if (action === 'create' && isUserNotFound(error)) return INVITE_USERNAME_NOT_FOUND_MESSAGE;
     return action === 'create' || action === 'load'
       ? 'This trip is no longer accessible to you. It may have been deleted, or your access may have changed.'
       : INVITATION_GONE_MESSAGE;
@@ -114,7 +132,10 @@ export function describeInvitationError(error: unknown, action: InvitationAction
       case 'already_member':
         return 'That person is already a member of this trip.';
       case 'already_pending':
-        return 'An invitation to that email is already pending. You can resend it from the list.';
+        // A username invitation cannot be resent, so nothing suggests it.
+        return by === 'username'
+          ? 'An invitation to that user is already pending.'
+          : 'An invitation to that email is already pending. You can resend it from the list.';
       case 'trip_full':
         return 'This trip has reached its member limit.';
       case 'invitation_not_pending':
@@ -127,6 +148,8 @@ export function describeInvitationError(error: unknown, action: InvitationAction
   }
   if (status === 429) {
     switch (code) {
+      case 'username_throttled':
+        return `Too many username attempts. ${tryAgainIn(error, 'Try again later.')}`;
       case 'pending_limit_reached':
         return 'Too many pending invitations. Revoke one or wait for some to expire.';
       case 'hourly_limit_reached':
@@ -152,10 +175,10 @@ export function describeWriteError(error: unknown, action: Exclude<InvitationAct
   return describeInvitationError(error, action);
 }
 
-/** Codes that belong under the email field (the form can fix them) rather than in a banner. */
-export function isEmailFieldError(error: unknown): boolean {
+/** Codes that belong under the invitee field (the form can fix them) rather than in a banner. */
+export function isInviteeFieldError(error: unknown): boolean {
   if (!isHttp(error)) return false;
-  if (error.status === 400) return true;
+  if (error.status === 400 || isUserNotFound(error)) return true;
   return (
     error.status === 409 && (error.code === 'already_member' || error.code === 'already_pending')
   );

@@ -1,8 +1,9 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
+import type { InviteeInput } from '@/api/collaboration';
 import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
@@ -10,17 +11,19 @@ import { EmptyState } from '@/components/EmptyState';
 import { useToast } from '@/components/feedback';
 import { ModalSheet } from '@/components/ModalSheet';
 import { useLockTabBar } from '@/components/tabBarLock';
+import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { normalizeEmail, validateEmail } from '@/features/auth/validation';
 import { isTripOwner } from '@/features/trips/mapTrip';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { useTrip } from '@/features/trips/useTrip';
-import { spacing } from '@/theme';
+import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
 import { inviteHref } from './hrefs';
 import {
   describeInvitationError,
+  EMPTY_INVITE_USERNAME_MESSAGE,
   INVITE_CHECKING_MESSAGE,
   INVITE_CREATED_MESSAGE,
   INVITE_DISCARD_DESCRIPTION,
@@ -28,15 +31,28 @@ import {
   INVITE_HELP_TEXT,
   INVITE_NOT_CREATED_MESSAGE,
   INVITE_UNCERTAIN_MESSAGE,
-  isEmailFieldError,
+  INVITE_USERNAME_HELP_TEXT,
   isForbidden,
+  isInviteeFieldError,
+  isUserNotFound,
   OWNER_ONLY_TITLE,
   PERMISSION_CHANGED_MESSAGE,
+  type InviteBy,
 } from './messages';
 import { useCreateInvitation, type Reconciliation } from './useInvitationWrites';
 
-const isNotFound = (error: unknown) =>
-  error instanceof ApiError && error.kind === 'http' && error.status === 404;
+/** The trip itself is gone (a 404 about the username is not that). */
+const isTripGone = (error: unknown) =>
+  error instanceof ApiError &&
+  error.kind === 'http' &&
+  error.status === 404 &&
+  !isUserNotFound(error);
+
+/** Chosen explicitly, never guessed from the text. */
+const MODES: { value: InviteBy; label: string }[] = [
+  { value: 'email', label: 'Email' },
+  { value: 'username', label: 'Username' },
+];
 
 const DISCARD = {
   title: INVITE_DISCARD_TITLE,
@@ -60,21 +76,19 @@ type Phase = 'idle' | 'sending' | 'checking' | 'unconfirmed';
 
 function InviteForm({ id }: { id: string }) {
   const toast = useToast();
-  const userId = useAuth().user?.id ?? null;
   const { create, reconcile, markStale } = useCreateInvitation(id);
   const guard = useDiscardGuard(DISCARD, { returnTo: inviteHref(id) });
   const { setSaving, setDirty } = guard;
+  const [mode, setMode] = useState<InviteBy>('email');
+  // One value per mode: switching never loses typing, and only the active one is ever submitted.
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [refused, setRefused] = useState<'role' | 'gone' | null>(null);
   const submitting = useRef(false);
   const mounted = useRef(true);
-  const currentUser = useRef(userId);
-  useEffect(() => {
-    currentUser.current = userId;
-  }, [userId]);
   const phaseRef = useRef<Phase>('idle');
   const markStaleRef = useRef(markStale);
   useEffect(() => {
@@ -92,8 +106,8 @@ function InviteForm({ id }: { id: string }) {
     phaseRef.current = phase;
   });
   useEffect(() => {
-    setDirty(email.trim().length > 0);
-  }, [email, setDirty]);
+    setDirty(email.trim().length > 0 || username.trim().length > 0);
+  }, [email, username, setDirty]);
 
   const busy = phase === 'sending' || phase === 'checking';
   useEffect(() => {
@@ -112,25 +126,26 @@ function InviteForm({ id }: { id: string }) {
     }
   }
 
-  /**
-   * The answer to a request came back for a screen that is gone (nothing to update) or for another
-   * user than the one it was sent for (this screen stays: it must not be left "sending").
-   */
-  function superseded(startedFor: string | null): boolean {
-    if (!mounted.current) return true;
-    if (currentUser.current !== startedFor) {
-      setPhase('idle');
-      setNotice(null);
-      return true;
-    }
-    return false;
+  /** What the active mode would submit. The server normalizes and validates it. */
+  function invitee(): InviteeInput {
+    return mode === 'email' ? { email: normalizeEmail(email) } : { username: username.trim() };
   }
 
-  async function check(sent: string, startedFor: string | null) {
+  function choose(next: InviteBy) {
+    if (next === mode || phase !== 'idle' || submitting.current) return;
+    setMode(next);
+    // Errors belong to what was submitted in the other mode.
+    setFieldError(null);
+    setNotice(null);
+  }
+
+  // After each await: a form that is gone (closed, or replaced because the account changed, see the
+  // key in InviteScreen) has nothing to update and must not navigate or toast.
+  async function check(sent: InviteeInput) {
     setPhase('checking');
     setNotice(null);
     const found: Reconciliation = await reconcile(sent);
-    if (superseded(startedFor)) return;
+    if (!mounted.current) return;
     if (found === 'found') {
       finish();
     } else if (found === 'absent') {
@@ -144,33 +159,37 @@ function InviteForm({ id }: { id: string }) {
 
   async function submit() {
     if (submitting.current || phase !== 'idle') return;
-    const problem = validateEmail(email);
+    const problem =
+      mode === 'email'
+        ? validateEmail(email)
+        : username.trim().replace(/^@/, '')
+          ? null
+          : EMPTY_INVITE_USERNAME_MESSAGE;
     if (problem) {
       setFieldError(problem);
       return;
     }
     submitting.current = true;
-    const sent = normalizeEmail(email);
-    const startedFor = userId;
+    const sent = invitee();
     setFieldError(null);
     setNotice(null);
     setPhase('sending');
     try {
       const outcome = await create(sent);
-      if (superseded(startedFor)) return;
+      if (!mounted.current) return;
       switch (outcome.kind) {
         case 'created':
           finish();
           return;
         case 'uncertain':
-          await check(sent, startedFor);
+          await check(sent);
           return;
         case 'failed': {
           setPhase('idle');
-          const message = describeInvitationError(outcome.error, 'create');
+          const message = describeInvitationError(outcome.error, 'create', mode);
           if (isForbidden(outcome.error)) setRefused('role');
-          else if (isNotFound(outcome.error)) setRefused('gone');
-          else if (isEmailFieldError(outcome.error)) setFieldError(message);
+          else if (isTripGone(outcome.error)) setRefused('gone');
+          else if (isInviteeFieldError(outcome.error)) setFieldError(message);
           else setNotice(message);
           return;
         }
@@ -204,7 +223,7 @@ function InviteForm({ id }: { id: string }) {
   return (
     <ModalSheet
       title="Invite"
-      subtitle="Invite someone to this trip by email."
+      subtitle="Invite someone to this trip by email or username."
       onClose={close}
       closeDisabled={busy}
       footer={
@@ -223,30 +242,73 @@ function InviteForm({ id }: { id: string }) {
         {phase === 'checking' ? <Banner tone="info" message={INVITE_CHECKING_MESSAGE} /> : null}
         {notice ? <Banner tone="error" message={notice} /> : null}
         {phase === 'unconfirmed' ? (
-          <Button
-            label="Check again"
-            variant="secondary"
-            onPress={() => void check(normalizeEmail(email), userId)}
-          />
+          <Button label="Check again" variant="secondary" onPress={() => void check(invitee())} />
         ) : null}
-        <TextField
-          label="Email address"
-          value={email}
-          onChangeText={(text) => {
-            setEmail(text);
-            setFieldError(null);
-          }}
-          error={fieldError}
-          hint={INVITE_HELP_TEXT}
-          editable={phase === 'idle'}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoComplete="email"
-          autoCorrect={false}
-          textContentType="emailAddress"
-          returnKeyType="go"
-          onSubmitEditing={() => void submit()}
-        />
+        <View role="tablist" aria-label="Invite by" style={styles.modes}>
+          {MODES.map(({ value, label }) => {
+            const selected = value === mode;
+            return (
+              <Pressable
+                key={value}
+                role="tab"
+                accessibilityRole="tab"
+                accessibilityState={{ selected, disabled: phase !== 'idle' }}
+                aria-selected={selected}
+                aria-disabled={phase !== 'idle'}
+                disabled={phase !== 'idle'}
+                onPress={() => choose(value)}
+                style={[styles.chip, selected && styles.chipSelected]}
+              >
+                <Text variant="label" color={selected ? 'onPrimary' : 'primary'}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {mode === 'email' ? (
+          <TextField
+            key="email"
+            label="Email address"
+            value={email}
+            onChangeText={(text) => {
+              setEmail(text);
+              setFieldError(null);
+            }}
+            error={fieldError}
+            hint={INVITE_HELP_TEXT}
+            editable={phase === 'idle'}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            autoCorrect={false}
+            textContentType="emailAddress"
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+          />
+        ) : (
+          // Someone else's username: no autofill, no suggestions, and nothing is looked up while typing.
+          <TextField
+            key="username"
+            label="Username"
+            placeholder="@username"
+            value={username}
+            onChangeText={(text) => {
+              setUsername(text);
+              setFieldError(null);
+            }}
+            error={fieldError}
+            hint={INVITE_USERNAME_HELP_TEXT}
+            editable={phase === 'idle'}
+            autoCapitalize="none"
+            autoComplete="off"
+            autoCorrect={false}
+            spellCheck={false}
+            textContentType="none"
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+          />
+        )}
       </View>
     </ModalSheet>
   );
@@ -261,7 +323,9 @@ export function InviteScreen() {
   useLockTabBar();
   const params = useLocalSearchParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  return <InviteLoader key={id} id={id} />;
+  const userId = useAuth().user?.id ?? null;
+  // Keyed by account too: nothing typed, refused or pending carries over to another user.
+  return <InviteLoader key={`${userId}:${id}`} id={id} />;
 }
 
 function InviteLoader({ id }: { id: string }) {
@@ -321,5 +385,18 @@ function InviteLoader({ id }: { id: string }) {
 const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
   footer: { gap: spacing.sm },
+  modes: { flexDirection: 'row', gap: spacing.sm },
+  chip: {
+    minHeight: MIN_TOUCH,
+    minWidth: 96,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+  },
+  chipSelected: { backgroundColor: colors.primary },
   actions: { gap: spacing.md, alignSelf: 'stretch' },
 });

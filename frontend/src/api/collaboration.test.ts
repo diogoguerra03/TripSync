@@ -7,6 +7,7 @@ import {
   resendInvitation,
   revokeInvitation,
   type InvitationDto,
+  type InviteeInput,
   type MemberDto,
 } from './collaboration';
 
@@ -158,26 +159,42 @@ describe('listInvitations', () => {
 describe('createInvitation', () => {
   it('POSTs {email} and returns the invitation', async () => {
     fetchMock.mockResolvedValue(ok(201, invitation));
-    await expect(createInvitation('t1', 'bo@example.com', undefined, 'u1')).resolves.toEqual(
-      invitation,
-    );
+    await expect(
+      createInvitation('t1', { email: 'bo@example.com' }, undefined, 'u1'),
+    ).resolves.toEqual(invitation);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/invitations$/);
     expect(call().init.method).toBe('POST');
     expect(JSON.parse(call().init.body as string)).toEqual({ email: 'bo@example.com' });
   });
 
+  it('POSTs {username} and returns the user-bound invitation', async () => {
+    fetchMock.mockResolvedValue(ok(201, userInvitation));
+    await expect(createInvitation('t1', { username: '@Bo.B' })).resolves.toEqual(userInvitation);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/invitations$/);
+    // As typed: the server normalizes.
+    expect(JSON.parse(call().init.body as string)).toEqual({ username: '@Bo.B' });
+  });
+
+  it('never puts two identities on the wire, whatever it is handed', async () => {
+    fetchMock.mockResolvedValue(ok(201, userInvitation));
+    const both = { email: 'bo@example.com', username: 'bo.b' } as unknown as InviteeInput;
+    await createInvitation('t1', both);
+    expect(Object.keys(JSON.parse(call().init.body as string))).toEqual(['username']);
+  });
+
   it('rejects a 2xx that is not an invitation (the outcome is uncertain)', async () => {
     fetchMock.mockResolvedValue(ok(201, { id: 'x' }));
-    await expect(createInvitation('t1', 'bo@example.com')).rejects.toMatchObject({
+    await expect(createInvitation('t1', { email: 'bo@example.com' })).rejects.toMatchObject({
       kind: 'invalid_response',
     });
   });
 
   it('does not send for another user', async () => {
-    await expect(createInvitation('t1', 'bo@example.com', undefined, 'u2')).rejects.toMatchObject({
-      kind: 'session_changed',
-    });
+    await expect(
+      createInvitation('t1', { email: 'bo@example.com' }, undefined, 'u2'),
+    ).rejects.toMatchObject({ kind: 'session_changed' });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -187,7 +204,7 @@ describe('createInvitation', () => {
       hangUntilAborted(init.signal),
     );
     await expect(
-      createInvitation('t1', 'bo@example.com', undefined, undefined, 10),
+      createInvitation('t1', { email: 'bo@example.com' }, undefined, undefined, 10),
     ).rejects.toMatchObject({ kind: 'timeout' });
   });
 });

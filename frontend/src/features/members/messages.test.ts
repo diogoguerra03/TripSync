@@ -11,7 +11,7 @@ import {
   INVITE_UNCERTAIN_MESSAGE,
   INVITATION_GONE_MESSAGE,
   INVITATION_NOT_PENDING_MESSAGE,
-  isEmailFieldError,
+  isInviteeFieldError,
   PERMISSION_CHANGED_MESSAGE,
   RESEND_UNCERTAIN_MESSAGE,
   REVOKE_UNCERTAIN_MESSAGE,
@@ -131,14 +131,53 @@ describe('describeWriteError', () => {
   });
 });
 
-describe('isEmailFieldError', () => {
-  it('is true for 400 and the duplicate 409s only', () => {
-    expect(isEmailFieldError(http(400))).toBe(true);
-    expect(isEmailFieldError(http(409, 'already_member'))).toBe(true);
-    expect(isEmailFieldError(http(409, 'already_pending'))).toBe(true);
-    expect(isEmailFieldError(http(409, 'trip_full'))).toBe(false);
-    expect(isEmailFieldError(http(429, 'hourly_limit_reached'))).toBe(false);
-    expect(isEmailFieldError(new ApiError('network', 0, 'x'))).toBe(false);
+describe('invite by username', () => {
+  it.each([
+    [400, undefined, 'Enter a valid username.'],
+    [404, 'user_not_found', 'No TripSync user was found with that username.'],
+    [409, 'already_pending', 'An invitation to that user is already pending.'],
+    [409, 'already_member', 'That person is already a member of this trip.'],
+    [409, 'trip_full', 'This trip has reached its member limit.'],
+    [
+      429,
+      'pending_limit_reached',
+      'Too many pending invitations. Revoke one or wait for some to expire.',
+    ],
+    [500, undefined, 'Something went wrong on our side. Try again later.'],
+  ] as const)('%i %s', (status, code, expected) => {
+    expect(describeInvitationError(http(status, code), 'create', 'username')).toBe(expected);
+  });
+
+  it('keeps the username throttle apart from the trip send limit', () => {
+    expect(describeInvitationError(http(429, 'username_throttled', 42), 'create', 'username')).toBe(
+      'Too many username attempts. Try again in 42 seconds.',
+    );
+    expect(describeInvitationError(http(429, 'username_throttled'), 'create', 'username')).toBe(
+      'Too many username attempts. Try again later.',
+    );
+    expect(
+      describeInvitationError(http(429, 'hourly_limit_reached', 60), 'create', 'username'),
+    ).toMatch(/hourly invitation limit/);
+  });
+
+  it('a 404 without that code is still about the trip', () => {
+    expect(describeInvitationError(http(404), 'create', 'username')).toMatch(
+      /no longer accessible/,
+    );
+  });
+});
+
+describe('isInviteeFieldError', () => {
+  it('is true for 400, an unknown username and the duplicate 409s only', () => {
+    expect(isInviteeFieldError(http(400))).toBe(true);
+    expect(isInviteeFieldError(http(404, 'user_not_found'))).toBe(true);
+    expect(isInviteeFieldError(http(404))).toBe(false);
+    expect(isInviteeFieldError(http(409, 'already_member'))).toBe(true);
+    expect(isInviteeFieldError(http(409, 'already_pending'))).toBe(true);
+    expect(isInviteeFieldError(http(409, 'trip_full'))).toBe(false);
+    expect(isInviteeFieldError(http(429, 'username_throttled'))).toBe(false);
+    expect(isInviteeFieldError(http(429, 'hourly_limit_reached'))).toBe(false);
+    expect(isInviteeFieldError(new ApiError('network', 0, 'x'))).toBe(false);
   });
 });
 
@@ -185,6 +224,8 @@ describe('no false claim of email delivery', () => {
     'already_pending',
     'hourly_limit_reached',
     'resend_cooldown',
+    'user_not_found',
+    'username_throttled',
   ];
 
   // Every exported function either produces text (with representative arguments here) or is a
@@ -199,7 +240,11 @@ describe('no false claim of email delivery', () => {
     describeInvitationError: () =>
       STATUSES.flatMap((st) =>
         CODES.flatMap((c) =>
-          ACTIONS.map((a) => messages.describeInvitationError(apiError(st, c), a)),
+          ACTIONS.flatMap((a) =>
+            (['email', 'username'] as const).map((by) =>
+              messages.describeInvitationError(apiError(st, c), a, by),
+            ),
+          ),
         ),
       ),
     describeWriteError: () =>
@@ -211,7 +256,7 @@ describe('no false claim of email delivery', () => {
         (['create', 'resend', 'revoke'] as const).map((a) => messages.describeWriteError(e, a)),
       ),
   };
-  const NOT_TEXT = ['isForbidden', 'isEmailFieldError'];
+  const NOT_TEXT = ['isForbidden', 'isInviteeFieldError', 'isUserNotFound'];
 
   // The texts of every exported string and (sampled) function, by export name.
   function collect(): Map<string, string[]> {

@@ -304,7 +304,7 @@ function MembersPanel({
               label="Invite"
               onPress={onInvite}
               disabled={disabled}
-              accessibilityHint="Opens a form to invite someone by email"
+              accessibilityHint="Opens a form to invite someone by email or username"
             />
           </View>
         ) : null}
@@ -396,7 +396,7 @@ function InvitationsPanel({
         {items.length === 0 ? (
           <EmptyState
             title={filter === 'PENDING' ? 'No pending invitations' : 'No invitations yet'}
-            description="Invite someone by email to plan this trip together."
+            description="Invite someone by email or username to plan this trip together."
           />
         ) : (
           <View style={styles.list} accessibilityRole="list">

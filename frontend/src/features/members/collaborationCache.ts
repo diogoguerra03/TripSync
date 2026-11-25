@@ -7,6 +7,7 @@ import { dropUnavailableTrip } from '@/features/trips/tripCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
 import { memberKeys } from './memberKeys';
+import { isUserNotFound } from './messages';
 
 /**
  * Cache edits for one user's collaboration data. Like `tripCache`, every function takes the user
@@ -83,7 +84,7 @@ export type AccessScope = 'read' | 'create' | 'invitation';
  *   read again; the owner-only lists are left alone, they would only be refused again.
  * - 404 (or 400, a malformed id, for a `read`) on the trip itself: the trip is not available to
  *   this account (`dropUnavailableTrip`, the same path `useTrip` leads to). A 400 answering a
- *   `create` is the email being refused, not the trip.
+ *   `create` is the identity being refused, not the trip, and so is its 404 `user_not_found`.
  * - 404 on one `invitation`: the invitation is gone, or the trip is: the lists and the trip are
  *   read again, and the trip's own answer decides which.
  */
@@ -106,7 +107,9 @@ export function reactToAccessError(
     void client.invalidateQueries({ queryKey: tripKeys.detail(owner, tripId) });
     return;
   }
-  if (scope === 'create' ? error.status === 404 : isTripUnavailable(error)) {
+  const tripGone =
+    scope === 'create' ? error.status === 404 && !isUserNotFound(error) : isTripUnavailable(error);
+  if (tripGone) {
     dropUnavailableTrip(client, owner, tripId);
   }
 }
