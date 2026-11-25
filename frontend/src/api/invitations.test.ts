@@ -140,6 +140,22 @@ describe('getInvitation', () => {
     expect(await getInvitation(ID)).not.toHaveProperty('inviteeEmail');
   });
 
+  it('drops owner-side identity fields should an answer ever carry them', async () => {
+    fetchMock.mockResolvedValue(
+      ok(200, {
+        ...full,
+        inviteeType: 'USER',
+        inviteeEmail: null,
+        inviteeUsername: 'bo.b',
+        invitedBy: { displayName: 'Ana', username: 'ana' },
+      }),
+    );
+    const result = await getInvitation(ID);
+    expect(result).not.toHaveProperty('inviteeType');
+    expect(result).not.toHaveProperty('inviteeUsername');
+    expect(result.invitedBy).toEqual({ displayName: 'Ana' });
+  });
+
   it('encodes the id', async () => {
     fetchMock.mockResolvedValue(ok(200, full));
     await getInvitation('a/b').catch(() => {});

@@ -38,6 +38,7 @@ describe('describeInvitationError', () => {
     [409, 'trip_full', 'create', 'This trip has reached its member limit.'],
     [409, 'invitation_not_pending', 'revoke', INVITATION_NOT_PENDING_MESSAGE],
     [409, 'invitation_not_pending', 'resend', 'That invitation can no longer be changed.'],
+    [409, 'invitation_not_resendable', 'resend', "Resend isn't available for this invitation."],
     [
       429,
       'pending_limit_reached',

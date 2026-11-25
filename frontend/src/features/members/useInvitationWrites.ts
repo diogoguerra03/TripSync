@@ -113,7 +113,11 @@ export function useCreateInvitation(tripId: string) {
         });
         void refreshInvitations(queryClient, userId, tripId);
         const wanted = email.trim().toLowerCase();
-        return items.some((i) => i.inviteeEmail.toLowerCase() === wanted) ? 'found' : 'absent';
+        // User-bound invitations have no email, so they can never be the one just created.
+        const found = items.some(
+          (i) => i.inviteeType === 'EMAIL' && i.inviteeEmail.toLowerCase() === wanted,
+        );
+        return found ? 'found' : 'absent';
       } catch (error) {
         reactToAccessError(queryClient, userId, tripId, error);
         // The cancelled lists were left as they were before the create: they must not be trusted.

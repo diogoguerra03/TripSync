@@ -26,11 +26,21 @@ const member: MemberDto = {
 const invitation: InvitationDto = {
   id: 'i1',
   tripId: 't1',
+  inviteeType: 'EMAIL',
   inviteeEmail: 'bo@example.com',
+  inviteeUsername: null,
   status: 'PENDING',
   createdAt: '2026-11-21T10:00:00Z',
   lastSentAt: '2026-11-21T10:00:00Z',
   expiresAt: '2026-11-28T10:00:00Z',
+};
+
+const userInvitation: InvitationDto = {
+  ...invitation,
+  id: 'i2',
+  inviteeType: 'USER',
+  inviteeEmail: null,
+  inviteeUsername: 'bo.b',
 };
 
 const ok = (status: number, body?: unknown) =>
@@ -110,6 +120,24 @@ describe('listInvitations', () => {
   );
 
   it.each([
+    ['email-bound', invitation],
+    ['user-bound', userInvitation],
+    ['user-bound, no username', { ...userInvitation, inviteeUsername: null }],
+  ])('accepts the shape: %s', async (_name, item) => {
+    fetchMock.mockResolvedValue(ok(200, { items: [item] }));
+    await expect(listInvitations('t1', 'ALL')).resolves.toEqual([item]);
+  });
+
+  it.each([
+    { items: [{ ...invitation, inviteeType: undefined }] },
+    { items: [{ ...invitation, inviteeType: 'PHONE' }] },
+    { items: [{ ...invitation, inviteeEmail: null }] },
+    { items: [{ ...invitation, inviteeUsername: 'bo.b' }] },
+    { items: [{ ...invitation, inviteeUsername: undefined }] },
+    { items: [{ ...userInvitation, inviteeEmail: 'bo@example.com' }] },
+    { items: [{ ...userInvitation, inviteeEmail: undefined }] },
+    { items: [{ ...userInvitation, inviteeUsername: 5 }] },
+    { items: [{ ...userInvitation, inviteeUsername: undefined }] },
     { items: [{ ...invitation, status: 'WEIRD' }] },
     { items: [{ ...invitation, expiresAt: undefined }] },
     { items: [{ ...invitation, inviteeEmail: 5 }] },

@@ -15,10 +15,17 @@ export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED' |
 /** What the owner's list can show: only open invitations, or every one. */
 export type InvitationFilter = 'PENDING' | 'ALL';
 
-export type InvitationDto = {
+/**
+ * Who an invitation is for: exactly one identity. A user-bound invitation never carries an email;
+ * `inviteeUsername` (without `@`) is for display only and is null if that user has none.
+ */
+type InviteeIdentity =
+  | { inviteeType: 'EMAIL'; inviteeEmail: string; inviteeUsername: null }
+  | { inviteeType: 'USER'; inviteeEmail: null; inviteeUsername: string | null };
+
+export type InvitationDto = InviteeIdentity & {
   id: string;
   tripId: string;
-  inviteeEmail: string;
   status: InvitationStatus;
   /** UTC instants. */
   createdAt: string;
@@ -46,13 +53,27 @@ function isMemberDto(value: unknown): value is MemberDto {
   );
 }
 
+/** The two shapes the server sends; anything mixed is refused rather than shown. */
+function hasInviteeIdentity(i: Record<string, unknown>): boolean {
+  if (i.inviteeType === 'EMAIL') {
+    return typeof i.inviteeEmail === 'string' && i.inviteeUsername === null;
+  }
+  if (i.inviteeType === 'USER') {
+    return (
+      i.inviteeEmail === null &&
+      (i.inviteeUsername === null || typeof i.inviteeUsername === 'string')
+    );
+  }
+  return false;
+}
+
 function isInvitationDto(value: unknown): value is InvitationDto {
   if (typeof value !== 'object' || value === null) return false;
   const i = value as Record<string, unknown>;
   return (
     typeof i.id === 'string' &&
     typeof i.tripId === 'string' &&
-    typeof i.inviteeEmail === 'string' &&
+    hasInviteeIdentity(i) &&
     typeof i.status === 'string' &&
     STATUSES.includes(i.status) &&
     typeof i.createdAt === 'string' &&

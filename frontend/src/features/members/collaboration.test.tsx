@@ -30,6 +30,7 @@ import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
 import TripInvite from '@/app/(tabs)/trips/[id]/invite';
 import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
+import { supabase } from '@/lib/supabase';
 
 import { tripKeys } from '@/features/trips/useTrips';
 
@@ -43,6 +44,7 @@ import {
   PERMISSION_CHANGED_MESSAGE,
   RESEND_FAILED_TITLE,
   resendLabel,
+  revokeHint,
   revokeLabel,
   STILL_NO_ACCESS_MESSAGE,
 } from './messages';
@@ -124,12 +126,25 @@ const guest: MemberDto = {
 const inv = (id: string, email: string, status: InvitationDto['status'], extra = {}) => ({
   id,
   tripId: 't1',
+  inviteeType: 'EMAIL' as const,
   inviteeEmail: email,
+  inviteeUsername: null,
   status,
   createdAt: '2026-11-20T10:00:00Z',
   lastSentAt: '2026-11-20T10:00:00Z',
   expiresAt: '2099-01-01T00:00:00Z',
   ...extra,
+});
+const userInv = (id: string, username: string | null, status: InvitationDto['status']) => ({
+  id,
+  tripId: 't1',
+  inviteeType: 'USER' as const,
+  inviteeEmail: null,
+  inviteeUsername: username,
+  status,
+  createdAt: '2026-11-20T10:00:00Z',
+  lastSentAt: '2026-11-20T10:00:00Z',
+  expiresAt: '2099-01-01T00:00:00Z',
 });
 
 const http = (status: number, code?: string, retryAfterSeconds?: number) =>
@@ -490,6 +505,109 @@ describe('resend', () => {
   });
 });
 
+describe('user-bound invitations', () => {
+  const resendButtons = () => screen.queryAllByRole('button', { name: /^Resend invitation/ });
+  /** Nothing on screen or spoken may be a placeholder for a missing identity. */
+  const expectNoPlaceholders = () => {
+    expect(screen.queryByText(/\bnull\b|\bundefined\b|^@?$/)).toBeNull();
+    expect(screen.queryByLabelText(/\bnull\b|\bundefined\b|@$/)).toBeNull();
+  };
+
+  it('shows @username, with Revoke and no Resend', async () => {
+    invitations = [userInv('u1', 'dee.d', 'PENDING')];
+    await openDetails();
+    expect(await screen.findByText('@dee.d')).toBeTruthy();
+    expect(btn(revokeLabel('@dee.d'))).toBeTruthy();
+    expect(resendButtons()).toHaveLength(0);
+    expect(screen.queryByText('Resend')).toBeNull();
+    expect(screen.queryByText(/@example\.com/)).toBeNull();
+    expectNoPlaceholders();
+  });
+
+  it('without a username shows a neutral label', async () => {
+    invitations = [userInv('u1', null, 'PENDING')];
+    await openDetails();
+    expect(await screen.findByText('TripSync user')).toBeTruthy();
+    expect(btn(revokeLabel('TripSync user')).props.accessibilityHint).toBe(
+      revokeHint('TripSync user'),
+    );
+    expect(resendButtons()).toHaveLength(0);
+    expectNoPlaceholders();
+  });
+
+  it('PENDING and ALL list both identities; only the email row can be resent', async () => {
+    invitations = [
+      inv('i1', 'cy@example.com', 'PENDING'),
+      userInv('u1', 'dee.d', 'PENDING'),
+      userInv('u2', 'eli', 'DECLINED'),
+    ];
+    await openDetails();
+    expect(await screen.findByText('@dee.d')).toBeTruthy();
+    expect(screen.getByText('cy@example.com')).toBeTruthy();
+    expect(screen.queryByText('@eli')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+    expect(await screen.findByText('@eli')).toBeTruthy();
+    expect(screen.getByText('@dee.d')).toBeTruthy();
+    expect(screen.getByText('cy@example.com')).toBeTruthy();
+    expect(resendButtons()).toHaveLength(1);
+    expect(btn(resendLabel('cy@example.com'))).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Revoke invitation for/ })).toHaveLength(2);
+    expectNoPlaceholders();
+  });
+
+  it('only reads what the list says: no request is made to look a user up', async () => {
+    // With a usable session, any API call made here would get as far as fetch.
+    (supabase.auth.getSession as jest.Mock).mockResolvedValue({
+      data: { session: { access_token: 'tok', user: { id: 'user-1' } } },
+      error: null,
+    });
+    const fetchSpy = jest.fn();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchSpy;
+    try {
+      invitations = [userInv('u1', 'dee.d', 'PENDING')];
+      await openDetails();
+      await screen.findByText('@dee.d');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('can be revoked, and the confirmation names the @username', async () => {
+    invitations = [userInv('u1', 'dee.d', 'PENDING')];
+    revokeMock.mockImplementation(async () => {
+      invitations = [];
+    });
+    await openDetails();
+    await screen.findByText('@dee.d');
+    await fireEvent.press(btn(revokeLabel('@dee.d')));
+    await screen.findByTestId('alert-dialog');
+    expect(
+      dialog().getByText('@dee.d will no longer be able to join with this invitation.'),
+    ).toBeTruthy();
+    await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
+    expect(await screen.findByText('Invitation revoked.')).toBeTruthy();
+    expect(revokeMock).toHaveBeenCalledWith('t1', 'u1', undefined, 'user-1');
+  });
+
+  it('a stale 409 invitation_not_resendable says so and refreshes the row', async () => {
+    resendMock.mockImplementation(async () => {
+      invitations = [userInv('i1', 'dee.d', 'PENDING')];
+      throw http(409, 'invitation_not_resendable');
+    });
+    await openDetails();
+    await screen.findByText('cy@example.com');
+    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    expect(await screen.findByText("Resend isn't available for this invitation.")).toBeTruthy();
+    expect(await screen.findByText('@dee.d')).toBeTruthy();
+    expect(resendButtons()).toHaveLength(0);
+    expect(resendMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
+  });
+});
+
 describe('losing access while the page is open', () => {
   it('a 403 on a resend hides the owner controls at once and reads the trip again', async () => {
     resendMock.mockRejectedValue(http(403));
@@ -715,6 +833,12 @@ describe('Invite dialog', () => {
     expect(screen.getAllByText('Spring in Lisbon', behind).length).toBeGreaterThan(0);
   });
 
+  it('invites by email only: there is no username option', async () => {
+    await openInvite();
+    expect(screen.queryByLabelText(/username/i)).toBeNull();
+    expect(screen.queryByText(/username/i)).toBeNull();
+  });
+
   it.each([
     ['', 'Enter your email address.'],
     ['   ', 'Enter your email address.'],
@@ -819,6 +943,35 @@ describe('Invite dialog', () => {
       expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
       expect(screen).toHavePathname('/trips/t1');
+    });
+
+    it('user-bound rows in the list are skipped when looking for the email', async () => {
+      createMock.mockImplementation(async () => {
+        invitations = [
+          userInv('u1', 'dee.d', 'PENDING'),
+          userInv('u2', null, 'PENDING'),
+          inv('i9', 'bo@example.com', 'PENDING'),
+        ];
+        throw net();
+      });
+      await openInvite();
+      await type('bo@example.com');
+      await fireEvent.press(submit());
+      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a list with only user-bound rows means the email was not created', async () => {
+      createMock.mockImplementation(async () => {
+        invitations = [userInv('u1', 'bo', 'PENDING')];
+        throw net();
+      });
+      await openInvite();
+      await type('bo@example.com');
+      await fireEvent.press(submit());
+      expect(
+        await screen.findByText('The invitation was not created. You can try again.'),
+      ).toBeTruthy();
     });
 
     it('an email that is not in the list was not created: try again is possible', async () => {

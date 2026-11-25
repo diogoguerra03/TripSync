@@ -29,6 +29,7 @@ export const CHECK_AGAIN_LABEL = 'Check again';
 export const CHECK_AGAIN_ACCESSIBILITY_LABEL = 'Check again whether you can manage invitations';
 export const STILL_NO_ACCESS_MESSAGE = "Still no access to this trip's invitations.";
 export const INVITATION_NOT_PENDING_MESSAGE = 'That invitation can no longer be changed.';
+export const INVITATION_NOT_RESENDABLE_MESSAGE = "Resend isn't available for this invitation.";
 export const INVITATION_GONE_MESSAGE =
   'That invitation could not be found. The list was refreshed.';
 
@@ -43,14 +44,16 @@ export const RESEND_FAILED_TITLE = 'Send not recorded';
 export const REVOKE_CONFIRM_TITLE = 'Revoke this invitation?';
 export const REVOKE_CONFIRM_LABEL = 'Revoke invitation';
 export const REVOKE_CANCEL_LABEL = 'Keep invitation';
-export const revokeConfirmDescription = (email: string) =>
-  `${email} will no longer be able to join with this invitation.`;
+/** `invitee` is what `formatInviteeIdentity` shows: an email, an @username or a neutral label. */
+export const revokeConfirmDescription = (invitee: string) =>
+  `${invitee} will no longer be able to join with this invitation.`;
 
 /** Spoken names of the row buttons (the visible text stays "Resend" and "Revoke"). */
-export const resendLabel = (email: string) => `Resend invitation to ${email}`;
-export const revokeLabel = (email: string) => `Revoke invitation for ${email}`;
-export const resendHint = (email: string) => `Records another send of the invitation to ${email}`;
-export const revokeHint = (email: string) => `Revokes the invitation to ${email}`;
+export const resendLabel = (invitee: string) => `Resend invitation to ${invitee}`;
+export const revokeLabel = (invitee: string) => `Revoke invitation for ${invitee}`;
+export const resendHint = (invitee: string) =>
+  `Records another send of the invitation to ${invitee}`;
+export const revokeHint = (invitee: string) => `Revokes the invitation to ${invitee}`;
 
 /** The Invite dialog. */
 export const INVITE_CHECKING_MESSAGE = 'Checking whether the invitation was created...';
@@ -116,6 +119,8 @@ export function describeInvitationError(error: unknown, action: InvitationAction
         return 'This trip has reached its member limit.';
       case 'invitation_not_pending':
         return INVITATION_NOT_PENDING_MESSAGE;
+      case 'invitation_not_resendable':
+        return INVITATION_NOT_RESENDABLE_MESSAGE;
       default:
         return 'That invitation changed while you were working. The list was refreshed; try again.';
     }

@@ -17,6 +17,7 @@ import { formatInstant } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing, useLayout } from '@/theme';
 
 import { inviteHref } from './hrefs';
+import { formatInviteeIdentity } from './inviteeIdentity';
 import {
   CHECK_AGAIN_ACCESSIBILITY_LABEL,
   CHECK_AGAIN_LABEL,
@@ -189,7 +190,7 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
     const confirmed = await confirm({
       variant: 'danger',
       title: REVOKE_CONFIRM_TITLE,
-      description: revokeConfirmDescription(invitation.inviteeEmail),
+      description: revokeConfirmDescription(formatInviteeIdentity(invitation)),
       confirmLabel: REVOKE_CONFIRM_LABEL,
       cancelLabel: REVOKE_CANCEL_LABEL,
       defaultFocus: 'cancel',
@@ -479,11 +480,14 @@ function InvitationRow({
   const expires = formatInstant(invitation.expiresAt);
   const lastSend = formatInstant(invitation.lastSentAt);
   const resentSince = invitation.lastSentAt !== invitation.createdAt;
+  const invitee = formatInviteeIdentity(invitation);
+  // Only an email invitation can be resent (the server refuses the others). Revoke is for both.
+  const resendable = invitation.inviteeType === 'EMAIL';
   return (
     <View style={styles.invitation} accessibilityRole="listitem">
       <View style={styles.rowText}>
         <Text variant="label" selectable>
-          {invitation.inviteeEmail}
+          {invitee}
         </Text>
         <Badge label={INVITATION_STATUS_LABEL[status]} tone={open ? 'accent' : 'neutral'} />
         {created ? <Text variant="caption" color="muted">{`Created ${created}`}</Text> : null}
@@ -498,22 +502,24 @@ function InvitationRow({
       </View>
       {open ? (
         <View style={styles.actions}>
-          <Button
-            label="Resend"
-            variant="secondary"
-            loading={mine === 'resend'}
-            disabled={disabled || busy !== null}
-            accessibilityLabel={resendLabel(invitation.inviteeEmail)}
-            accessibilityHint={resendHint(invitation.inviteeEmail)}
-            onPress={onResend}
-          />
+          {resendable ? (
+            <Button
+              label="Resend"
+              variant="secondary"
+              loading={mine === 'resend'}
+              disabled={disabled || busy !== null}
+              accessibilityLabel={resendLabel(invitee)}
+              accessibilityHint={resendHint(invitee)}
+              onPress={onResend}
+            />
+          ) : null}
           <Button
             label="Revoke"
             variant="secondary"
             loading={mine === 'revoke'}
             disabled={disabled || busy !== null}
-            accessibilityLabel={revokeLabel(invitation.inviteeEmail)}
-            accessibilityHint={revokeHint(invitation.inviteeEmail)}
+            accessibilityLabel={revokeLabel(invitee)}
+            accessibilityHint={revokeHint(invitee)}
             onPress={onRevoke}
           />
         </View>
