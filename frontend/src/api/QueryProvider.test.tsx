@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react-na
 import { useEffect } from 'react';
 import { Text } from 'react-native';
 
+import { getMe } from '@/api/me';
 import { listTrips, type TripDto } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { invitationKeys } from '@/features/invitations/invitationKeys';
@@ -15,6 +16,7 @@ import { clearQueryClient } from './queryClient';
 jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
 jest.mock('@/features/auth/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('@/api/trips', () => ({ listTrips: jest.fn() }));
+jest.mock('@/api/me', () => ({ getMe: jest.fn() }));
 jest.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 
 const authAs = (userId: string | null) =>
@@ -22,6 +24,13 @@ const authAs = (userId: string | null) =>
     status: userId ? 'signedIn' : 'signedOut',
     user: userId ? { id: userId } : null,
   });
+
+/** Everything cached that does not belong to `userId` (the new user's own current-user request is expected). */
+const othersThan = (userId: string) =>
+  client
+    .getQueryCache()
+    .getAll()
+    .filter((q) => q.queryKey[1] !== userId);
 
 let client!: QueryClient;
 function Probe() {
@@ -41,7 +50,11 @@ function Trips({ userId }: { userId: string }) {
   return <Text>{data ? data.join(',') : 'loading'}</Text>;
 }
 
-beforeEach(() => (useAuth as jest.Mock).mockReset());
+beforeEach(() => {
+  (useAuth as jest.Mock).mockReset();
+  // The current-user request never answers here: these tests are about the other entries.
+  (getMe as jest.Mock).mockReset().mockReturnValue(new Promise(() => {}));
+});
 afterEach(async () => {
   // Unmount first: a removed observer would otherwise schedule a new garbage-collection timer.
   await cleanup();
@@ -94,7 +107,7 @@ describe('QueryProvider cache isolation', () => {
         </QueryProvider>,
       ),
     );
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(othersThan('u2')).toHaveLength(0);
     expect(client.getQueryData(tripKeys.list('u1'))).toBeUndefined();
   });
 
@@ -173,10 +186,10 @@ describe('collaboration keys', () => {
     authAs('u1');
     const view = await render(treeFor());
     seed('u1');
-    expect(client.getQueryCache().getAll()).toHaveLength(3);
+    expect(client.getQueryCache().getAll()).toHaveLength(4);
     authAs(null);
     await act(async () => view.rerender(treeFor()));
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(othersThan('u2')).toHaveLength(0);
     expect(client.getQueryData(memberKeys.invitations('u1', 't1', 'PENDING'))).toBeUndefined();
   });
 
@@ -186,7 +199,7 @@ describe('collaboration keys', () => {
     seed('u1');
     authAs('u2');
     await act(async () => view.rerender(treeFor()));
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(othersThan('u2')).toHaveLength(0);
     expect(client.getQueryData(memberKeys.list('u1', 't1'))).toBeUndefined();
   });
 });
@@ -206,7 +219,7 @@ describe('invitee inbox keys', () => {
     authAs('u1');
     const view = await render(treeFor());
     seed('u1');
-    expect(client.getQueryCache().getAll()).toHaveLength(2);
+    expect(client.getQueryCache().getAll()).toHaveLength(3);
     authAs(null);
     await act(async () => view.rerender(treeFor()));
     expect(client.getQueryCache().getAll()).toHaveLength(0);
@@ -219,7 +232,7 @@ describe('invitee inbox keys', () => {
     seed('u1');
     authAs('u2');
     await act(async () => view.rerender(treeFor()));
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(othersThan('u2')).toHaveLength(0);
     expect(client.getQueryData(invitationKeys.detail('u1', 'i1'))).toBeUndefined();
     expect(client.getQueryData(invitationKeys.mine('u2'))).toBeUndefined();
   });

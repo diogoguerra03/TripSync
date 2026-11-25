@@ -12,7 +12,6 @@ import {
 import { AppState, Platform } from 'react-native';
 
 import { signOutLocal } from '@/api/client';
-import { getMe } from '@/api/me';
 import { isDefinitiveSessionError, isNetworkAuthError } from '@/api/sessionErrors';
 import { supabase } from '@/lib/supabase';
 
@@ -174,16 +173,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const userId = session?.user.id;
-
-  // The backend creates the profile on the first authenticated call to /me. Do it once per sign-in
-  // so it exists before any other feature needs it. Failures are not fatal: Profile retries.
-  useEffect(() => {
-    if (!userId) return;
-    const controller = new AbortController();
-    getMe(controller.signal).catch(() => {});
-    return () => controller.abort();
-  }, [userId]);
+  // The backend creates the profile on the first authenticated call to /me: `QueryProvider` makes it
+  // through the shared current-user query (`useCurrentUser`) once per sign-in.
 
   const signIn = useCallback<AuthContextValue['signIn']>(async (email, password) => {
     try {

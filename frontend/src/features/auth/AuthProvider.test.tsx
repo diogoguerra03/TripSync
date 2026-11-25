@@ -2,7 +2,6 @@ import { act, render } from '@testing-library/react-native';
 import type { Session } from '@supabase/supabase-js';
 import { AppState, Text } from 'react-native';
 
-import { getMe } from '@/api/me';
 import { supabase } from '@/lib/supabase';
 
 import {
@@ -17,7 +16,6 @@ import {
   useAuth,
 } from './AuthProvider';
 
-jest.mock('@/api/me', () => ({ getMe: jest.fn() }));
 jest.mock('@/lib/supabase', () => ({
   supabase: {
     auth: {
@@ -33,7 +31,6 @@ jest.mock('@/lib/supabase', () => ({
 }));
 
 const auth = supabase.auth as unknown as Record<string, jest.Mock>;
-const getMeMock = getMe as jest.Mock;
 
 type Listener = (event: string, session: Session | null) => void;
 let listener: Listener;
@@ -66,7 +63,6 @@ beforeEach(() => {
   });
   auth.signOut.mockResolvedValue({ error: null });
   auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
-  getMeMock.mockResolvedValue({});
   appStateListener = undefined;
   jest.spyOn(AppState, 'addEventListener').mockImplementation(((_t: string, cb: AppStateCb) => {
     appStateListener = cb;
@@ -85,19 +81,17 @@ describe('session initialization', () => {
     await mount();
     await act(async () => listener('INITIAL_SESSION', null));
     expect(api.status).toBe('signedOut');
-    expect(getMeMock).not.toHaveBeenCalled();
   });
 
-  it('becomes signedIn with a restored session and provisions the profile once', async () => {
+  it('becomes signedIn with a restored session (the profile is provisioned by QueryProvider)', async () => {
     await mount();
     await act(async () => listener('INITIAL_SESSION', sessionFor('u1')));
     expect(api.status).toBe('signedIn');
     expect(api.user?.id).toBe('u1');
-    expect(getMeMock).toHaveBeenCalledTimes(1);
 
-    // A token refresh keeps the same user: no second provisioning call.
+    // A token refresh keeps the same user.
     await act(async () => listener('TOKEN_REFRESHED', sessionFor('u1')));
-    expect(getMeMock).toHaveBeenCalledTimes(1);
+    expect(api.user?.id).toBe('u1');
   });
 
   it('follows sign-out events and unsubscribes on unmount', async () => {
@@ -495,7 +489,6 @@ describe('signOut', () => {
     });
     await act(async () => listener('SIGNED_IN', sessionFor('u2')));
     expect(api.user?.id).toBe('u2');
-    expect(getMeMock).toHaveBeenCalledTimes(2);
   });
 });
 

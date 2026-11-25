@@ -57,6 +57,9 @@ class UserControllerTest {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private UsernameService usernameService;
+
     private static RequestPostProcessor token(UUID sub, String email) {
         return jwt().jwt(j -> j.subject(sub.toString()).claim("email", email));
     }

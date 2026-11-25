@@ -13,6 +13,7 @@ import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
+import com.tripsync.user.UsernameService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,6 +42,9 @@ class ApplicationContextSecurityTest {
     // UserService, TripService, TripMemberService and TripAccess need JPA, which this offline test excludes.
     @MockitoBean
     private UserService userService;
+
+    @MockitoBean
+    private UsernameService usernameService; // needs UserRepository (JPA)
 
     @MockitoBean
     private TripService tripService;

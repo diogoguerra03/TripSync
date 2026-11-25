@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useCurrentUser } from '@/features/profile/useCurrentUser';
 
 import { clearQueryClient, createQueryClient } from './queryClient';
 
@@ -29,6 +30,24 @@ function CacheIsolation({ client }: { client: QueryClient }) {
   return null;
 }
 
+/**
+ * The backend creates the profile on the first authenticated call to /me. Observing the shared
+ * current-user query from here makes that call once per sign-in, so the profile exists before any
+ * other feature needs it, and every later reader of `useCurrentUser` shares the same entry. A failure
+ * is not fatal here: it stays a query error that the readers (Profile) retry.
+ */
+function ObserveCurrentUser() {
+  useCurrentUser();
+  return null;
+}
+
+/** Only while somebody is signed in: nothing is requested, and no empty entry is created, otherwise. */
+function CurrentUserProvisioning() {
+  const { user } = useAuth();
+  // Keyed by the user id: another account gets a fresh observer, never a carried-over one.
+  return user ? <ObserveCurrentUser key={user.id} /> : null;
+}
+
 /** Native apps have no window focus: treat "app became active" as focus so data refreshes. */
 function useAppStateFocus() {
   useEffect(() => {
@@ -47,6 +66,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       <CacheIsolation client={client} />
+      <CurrentUserProvisioning />
       {children}
     </QueryClientProvider>
   );

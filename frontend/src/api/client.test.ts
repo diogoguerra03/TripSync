@@ -514,7 +514,15 @@ describe('signOutLocal', () => {
 
 describe('me api', () => {
   it('getMe calls GET /me', async () => {
-    const me = { id: '1', email: 'a@b.co', displayName: 'Ana', createdAt: '2026-01-01T00:00:00Z' };
+    const me = {
+      id: '1',
+      email: 'a@b.co',
+      displayName: 'Ana',
+      createdAt: '2026-01-01T00:00:00Z',
+      username: 'ana.s',
+      usernameRequired: false,
+      usernameChangeableAt: '2026-02-01T00:00:00Z',
+    };
     fetchMock.mockResolvedValue(json(200, me));
     await expect(getMe()).resolves.toEqual(me);
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/v1\/me$/);

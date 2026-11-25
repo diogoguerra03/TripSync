@@ -1,5 +1,6 @@
 package com.tripsync.user;
 
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -46,4 +47,33 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query(value = "UPDATE users SET display_name = :displayName, updated_at = now() "
             + "WHERE id = :id AND display_name <> :displayName", nativeQuery = true)
     int updateDisplayName(@Param("id") UUID id, @Param("displayName") String displayName);
+
+    /**
+     * First claim: only while the user has no username (so a concurrent rename or claim of the same user is a
+     * 0). username_changed_at stays NULL: the claim does not start the rename cooldown. A name held by another
+     * user raises SQLState 23505 on users_username_key.
+     *
+     * @return 1 if claimed, 0 if the row is missing or already has a username
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE users SET username = :username, updated_at = now() "
+            + "WHERE id = :id AND username IS NULL", nativeQuery = true)
+    int claimUsername(@Param("id") UUID id, @Param("username") String username);
+
+    /**
+     * Rename with the cooldown in the predicate itself, so concurrent or repeated submissions cannot bypass it:
+     * allowed when the user has a different username and never renamed, or last renamed at or before
+     * {@code cutoff} (now minus the cooldown; inclusive). Sets username_changed_at to {@code now}. A name held by
+     * another user raises SQLState 23505 on users_username_key.
+     *
+     * @return 1 if renamed, 0 if the row is missing, has no username, already has this name or is cooling down
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE users SET username = :username, username_changed_at = :now, updated_at = now() "
+            + "WHERE id = :id AND username IS NOT NULL AND username <> :username "
+            + "AND (username_changed_at IS NULL OR username_changed_at <= :cutoff)", nativeQuery = true)
+    int renameUsername(@Param("id") UUID id, @Param("username") String username, @Param("now") Instant now,
+            @Param("cutoff") Instant cutoff);
 }

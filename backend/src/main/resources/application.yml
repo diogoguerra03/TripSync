@@ -50,3 +50,11 @@ tripsync:
         max-tracked-users: 10000    # size of the per-user state (LRU eviction), allowed 100..100000
         global-concurrent: 20       # verifications in flight at once, allowed 1..200
         global-per-minute: 120      # attempts of all users per sliding minute, allowed 1..10000, >= per-user
+
+  username:
+    # Local throttle of username operations (claim/change now, exact lookup later), per application instance.
+    # Violations answer 429 username_throttled + Retry-After. Validated at startup; per-user x max-tracked-users <= 1000000.
+    throttle:
+      per-user-per-minute: 20     # allowed 1..300
+      max-tracked-users: 10000    # allowed 100..100000 (LRU)
+      global-per-minute: 300      # allowed 1..10000, >= per-user

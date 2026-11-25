@@ -20,6 +20,12 @@ final class TestUsers {
         return user;
     }
 
+    static User withUsername(User user, String username, Instant usernameChangedAt) {
+        ReflectionTestUtils.setField(user, "username", username);
+        ReflectionTestUtils.setField(user, "usernameChangedAt", usernameChangedAt);
+        return user;
+    }
+
     static CurrentIdentity identity(UUID id, String email, Map<String, Object> claims) {
         return new CurrentIdentity(id, email, claims);
     }

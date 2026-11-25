@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo, useRef } from 'react';
 
 import { ApiError } from '@/api/client';
 import { describeError } from '@/api/describeError';
-import { getMe, updateMe, type Me } from '@/api/me';
+import { updateMe, type Me } from '@/api/me';
+import { useAuth } from '@/features/auth/AuthProvider';
+
+import { meKeys, useCurrentUser } from './useCurrentUser';
 
 export type ProfileState =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; me: Me };
@@ -18,53 +22,52 @@ function displayNameServerError(error: unknown): string | null {
   return error.detail ?? null;
 }
 
-/** Loads the signed-in user's profile from the backend and saves display-name changes. */
+type Variables = { displayName: string; userId: string };
+
+/**
+ * The profile screen's view of the current user (see `useCurrentUser`, the single source) plus the
+ * display-name save. A successful save puts the server's answer into the current user's cache entry
+ * (only if that entry still exists, so an answer arriving after sign-out or an account switch brings
+ * nothing back); the user id travels with the request, not read when it ends.
+ */
 export function useProfile() {
-  const [state, setState] = useState<ProfileState>({ status: 'loading' });
-  const [saving, setSaving] = useState(false);
-  const controller = useRef<AbortController | null>(null);
+  const queryClient = useQueryClient();
+  const userId = useAuth().user?.id ?? null;
+  const query = useCurrentUser();
   const savingRef = useRef(false);
 
-  const fetchProfile = useCallback(() => {
-    controller.current?.abort();
-    const ac = new AbortController();
-    controller.current = ac;
-    getMe(ac.signal).then(
-      (me) => {
-        if (!ac.signal.aborted) setState({ status: 'ready', me });
-      },
-      (error: unknown) => {
-        if (!ac.signal.aborted) setState({ status: 'error', message: describeError(error) });
-      },
-    );
-  }, []);
+  const mutation = useMutation<Me, Error, Variables>({
+    mutationFn: ({ displayName, userId: owner }) => updateMe(displayName, undefined, owner),
+    onSuccess: (me, { userId: owner }) => {
+      queryClient.setQueryData<Me>(meKeys.current(owner), (old) => (old ? me : undefined));
+    },
+  });
 
-  // The initial state is already "loading", so the first fetch does not need to set it again.
-  useEffect(() => {
-    fetchProfile();
-    return () => controller.current?.abort();
-  }, [fetchProfile]);
+  const { data, isError, isFetching, error, refetch } = query;
+  const state = useMemo<ProfileState>(() => {
+    if (data) return { status: 'ready', me: data };
+    if (isError && !isFetching) return { status: 'error', message: describeError(error) };
+    return { status: 'loading' };
+  }, [data, isError, isFetching, error]);
 
-  const reload = useCallback(() => {
-    setState({ status: 'loading' });
-    fetchProfile();
-  }, [fetchProfile]);
+  const reload = useCallback(() => void refetch(), [refetch]);
 
-  const save = useCallback(async (displayName: string): Promise<SaveResult> => {
-    if (savingRef.current) return { ok: false, message: 'Already saving.' };
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const me = await updateMe(displayName);
-      setState({ status: 'ready', me });
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, message: displayNameServerError(error) ?? describeError(error) };
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  }, []);
+  const save = useCallback(
+    async (displayName: string): Promise<SaveResult> => {
+      if (savingRef.current) return { ok: false, message: 'Already saving.' };
+      if (userId === null) return { ok: false, message: 'You are not signed in.' };
+      savingRef.current = true;
+      try {
+        await mutation.mutateAsync({ displayName, userId });
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, message: displayNameServerError(e) ?? describeError(e) };
+      } finally {
+        savingRef.current = false;
+      }
+    },
+    [mutation, userId],
+  );
 
-  return { state, saving, reload, save };
+  return { state, saving: mutation.isPending, reload, save };
 }
