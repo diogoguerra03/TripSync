@@ -61,7 +61,7 @@ class InvitationControllerTest {
 
     private static Invitation invitation(InvitationStatus effective) {
         Instant t = Instant.parse("2030-01-01T00:00:00Z");
-        return new Invitation(INV, TRIP, EMAIL, effective, InvitationStatus.PENDING, t, t, t.plusSeconds(7 * 86400));
+        return new Invitation(INV, TRIP, EMAIL, null, null, effective, InvitationStatus.PENDING, t, t, t.plusSeconds(7 * 86400));
     }
 
     private ResultActions problem(ResultActions result, int status) throws Exception {

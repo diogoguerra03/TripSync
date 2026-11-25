@@ -58,8 +58,8 @@ class TripInvitationResendApiTest extends TripInvitationTestSupport {
                 .andExpect(jsonPath("$.status").value("PENDING"));
         JsonNode body = json(result);
 
-        assertThat(body.propertyNames()).containsExactlyInAnyOrder("id", "tripId", "inviteeEmail", "status", "createdAt",
-                "lastSentAt", "expiresAt");
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("id", "tripId", "inviteeType", "inviteeEmail", "inviteeUsername", "status",
+                "createdAt", "lastSentAt", "expiresAt");
         assertThat(lastSentAt(id)).isAfter(sentBefore);
         assertThat(Instant.parse(body.get("lastSentAt").asString())).isEqualTo(lastSentAt(id));
         assertThat(expiresAt(id)).isEqualTo(expiresBefore); // NOT extended

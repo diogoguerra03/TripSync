@@ -83,7 +83,7 @@ class InvitationResendServiceTest {
     }
 
     private Invitation invitation(InvitationStatus effective, InvitationStatus stored) {
-        return new Invitation(INV, TRIP, EMAIL, effective, stored, created, created, expires);
+        return new Invitation(INV, TRIP, EMAIL, null, null, effective, stored, created, created, expires);
     }
 
     private static ErrorResponseException problem(Throwable t, HttpStatus status, String code) {
@@ -121,6 +121,19 @@ class InvitationResendServiceTest {
         verify(notifier).onInvitationResent(new InvitationNotification(INV, TRIP));
         verify(notifier, never()).onInvitationCreated(any());
         verifyNoMoreInteractions(notifier);
+    }
+
+    @Test
+    void aUserBoundInvitationIsNotResendableAndNothingIsWrittenOrNotified() {
+        Invitation userBound = new Invitation(INV, TRIP, null, UUID.randomUUID(), "bea", InvitationStatus.PENDING,
+                InvitationStatus.PENDING, created, created, expires);
+        when(repo.find(TRIP, INV)).thenReturn(Optional.of(userBound));
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.resend(jwt, TRIP, INV));
+
+        problem(thrown, HttpStatus.CONFLICT, "invitation_not_resendable");
+        assertRejectedWithoutWrites();
+        verify(repo, never()).resendCooldownRemainingSeconds(any(), any());
     }
 
     @Test

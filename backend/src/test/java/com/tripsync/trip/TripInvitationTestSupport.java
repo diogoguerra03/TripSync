@@ -93,6 +93,22 @@ abstract class TripInvitationTestSupport extends TripDbTestSupport {
         return id;
     }
 
+    /** A user-bound invitation (invitee_user_id, no email), inserted directly: no API creates one before B4. */
+    UUID seedUserInvitation(UUID tripId, UUID inviter, UUID inviteeUserId, String status, long sentSecondsAgo) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO trip_invitations (id, trip_id, invitee_user_id, invited_by, status, created_at, last_sent_at,
+                    expires_at, responded_at, accepted_by)
+                SELECT ?, ?, ?, ?, ?, t, t, t + interval '7 days', CASE WHEN ? = 'PENDING' THEN NULL ELSE t END,
+                    CASE WHEN ? = 'ACCEPTED' THEN CAST(? AS uuid) ELSE NULL END
+                FROM (SELECT now() - make_interval(secs => ?) AS t) x
+                """, id, tripId, inviteeUserId, inviter, status, status, status, inviteeUserId.toString(),
+                (double) sentSecondsAgo);
+        jdbc.update("INSERT INTO trip_invitation_sends (trip_id, invitation_id, sent_at, kind) "
+                + "SELECT trip_id, id, created_at, 'CREATE' FROM trip_invitations WHERE id = ?", id);
+        return id;
+    }
+
     UUID seedPending(UUID tripId, UUID inviter, String email) {
         return seedInvitation(tripId, inviter, email, "PENDING", 60);
     }

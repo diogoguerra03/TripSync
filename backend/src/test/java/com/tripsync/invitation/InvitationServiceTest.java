@@ -76,13 +76,13 @@ class InvitationServiceTest {
 
     private static Invitation invitation(String email) {
         Instant now = Instant.now();
-        return new Invitation(UUID.randomUUID(), TRIP, email, InvitationStatus.PENDING, InvitationStatus.PENDING, now, now,
+        return new Invitation(UUID.randomUUID(), TRIP, email, null, null, InvitationStatus.PENDING, InvitationStatus.PENDING, now, now,
                 now.plusSeconds(7 * 86400));
     }
 
     private static Invitation stored(InvitationStatus stored, InvitationStatus effective) {
         Instant now = Instant.now();
-        return new Invitation(UUID.randomUUID(), TRIP, "x@example.com", effective, stored, now, now, now.plusSeconds(60));
+        return new Invitation(UUID.randomUUID(), TRIP, "x@example.com", null, null, effective, stored, now, now, now.plusSeconds(60));
     }
 
     private static ErrorResponseException expectProblem(Throwable t, HttpStatus status, String code) {

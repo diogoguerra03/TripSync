@@ -98,15 +98,15 @@ class InviteeInvitationServiceTest {
         logs.start();
         serviceLogger.addAppender(logs);
         when(verification.verify("raw-token", ME)).thenReturn(new VerifiedEmail(ME, EMAIL));
-        when(repo.findTripId(INV, EMAIL)).thenReturn(Optional.of(TRIP));
+        when(repo.findTripId(INV, EMAIL, ME)).thenReturn(Optional.of(TRIP));
         when(trips.lockTrip(TRIP)).thenReturn(true);
         when(trips.addMemberIfRoom(TRIP, ME)).thenReturn(JoinResult.ADDED);
         when(repo.markAccepted(INV, TRIP, EMAIL, ME)).thenReturn(1);
-        when(repo.markDeclined(INV, TRIP, EMAIL)).thenReturn(1);
+        when(repo.markDeclined(INV, TRIP, EMAIL, ME)).thenReturn(1);
     }
 
     private void locked(InvitationStatus stored, boolean expired, UUID acceptedBy) {
-        when(repo.lockForEmail(INV, TRIP, EMAIL)).thenReturn(Optional.of(new LockedInvitation(INV, TRIP, stored, expired, acceptedBy)));
+        when(repo.lockFor(INV, TRIP, EMAIL, ME)).thenReturn(Optional.of(new LockedInvitation(INV, TRIP, stored, expired, acceptedBy)));
     }
 
     private static ErrorResponseException problem(Throwable t, HttpStatus status, String code) {
@@ -128,7 +128,7 @@ class InviteeInvitationServiceTest {
 
     private void assertDeclineFails(HttpStatus status, String code) {
         assertThatThrownBy(() -> service.decline(jwt, INV)).satisfies(t -> problem(t, status, code));
-        verify(repo, never()).markDeclined(any(), any(), any());
+        verify(repo, never()).markDeclined(any(), any(), any(), any());
         assertThat(events).containsExactly("begin", "rollback");
     }
 
@@ -144,9 +144,9 @@ class InviteeInvitationServiceTest {
         InOrder order = inOrder(verification, provisioner, repo, trips);
         order.verify(verification).verify("raw-token", ME);
         order.verify(provisioner).ensureProvisioned(jwt);
-        order.verify(repo).findTripId(INV, EMAIL);
+        order.verify(repo).findTripId(INV, EMAIL, ME);
         order.verify(trips).lockTrip(TRIP);
-        order.verify(repo).lockForEmail(INV, TRIP, EMAIL);
+        order.verify(repo).lockFor(INV, TRIP, EMAIL, ME);
         order.verify(trips).addMemberIfRoom(TRIP, ME);
         order.verify(repo).markAccepted(INV, TRIP, EMAIL, ME);
         assertThat(events).containsExactly("begin", "commit");
@@ -313,7 +313,7 @@ class InviteeInvitationServiceTest {
     void aConcurrencyFailureOnDeclineIsAlsoLoggedAsOneSafeWarn() {
         locked(InvitationStatus.PENDING, false, null);
         doThrow(new CannotAcquireLockException("secret " + EMAIL, new java.sql.SQLException("x " + EMAIL, "55P03")))
-                .when(repo).markDeclined(INV, TRIP, EMAIL);
+                .when(repo).markDeclined(INV, TRIP, EMAIL, ME);
 
         assertThatThrownBy(() -> service.decline(jwt, INV))
                 .satisfies(t -> problem(t, HttpStatus.CONFLICT, "invitation_state_changed"));
@@ -342,14 +342,14 @@ class InviteeInvitationServiceTest {
         service.decline(jwt, INV);
 
         verify(repo).markAccepted(INV, TRIP, EMAIL, ME);
-        verify(repo).markDeclined(INV, TRIP, EMAIL);
+        verify(repo).markDeclined(INV, TRIP, EMAIL, ME);
     }
 
     // ---- not found: identical for every way of "not yours"
 
     @Test
     void unknownOrForeignInvitationIs404AndNothingIsLocked() {
-        when(repo.findTripId(INV, EMAIL)).thenReturn(Optional.empty());
+        when(repo.findTripId(INV, EMAIL, ME)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.accept(jwt, INV)).satisfies(t -> problem(t, HttpStatus.NOT_FOUND, null));
         verify(trips, never()).lockTrip(any());
@@ -362,10 +362,10 @@ class InviteeInvitationServiceTest {
         ErrorResponseException tripGone = (ErrorResponseException) catchThrowable(() -> service.accept(jwt, INV));
 
         when(trips.lockTrip(TRIP)).thenReturn(true);
-        when(repo.lockForEmail(INV, TRIP, EMAIL)).thenReturn(Optional.empty());
+        when(repo.lockFor(INV, TRIP, EMAIL, ME)).thenReturn(Optional.empty());
         ErrorResponseException rowGone = (ErrorResponseException) catchThrowable(() -> service.accept(jwt, INV));
 
-        when(repo.findTripId(INV, EMAIL)).thenReturn(Optional.empty());
+        when(repo.findTripId(INV, EMAIL, ME)).thenReturn(Optional.empty());
         ErrorResponseException unknown = (ErrorResponseException) catchThrowable(() -> service.decline(jwt, INV));
 
         for (ErrorResponseException e : List.of(tripGone, rowGone, unknown)) {
@@ -393,15 +393,15 @@ class InviteeInvitationServiceTest {
 
         service.decline(jwt, INV);
 
-        verify(repo).markDeclined(INV, TRIP, EMAIL);
+        verify(repo).markDeclined(INV, TRIP, EMAIL, ME);
         verifyNoInteractions(provisioner);
         verify(trips, never()).addMemberIfRoom(any(), any());
         verify(trips, never()).roleOf(any(), any());
         InOrder order = inOrder(repo, trips);
-        order.verify(repo).findTripId(INV, EMAIL);
+        order.verify(repo).findTripId(INV, EMAIL, ME);
         order.verify(trips).lockTrip(TRIP);
-        order.verify(repo).lockForEmail(INV, TRIP, EMAIL);
-        order.verify(repo).markDeclined(INV, TRIP, EMAIL);
+        order.verify(repo).lockFor(INV, TRIP, EMAIL, ME);
+        order.verify(repo).markDeclined(INV, TRIP, EMAIL, ME);
         assertThat(events).containsExactly("begin", "commit");
     }
 
@@ -411,7 +411,7 @@ class InviteeInvitationServiceTest {
 
         service.decline(jwt, INV);
 
-        verify(repo, never()).markDeclined(any(), any(), any());
+        verify(repo, never()).markDeclined(any(), any(), any(), any());
         assertThat(events).containsExactly("begin", "commit");
     }
 
@@ -436,7 +436,7 @@ class InviteeInvitationServiceTest {
     @Test
     void declineThatMatchesNothingRollsBackWith409StateChanged() {
         locked(InvitationStatus.PENDING, false, null);
-        when(repo.markDeclined(INV, TRIP, EMAIL)).thenReturn(0);
+        when(repo.markDeclined(INV, TRIP, EMAIL, ME)).thenReturn(0);
 
         assertThatThrownBy(() -> service.decline(jwt, INV))
                 .satisfies(t -> problem(t, HttpStatus.CONFLICT, "invitation_state_changed"));
@@ -501,7 +501,7 @@ class InviteeInvitationServiceTest {
         assertThat(events).containsExactly("provision", "begin", "commit");
         events.clear();
         service.list(jwt);
-        when(repo.findForEmail(INV, EMAIL)).thenReturn(Optional.empty());
+        when(repo.findFor(INV, EMAIL, ME)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.get(jwt, INV)).isInstanceOf(ErrorResponseException.class);
         verify(provisioner, org.mockito.Mockito.times(1)).ensureProvisioned(any());
     }
@@ -518,11 +518,11 @@ class InviteeInvitationServiceTest {
     @Test
     void theEmailUsedIsTheOneSupabaseReportedNotTheJwtClaimAndItIsNormalized() {
         when(verification.verify("raw-token", ME)).thenReturn(new VerifiedEmail(ME, "  Bob@Example.COM "));
-        when(repo.findForEmail(INV, EMAIL)).thenReturn(Optional.empty());
+        when(repo.findFor(INV, EMAIL, ME)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.get(jwt, INV)).satisfies(t -> problem(t, HttpStatus.NOT_FOUND, null));
-        verify(repo).findForEmail(INV, EMAIL);
-        verify(repo, never()).findForEmail(INV, "claim-" + EMAIL);
+        verify(repo).findFor(INV, EMAIL, ME);
+        verify(repo, never()).findFor(INV, "claim-" + EMAIL, ME);
     }
 
     @Test
@@ -550,8 +550,8 @@ class InviteeInvitationServiceTest {
         Instant t = Instant.parse("2030-01-01T00:00:00Z");
         InviteeInvitation view = new InviteeInvitation(INV, InvitationStatus.PENDING, t, t.plusSeconds(60), "Trip", "Rome",
                 "IT", java.time.LocalDate.of(2030, 5, 1), java.time.LocalDate.of(2030, 5, 2), "Alice");
-        when(repo.findPendingForEmail(EMAIL, InvitationLimits.LIST_LIMIT)).thenReturn(List.of(view));
-        when(repo.findForEmail(INV, EMAIL)).thenReturn(Optional.of(view));
+        when(repo.findPendingFor(EMAIL, ME, InvitationLimits.LIST_LIMIT)).thenReturn(List.of(view));
+        when(repo.findFor(INV, EMAIL, ME)).thenReturn(Optional.of(view));
 
         assertThat(service.list(jwt)).containsExactly(view);
         assertThat(service.get(jwt, INV)).isEqualTo(view);
@@ -565,7 +565,7 @@ class InviteeInvitationServiceTest {
         for (InvitationStatus status : InvitationStatus.values()) {
             InviteeInvitation view = new InviteeInvitation(INV, status, t, t.plusSeconds(60), "Trip", "Rome", "IT",
                     java.time.LocalDate.of(2030, 5, 1), java.time.LocalDate.of(2030, 5, 2), "Alice");
-            when(repo.findForEmail(INV, EMAIL)).thenReturn(Optional.of(view));
+            when(repo.findFor(INV, EMAIL, ME)).thenReturn(Optional.of(view));
 
             InviteeInvitation result = service.get(jwt, INV);
 

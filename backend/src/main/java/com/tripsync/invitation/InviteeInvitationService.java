@@ -24,7 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <h2>Who is the caller</h2>
  * The caller's id is the JWT subject; the caller's EMAIL is the one Supabase Auth itself reports as confirmed
  * ({@link EmailVerification}), never the JWT {@code email} claim, never {@code users.email}, never anything
- * the client sent. Authorization is decided in SQL by {@code invitee_email = :verifiedEmail}; the invitation id
+ * the client sent. Authorization is decided in SQL by {@code invitee_email = :verifiedEmail OR invitee_user_id = :userId}
+ * (B3: an invitation is bound to an email or to an immutable user id, never to a username); the invitation id
  * is never a credential. An id that does not exist and the id of somebody else's invitation produce the very
  * same 404 ("Invitation not found.").
  *
@@ -142,13 +143,13 @@ public class InviteeInvitationService {
     /** PENDING, not expired, newest first, at most {@link InvitationLimits#LIST_LIMIT}. No lock, no write. */
     List<InviteeInvitation> list(Jwt jwt) {
         Caller caller = verified(jwt);
-        return invitations.findPendingForEmail(caller.email(), InvitationLimits.LIST_LIMIT);
+        return invitations.findPendingFor(caller.email(), caller.id(), InvitationLimits.LIST_LIMIT);
     }
 
     /** The caller's invitation in any status (effective status), or 404. No lock, no write. */
     InviteeInvitation get(Jwt jwt, UUID invitationId) {
         Caller caller = verified(jwt);
-        InviteeInvitation found = invitations.findForEmail(invitationId, caller.email())
+        InviteeInvitation found = invitations.findFor(invitationId, caller.email(), caller.id())
                 .orElseThrow(InvitationNotFoundException::new);
         return found.status() == InvitationStatus.REVOKED ? found.withoutPrivateDetails() : found;
     }
@@ -190,11 +191,11 @@ public class InviteeInvitationService {
 
     /** Steps (a) to (c): the caller's invitation, locked, with the trip row locked first. */
     private LockedInvitation lock(Caller caller, UUID invitationId) {
-        UUID tripId = invitations.findTripId(invitationId, caller.email()).orElseThrow(InvitationNotFoundException::new);
+        UUID tripId = invitations.findTripId(invitationId, caller.email(), caller.id()).orElseThrow(InvitationNotFoundException::new);
         if (!trips.lockTrip(tripId)) {
             throw new InvitationNotFoundException(); // deleted meanwhile: the same answer as for an unknown id
         }
-        return invitations.lockForEmail(invitationId, tripId, caller.email())
+        return invitations.lockFor(invitationId, tripId, caller.email(), caller.id())
                 .orElseThrow(InvitationNotFoundException::new);
     }
 
@@ -235,10 +236,10 @@ public class InviteeInvitationService {
             case REVOKED -> throw InvitationGoneException.revoked();
             case ACCEPTED -> throw InvitationGoneException.alreadyUsed();
             case DECLINED -> {
-                // idempotent: the email is the caller's by construction of the lookup
+                // idempotent: the invitation is the caller's by construction of the lookup
             }
             case PENDING -> {
-                if (invitations.markDeclined(invitationId, invitation.tripId(), caller.email()) != 1) {
+                if (invitations.markDeclined(invitationId, invitation.tripId(), caller.email(), caller.id()) != 1) {
                     throw InvitationConflictException.stateChanged();
                 }
             }

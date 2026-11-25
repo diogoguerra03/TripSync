@@ -46,7 +46,8 @@ import org.springframework.web.bind.annotation.RestController;
  *        pending-but-past-expiry: nothing is written)
  *        429 code resend_cooldown (+ Retry-After: seconds until lastSentAt + 60 s) | hourly_limit_reached
  *        (+ Retry-After: until the count of send events drops below 30; creations and resends share the limit)
- * InvitationResponse: { id, tripId, inviteeEmail (normalized), status (effective: PENDING|ACCEPTED|DECLINED|
+ * InvitationResponse: { id, tripId, inviteeType (EMAIL|USER), inviteeEmail (normalized; null when USER),
+ * inviteeUsername (display only; null for EMAIL or an invitee without one), status (effective: PENDING|ACCEPTED|DECLINED|
  *        REVOKED|EXPIRED), createdAt, lastSentAt, expiresAt }
  * </pre>
  *

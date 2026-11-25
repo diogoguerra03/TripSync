@@ -67,14 +67,14 @@ class UsernamesMigrationTest {
             var sends = s.query("SELECT * FROM trip_invitation_sends ORDER BY id");
             assertThat(users).hasSize(4);
 
-            var result = s.flyway(null).migrate();
+            var result = s.flyway("6").migrate();
 
             assertThat(result.success).isTrue();
             assertThat(result.migrationsExecuted).isEqualTo(1);
             assertThat(s.query("SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"))
                     .extracting(r -> r.get("version") + ":" + r.get("success"))
                     .containsExactly("1:true", "2:true", "3:true", "4:true", "5:true", "6:true");
-            assertThat(s.flyway(null).migrate().migrationsExecuted).isZero();
+            assertThat(s.flyway("6").migrate().migrationsExecuted).isZero();
 
             // existing data untouched
             assertThat(s.query("SELECT " + USER_COLUMNS + " FROM users ORDER BY id")).isEqualTo(users);

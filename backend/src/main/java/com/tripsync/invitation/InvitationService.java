@@ -183,6 +183,9 @@ public class InvitationService {
             if (existing.status() != InvitationStatus.PENDING) {
                 throw InvitationConflictException.notPending();
             }
+            if (existing.userBound()) {
+                throw InvitationConflictException.notResendable(); // nothing to deliver: no send event, no notification
+            }
             long cooldown = invitations.resendCooldownRemainingSeconds(tripId, invitationId)
                     .orElseThrow(InvitationNotFoundException::new);
             if (cooldown > 0) {

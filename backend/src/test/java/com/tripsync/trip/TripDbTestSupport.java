@@ -84,7 +84,7 @@ abstract class TripDbTestSupport {
     @AfterEach
     void deleteOnlyRowsCreatedByThisTest() {
         for (UUID id : users) {
-            jdbc.update("DELETE FROM trip_invitations WHERE invited_by = ? OR accepted_by = ?", id, id);
+            jdbc.update("DELETE FROM trip_invitations WHERE invited_by = ? OR accepted_by = ? OR invitee_user_id = ?", id, id, id);
             jdbc.update("DELETE FROM trip_members WHERE user_id = ? AND role = 'MEMBER'", id);
             jdbc.update("DELETE FROM trips WHERE owner_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);

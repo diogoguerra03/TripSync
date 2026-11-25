@@ -32,6 +32,11 @@ class InvitationConflictException extends ErrorResponseException {
         return new InvitationConflictException("invitation_not_pending", "Only a pending invitation can be revoked.");
     }
 
+    /** Only email invitations are "sent"; a user-bound invitation has no delivery to repeat. */
+    static InvitationConflictException notResendable() {
+        return new InvitationConflictException("invitation_not_resendable", "This invitation cannot be resent.");
+    }
+
     /** The invitation changed under the caller (or a constraint refused the write); nothing was applied. */
     static InvitationConflictException stateChanged() {
         return new InvitationConflictException("invitation_state_changed",

@@ -49,7 +49,7 @@ class UsernamesSchemaTest {
     @BeforeAll
     static void migrate() throws Exception {
         schema = ScratchSchema.create("v6_scratch_");
-        assertThat(schema.flyway(null).migrate().success).isTrue();
+        assertThat(schema.flyway("6").migrate().success).isTrue();
     }
 
     @AfterAll
