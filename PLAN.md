@@ -34,7 +34,7 @@
 - [ ] Perfil básico de utilizador.
 - [ ] Criar, consultar, editar e arquivar viagens.
 - [ ] Definir destino, datas, descrição e imagem de capa opcional.
-- [ ] Convidar participantes por email, com validade.
+- [ ] Convidar participantes por email ou @username, com validade.
 - [ ] Aceitar convite e consultar viagens partilhadas.
 - [ ] Gerir papéis iniciais: **OWNER** e **MEMBER**.
 - [ ] Criar, editar, mover e remover atividades num itinerário por dia.
@@ -202,10 +202,10 @@ tripsync/
 
 | Entidade | Campos principais | Observações |
 | --- | --- | --- |
-| `users` | `id`, `display_name`, `email`, `created_at` | Identidade externa referenciada de forma estável, se usar OIDC |
+| `users` | `id`, `display_name`, `email`, `username`, `username_changed_at`, `created_at` | Identidade externa referenciada de forma estável, se usar OIDC; `username` único (V6) |
 | `trips` | `id`, `owner_id`, `title`, `destination`, `start_date`, `end_date`, `description`, `status`, `created_at` | Datas válidas; owner obrigatório |
 | `trip_members` | `trip_id`, `user_id`, `role`, `joined_at` | Unique `(trip_id, user_id)` |
-| `trip_invitations` | `id`, `trip_id`, `invitee_email`, `invited_by`, `status` (`PENDING`/`ACCEPTED`/`DECLINED`/`REVOKED`/`EXPIRED`), `created_at`, `last_sent_at`, `expires_at`, `responded_at`, `accepted_by` | Convite associado ao email, sem token secreto; um evento por envio em `trip_invitation_sends` (V5) |
+| `trip_invitations` | `id`, `trip_id`, `invitee_email`, `invitee_user_id`, `invited_by`, `status` (`PENDING`/`ACCEPTED`/`DECLINED`/`REVOKED`/`EXPIRED`), `created_at`, `last_sent_at`, `expires_at`, `responded_at`, `accepted_by` | Convite associado a um email **ou** a um utilizador (exatamente um, V7), sem token secreto; um evento por envio em `trip_invitation_sends` (V5) |
 | `activities` | `id`, `trip_id`, `title`, `description`, `starts_at`, `ends_at`, `latitude`, `longitude`, `sort_order`, `version` | Tempo com timezone/instante bem definido; `version` prepara controlo de concorrência |
 
 ### Regras importantes
@@ -214,7 +214,7 @@ tripsync/
 2. Só os membros autorizados podem consultar/alterar uma viagem.
 3. `OWNER` gere membros/convites; `MEMBER` pode editar atividades no MVP.
 4. Datas de viagem e de atividade devem ser coerentes; definir comportamento para atividades fora do intervalo.
-5. Convites são associados ao email e de uso único, com validade (7 dias) e revogação; aceitar convites deve ser transacional.
+5. Convites são associados a um email ou a um utilizador (ID imutável) e de uso único, com validade (7 dias) e revogação; aceitar convites deve ser transacional.
 6. Reordenação de atividades deve manter uma ordem determinística.
 7. Todas as consultas a recursos privados validam associação à viagem; nunca confiar apenas num `tripId` enviado pelo cliente.
 8. Datas e horas são persistidas sem perder informação de fuso horário; a apresentação usa o fuso da viagem.
@@ -222,20 +222,20 @@ tripsync/
 ### Limitações conhecidas (Fase 4.3A)
 
 - Sem transferência de propriedade: o `OWNER` é o criador e a sua linha em `trip_members` não pode ser removida nem alterada (constraint diferida `trips_owner_member_fk`).
-- Apagar contas exige uma política futura de propriedade + chaves estrangeiras: `trips.owner_id` e `trip_members.user_id` referenciam `users` sem cascade.
+- Apagar contas exige uma política futura de propriedade + chaves estrangeiras: `trips.owner_id`, `trip_members.user_id` e `trip_invitations.invitee_user_id` (tal como `invited_by` e `accepted_by`) referenciam `users` sem cascade.
 - Máximo de 50 membros por viagem, dono incluído. O limite é imposto de forma transacional ao aceitar (sob o lock da linha da viagem, dono incluído); o limite da listagem `GET /trips/{id}/members` é o mesmo valor (`MEMBER_LIMIT`), pelo que nunca trunca.
 - `GET /trips` devolve no máximo 200 viagens (sem paginação).
-- Convites (4.3B) ficam associados ao email e exigem email verificado (falha fechada; `user_metadata.email_verified` não é de confiança).
+- Do lado do convidado, todos os endpoints de convites exigem email verificado, mesmo para convites ligados a um utilizador (falha fechada; `user_metadata.email_verified` não é de confiança).
 - `users.email` pode divergir temporariamente do email verificado no Supabase após uma mudança de email: `ensureProvisioned`/`UserService` copiam o claim `email` do JWT, que fica desatualizado até o token ser renovado. `users.email` nunca autoriza operações do convidado (usam o email verificado pelo Supabase), mas a verificação `already_member` do lado do dono lê `users.email` e pode errar brevemente até ao próximo pedido com token novo; sem redesenho do provisioning nesta fase.
 - Deploy da migração V3: parar o backend antigo, migrar, arrancar o novo; builds antigo e novo não podem coexistir (o antigo cria viagens sem linha `OWNER` e falha no commit).
 - Deploy da migração V5: parar TODAS as instâncias antigas (pré-V5) antes de aplicar a V5, porque não registam os envios em `trip_invitation_sends`; uma instância antiga que crie convites depois da V5 gera convites sem evento `CREATE` e afrouxa em silêncio o limite de 30 por hora. Todas as instâncias têm de correr código compatível com a V5 antes de retomar escritas de convites (criar/reenviar); sem deploy rolling nem instâncias sobrepostas.
 
 ### Limitações conhecidas (Fase 4.3B-3: reenvio e endurecimento)
 
-- **Reenvio não envia email.** `POST /trips/{tripId}/invitations/{invitationId}/resend` (só `OWNER`) regista o envio lógico (evento `RESEND` em `trip_invitation_sends`, novo `last_sent_at`) e chama `InvitationNotifier.onInvitationResent` depois do commit, mas nenhum fornecedor de email está instalado (`NoopInvitationNotifier`): nada é entregue. Só convites `PENDING` e não expirados; qualquer outro estado (revogado, aceite, recusado, expirado, ou `PENDING` já passado de `expires_at`) devolve `409 invitation_not_pending` (convenção do lado do dono, igual a revogar; `410` fica reservado ao lado do convidado) e não escreve nada. O reenvio **não** prolonga `expires_at` (decisão que substitui a nota da V4).
+- **Reenvio não envia email.** `POST /trips/{tripId}/invitations/{invitationId}/resend` (só `OWNER`) regista o envio lógico (evento `RESEND` em `trip_invitation_sends`, novo `last_sent_at`) e chama `InvitationNotifier.onInvitationResent` depois do commit, mas nenhum fornecedor de email está instalado (`NoopInvitationNotifier`): nada é entregue. Só convites `PENDING` e não expirados; qualquer outro estado (revogado, aceite, recusado, expirado, ou `PENDING` já passado de `expires_at`) devolve `409 invitation_not_pending` (convenção do lado do dono, igual a revogar; `410` fica reservado ao lado do convidado) e não escreve nada. Convites ligados a um utilizador (4.3D) não são reenviáveis: `409 invitation_not_resendable`. O reenvio **não** prolonga `expires_at` (decisão que substitui a nota da V4).
 - **Cooldown de 60 s** desde `last_sent_at`: `429 resend_cooldown` + `Retry-After` (segundos inteiros, mínimo 1, relógio da BD). Exatamente 60 s já é permitido.
 - **Limite horário (30 envios por viagem, janela deslizante) conta eventos de envio**, não linhas de convite. Contar linhas por `last_sent_at` subcontava reenvios (um convite criado em t0 e reenviado em t0+30 min contava uma vez), por isso a V5 cria `trip_invitation_sends` (um evento `CREATE` por criação e um `RESEND` por reenvio aceite; backfill de um `CREATE` com `sent_at = created_at` por convite existente, a janela fica equivalente). `429 hourly_limit_reached` traz `Retry-After` = instante em que o envio mais antigo que bloqueia sai da janela. Contagem e inserção ocorrem sob o lock da linha da viagem (ordem: viagem, convite, eventos), pelo que criar/reenviar em paralelo nunca excede o limite.
-- **Throttle local da verificação Supabase** (`tripsync.auth.email-verification.throttle.*`): por utilizador (30/min, chave = `sub` do JWT validado), global (120/min e 20 em simultâneo), estado por utilizador limitado (10 000, LRU). Aplica-se antes da chamada externa e de qualquer trabalho na BD, nos quatro endpoints do convidado; excesso devolve `429 verification_throttled` + `Retry-After`. Falha fechada (nunca salta a verificação). **Contadores por instância**: com N instâncias os limites efetivos são N vezes maiores (sem armazenamento partilhado); rever com um limitador partilhado se houver scale-out. Um atacante com várias contas válidas pode esgotar o limite global (negação de serviço dos endpoints do convidado), aceite como compromisso.
+- **Throttle local da verificação Supabase** (`tripsync.auth.email-verification.throttle.*`): por utilizador (30/min, chave = `sub` do JWT validado), global (120/min e 20 em simultâneo), estado por utilizador limitado (10 000, LRU). Aplica-se antes da chamada externa e de qualquer trabalho na BD, nos quatro endpoints do convidado e em `PUT /me/username`; excesso devolve `429 verification_throttled` + `Retry-After`. Falha fechada (nunca salta a verificação). **Contadores por instância**: com N instâncias os limites efetivos são N vezes maiores (sem armazenamento partilhado); rever com um limitador partilhado se houver scale-out. Um atacante com várias contas válidas pode esgotar o limite global (negação de serviço dos endpoints do convidado), aceite como compromisso.
 - **Erros de commit do convidado**: só `40001`, `40P01`, `55P03`, `23503` e `23505` viram `409 invitation_state_changed`; `23514` (CHECK), `23502` (NOT NULL) e desconhecidos propagam como 500 com log de classe/SQLState.
 - **`users.email` vs email verificado (não alterado).** Sincronizar `users.email` com o email verificado no accept não resolve na prática: `UserService.getOrProvision` volta a copiar o claim `email` do JWT em qualquer pedido normal (ex.: `GET /me`) com o token antigo, desfazendo a sincronização (ping-pong) até o token ser renovado. Uma solução fiável precisa de um marcador persistente (`iat` do token ou coluna de origem do email), ou seja, schema/redesenho do provisioning, fora do âmbito. Continua: `users.email` nunca autoriza o convidado; só a verificação `already_member` do dono pode errar brevemente.
 
@@ -247,16 +247,39 @@ tripsync/
 - Um link de convite com sessão terminada exige iniciar sessão e voltar a abrir o link (sem return-to).
 - A classificação dos 403 de verificação de email depende do texto exato do `detail` do backend.
 
-### Fase 4.3D — Usernames e descoberta de utilizadores (planeada, não implementada)
+### Fase 4.3D — Usernames e descoberta de utilizadores (implementada)
 
-Nada disto está implementado: não há username no schema, na API nem no frontend.
+**Username**
 
-- Cada utilizador receberá um username único, insensível a maiúsculas/minúsculas.
-- O username é um identificador público de descoberta, NÃO a identidade de segurança: a autorização interna continua a usar IDs de utilizador imutáveis.
-- Os convites por email atuais continuam suportados, incluindo para pessoas ainda não registadas.
-- Um dono poderá, mais tarde, convidar um utilizador TripSync existente por @username em vez de escrever o email.
-- A descoberta de utilizadores tem de considerar privacidade e riscos de enumeração de contas.
-- Schema exato, política de mudança de username, API de pesquisa e rate limits ficam por desenhar nessa fase.
+- Único, guardado em minúsculas e validado (3 a 30 caracteres `a-z 0-9 . _`, pelo menos uma letra, sem separadores no início, no fim ou seguidos); há nomes reservados.
+- A app não deixa avançar um utilizador com sessão iniciada sem escolher username. É uma barreira **do frontend**: o backend não exige username nos restantes endpoints.
+- O primeiro registo não inicia cooldown; depois de cada mudança há 30 dias de espera. O perfil mostra e permite mudar o username.
+- É um identificador público de descoberta, NÃO a identidade de segurança: a autorização nunca depende do username.
+
+**Convites por email ou por username**
+
+- O dono escolhe explicitamente Email ou Username. Os convites por email continuam como antes (incluindo para pessoas ainda não registadas e o reenvio).
+- O username é resolvido uma única vez, na criação, para o `userId` imutável; o username não é guardado no convite, que continua válido se a pessoa mudar de nome.
+- Cada convite tem exatamente uma identidade: por email (`invitee_email` preenchido, `invitee_user_id` nulo) ou por utilizador (`invitee_email` nulo, `invitee_user_id` preenchido).
+- Listar, pré-visualizar, aceitar e recusar funcionam com as duas ligações (email verificado ou `userId`).
+- O dono vê o email nos convites por email e o `@username` atual nos convites por utilizador (sem email nem `userId`); estes não são reenviáveis.
+
+**Limpeza ao aceitar**
+
+Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era membro), os outros convites ainda pendentes da mesma viagem para a mesma conta são revogados, comparando o `userId` autenticado e o email verificado ao vivo no Supabase (nunca `users.email`). Evita que um convite alternativo permita a um membro removido voltar a entrar. Recusar um convite não revoga os outros.
+
+### Limitações conhecidas (Fase 4.3D)
+
+- **Sem deduplicação entre identidades na criação:** a mesma pessoa pode ter um convite por email e outro por username pendentes, porque `users.email` pode estar desatualizado e não é usado para adivinhar. Só a aceitação limpa as alternativas.
+- **A reentrada de um membro removido não está totalmente resolvida:** (a) um convite para um email que não era o email verificado no momento da aceitação continua utilizável; (b) com `users.email` desatualizado, o dono ainda pode criar um convite para o email real de quem já é membro; (c) remover ou sair da viagem não revoga convites; (d) se um membro for removido enquanto aceita um convite, a aceitação é anulada e uma nova tentativa volta a adicioná-lo.
+- **Enumeração:** convidar por um username exato revela se ele não existe (`404 user_not_found`). Exige sessão, ser dono da viagem (qualquer utilizador pode criar uma) e está sujeito a throttle. Não há consulta pública, pesquisa por prefixo, autocomplete nem pesquisa aproximada.
+- **Throttle de username** (`tripsync.username.throttle.*`): 20 por utilizador por minuto e 300 globais, partilhados entre registo/mudança de username e convites por username, pelo que o abuso de um afeta o outro. **Contadores por instância**, sem limite distribuído.
+- Um username libertado por uma mudança pode ser registado de imediato por outra pessoa: um @nome antigo pode passar a identificar outra conta (os convites já criados não mudam).
+- Convites por username não geram qualquer notificação; o convidado encontra-os na app.
+
+**Deploy:** a V6 e a V7 acompanham o backend, que é publicado antes do frontend que depende dele. O backend com o formato de resposta B3 (V7) tem de estar publicado antes do frontend F4, e o B4 antes do F5. O B4 não pode coexistir com instâncias B3 (aceitariam sem a limpeza acima): atualizar todas em conjunto. Depois de existirem convites ligados a utilizadores, não reverter para código anterior ao B3 (não sabe lê-los); reverter para B3 perde a limpeza ao aceitar.
+
+**Adiado (por fazer):** correção duradoura de `users.email` desatualizado; fornecedor real de email; return-to/deep link depois da escolha do username; throttle distribuído; pesquisa/autocomplete de usernames; deduplicação entre identidades através de uma fonte de confiança; revogação de convites ao remover/sair de uma viagem; eliminação de contas e ciclo de vida da conta.
 
 ---
 
@@ -266,6 +289,8 @@ Prefixo: `/api/v1`
 
 ```http
 GET    /me
+PATCH  /me
+PUT    /me/username
 GET    /trips
 POST   /trips
 GET    /trips/{tripId}
