@@ -23,6 +23,15 @@ class InvitationUserBindingMigrationTest {
             + "invited_by, status, created_at, last_sent_at, expires_at, responded_at, accepted_by) "
             + "VALUES (?, ?, ?, ?, ?, ?, now(), now(), now() + interval '7 days', ?, ?)";
 
+    /** Seeds data while the schema is still at V6: invitee_user_id does not exist yet. */
+    private static void pendingEmailBeforeV7(ScratchSchema s, UUID trip, String email, UUID inviter)
+            throws Exception {
+        s.exec("INSERT INTO trip_invitations (id, trip_id, invitee_email, invited_by, status, created_at, "
+                + "last_sent_at, expires_at) VALUES (?, ?, ?, ?, 'PENDING', now(), now(), "
+                + "now() + interval '7 days')", UUID.randomUUID(), trip, email, inviter);
+    }
+
+    /** V7 schema only (names invitee_user_id). */
     private static void pending(ScratchSchema s, UUID trip, String email, UUID user, UUID inviter) throws Exception {
         s.exec(INSERT, UUID.randomUUID(), trip, email, user, inviter, "PENDING", null, null);
     }
@@ -64,7 +73,7 @@ class InvitationUserBindingMigrationTest {
             } finally {
                 c.setAutoCommit(true);
             }
-            pending(s, tripA, "x@example.com", null, owner);
+            pendingEmailBeforeV7(s, tripA, "x@example.com", owner);
             var before = s.query("SELECT * FROM trip_invitations ORDER BY id");
             assertThat(before).hasSize(1);
 
