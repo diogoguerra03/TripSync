@@ -23,13 +23,17 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <pre>
  * POST   /api/v1/trips/{tripId}/invitations
- *        body { "email": string }  (other keys, e.g. invitedBy/ownerId/status, are ignored)
+ *        body exactly one of { "email": string } | { "username": string }  (a null value counts as absent;
+ *        other keys, e.g. invitedBy/ownerId/inviteeUserId, are ignored). A username may carry surrounding
+ *        whitespace, one leading '@' and upper case; it is resolved once to the user, who is then the invitee.
  *        201 + Location /api/v1/trips/{tripId}/invitations/{id} + InvitationResponse
- *        400 bad id; or (after authorization) malformed body / email missing, null, blank, not a string,
- *            longer than 320, not an email  - errors:[{field:"email", message}], never echoing the input
- *        403 caller is a MEMBER | 404 not a member / missing trip
+ *        400 bad id; or (after authorization) malformed body; neither identity, or an unusable email - field
+ *            "email"; both identities, or an unusable username - field "username"
+ *            (errors:[{field, message}], never echoing the input)
+ *        403 caller is a MEMBER | 404 not a member / missing trip | 404 code user_not_found (no such username)
  *        409 code already_member | already_pending | trip_full
  *        429 code pending_limit_reached (no Retry-After) | hourly_limit_reached (+ Retry-After seconds)
+ *            | username_throttled (+ Retry-After; username bodies only)
  * GET    /api/v1/trips/{tripId}/invitations?status=PENDING|ALL   (default PENDING, strict upper case)
  *        200 { items: [InvitationResponse] } newest first (createdAt, id), at most 100.
  *        PENDING hides expired invitations; ALL shows every invitation with its EFFECTIVE status.
@@ -54,10 +58,12 @@ import org.springframework.web.bind.annotation.RestController;
  * Problem bodies of 409/429 carry a machine {@code code} property. Final matrix of codes of this feature
  * (owner side here, invitee side in {@link InviteeInvitationController}):
  * <pre>
+ * 404 user_not_found                                         owner create by username
  * 409 already_member | already_pending | trip_full          owner create (accept: trip_full)
  * 409 invitation_not_pending                                 owner revoke / resend on a non-open invitation
  * 409 invitation_state_changed                               invitee accept/decline lost a race or hit a concurrency failure
  * 410 invitation_expired | _revoked | _declined | _already_used   invitee side only (terminal states)
+ * 429 username_throttled (Retry-After)                       owner create by username (shared with username claim/change)
  * 429 pending_limit_reached (no Retry-After)                 owner create
  * 429 hourly_limit_reached (Retry-After)                     owner create, resend
  * 429 resend_cooldown (Retry-After)                          owner resend
@@ -79,7 +85,7 @@ public class InvitationController {
     /**
      * The body is read as raw bytes (at most {@link InvitationEmails#MAX_BODY_BYTES} + 1 are consumed) and
      * parsed by the service AFTER authorization. It is deliberately not a {@code @RequestBody}: Spring MVC logs
-     * the converted value at DEBUG, which would put the invitee's email in the log.
+     * the converted value at DEBUG, which would put the invitee's email or username in the log.
      */
     @PostMapping
     public ResponseEntity<InvitationResponse> create(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,

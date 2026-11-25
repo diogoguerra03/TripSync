@@ -14,13 +14,18 @@ class InvitationConflictException extends ErrorResponseException {
         super(HttpStatus.CONFLICT, problem(code, detail), null);
     }
 
-    /** The email belongs to a current member of the trip. */
+    /** The invitee (by email or by user) is a current member of the trip. */
     static InvitationConflictException alreadyMember() {
         return new InvitationConflictException("already_member", "That person is already a member of this trip.");
     }
 
     static InvitationConflictException alreadyPending() {
         return new InvitationConflictException("already_pending", "An invitation to that email is already pending.");
+    }
+
+    /** Same code as {@link #alreadyPending()}, worded for an invitation by username. */
+    static InvitationConflictException userAlreadyPending() {
+        return new InvitationConflictException("already_pending", "An invitation to that user is already pending.");
     }
 
     static InvitationConflictException tripFull() {

@@ -100,7 +100,7 @@ class UsernameDbTest {
     void setUp() {
         emails.reset();
         service = new UsernameService(emails, userService, repo, reserved,
-                new UsernameThrottle(new UsernameThrottleProperties(300, 10_000, 10_000), clock), clock);
+                new UsernameThrottle(new UsernameThrottleProperties(100, 10_000, 10_000), clock), clock);
     }
 
     @AfterEach

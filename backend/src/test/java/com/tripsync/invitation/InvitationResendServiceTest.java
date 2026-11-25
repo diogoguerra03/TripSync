@@ -74,7 +74,8 @@ class InvitationResendServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new InvitationService(repo, trips, tx, notifier, new JsonMapper());
+        service = new InvitationService(repo, trips, tx, notifier, new JsonMapper(),
+                mock(com.tripsync.user.UsernameThrottle.class));
         jwt = Jwt.withTokenValue("t").header("alg", "none").subject(OWNER.toString()).build();
         when(repo.find(TRIP, INV)).thenReturn(Optional.of(invitation(InvitationStatus.PENDING, InvitationStatus.PENDING)));
         when(repo.resendCooldownRemainingSeconds(TRIP, INV)).thenReturn(Optional.of(0L));

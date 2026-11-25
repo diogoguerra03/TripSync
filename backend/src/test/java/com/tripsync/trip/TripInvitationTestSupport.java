@@ -93,7 +93,7 @@ abstract class TripInvitationTestSupport extends TripDbTestSupport {
         return id;
     }
 
-    /** A user-bound invitation (invitee_user_id, no email), inserted directly: no API creates one before B4. */
+    /** A user-bound invitation (invitee_user_id, no email), inserted directly. */
     UUID seedUserInvitation(UUID tripId, UUID inviter, UUID inviteeUserId, String status, long sentSecondsAgo) {
         UUID id = UUID.randomUUID();
         jdbc.update("""

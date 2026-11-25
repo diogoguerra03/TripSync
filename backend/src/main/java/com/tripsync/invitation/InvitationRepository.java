@@ -72,6 +72,24 @@ public class InvitationRepository {
                 .param("tripId", tripId).param("email", email).query(Boolean.class).single();
     }
 
+    /** Like {@link #pendingExists}, for a user-bound invitation. */
+    boolean pendingExistsForUser(UUID tripId, UUID inviteeUserId) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM trip_invitations WHERE trip_id = :tripId "
+                + "AND invitee_user_id = :inviteeUserId AND status = 'PENDING')")
+                .param("tripId", tripId).param("inviteeUserId", inviteeUserId).query(Boolean.class).single();
+    }
+
+    /**
+     * The id of the user holding exactly this username (equality on the unique column: no prefix, pattern or
+     * case-insensitive match), for the invitation by username and nothing else. Reads only the id.
+     *
+     * @param canonicalUsername an already canonical username
+     */
+    Optional<UUID> findUserIdByUsername(String canonicalUsername) {
+        return jdbc.sql("SELECT id FROM users WHERE username = :username")
+                .param("username", canonicalUsername).query(UUID.class).optional();
+    }
+
     /** PENDING rows of the trip; call {@link #expireDue} first so none of them is expired. */
     int countPending(UUID tripId) {
         return jdbc.sql("SELECT count(*) FROM trip_invitations WHERE trip_id = :tripId AND status = 'PENDING'")
@@ -125,6 +143,30 @@ public class InvitationRepository {
                 SELECT :tripId, ins.id, ins.created_at, 'CREATE' FROM ins
                 RETURNING invitation_id
                 """).param("tripId", tripId).param("email", email).param("invitedBy", invitedBy)
+                .param("ttlDays", InvitationLimits.TTL_DAYS).query(UUID.class).optional().orElse(null);
+        return id == null ? Optional.empty() : find(tripId, id);
+    }
+
+    /**
+     * {@link #insertPending} for a user-bound invitation: only invitee_user_id is stored (no email, no username).
+     * The conflict clause infers trip_invitations_one_pending_user_idx and nothing else, so any other violation
+     * still fails.
+     *
+     * @return the new row, or empty if a PENDING one for the same trip and user already exists
+     */
+    Optional<Invitation> insertPendingForUser(UUID tripId, UUID inviteeUserId, UUID invitedBy) {
+        UUID id = jdbc.sql("""
+                WITH t AS (SELECT clock_timestamp() AS ts),
+                ins AS (
+                    INSERT INTO trip_invitations (trip_id, invitee_user_id, invited_by, status, created_at, last_sent_at, expires_at)
+                    SELECT :tripId, :inviteeUserId, :invitedBy, 'PENDING', t.ts, t.ts, t.ts + make_interval(days => :ttlDays) FROM t
+                    ON CONFLICT (trip_id, invitee_user_id) WHERE status = 'PENDING' AND invitee_user_id IS NOT NULL DO NOTHING
+                    RETURNING id, created_at
+                )
+                INSERT INTO trip_invitation_sends (trip_id, invitation_id, sent_at, kind)
+                SELECT :tripId, ins.id, ins.created_at, 'CREATE' FROM ins
+                RETURNING invitation_id
+                """).param("tripId", tripId).param("inviteeUserId", inviteeUserId).param("invitedBy", invitedBy)
                 .param("ttlDays", InvitationLimits.TTL_DAYS).query(UUID.class).optional().orElse(null);
         return id == null ? Optional.empty() : find(tripId, id);
     }
@@ -274,6 +316,22 @@ public class InvitationRepository {
                 rs.getObject("start_date", java.time.LocalDate.class),
                 rs.getObject("end_date", java.time.LocalDate.class),
                 rs.getString("inviter_name"));
+    }
+
+    /**
+     * Revokes the other open invitations of this trip that the account could still accept: bound to its user id,
+     * or to its verified email (never users.email, never a username). Run it after {@link #markAccepted}, in the
+     * same transaction under the trip lock: the accepted row is no longer PENDING, so it is not matched. Rows
+     * already past expiry cannot be accepted and are left to the lazy EXPIRED flip. No send event.
+     *
+     * @return how many were revoked
+     */
+    int revokeOtherPendingFor(UUID tripId, String email, UUID userId) {
+        return jdbc.sql("""
+                UPDATE trip_invitations SET status = 'REVOKED', responded_at = GREATEST(clock_timestamp(), created_at)
+                WHERE trip_id = :tripId AND (invitee_email = :email OR invitee_user_id = :userId)
+                    AND status = 'PENDING' AND expires_at > clock_timestamp()
+                """).param("tripId", tripId).param("email", email).param("userId", userId).update();
     }
 
     private static Invitation map(ResultSet rs, int row) throws SQLException {

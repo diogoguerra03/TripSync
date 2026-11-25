@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
  * The small public face of the trip feature for the invitation feature (invitations live in their own
  * package; they must not reach {@link TripAccess}, {@link TripRepository} or {@link TripMemberRepository},
  * which stay package-private). It exposes only what owner-managed invitations need and nothing about users:
- * the 404/403 authorization rule, the trip row lock, the member count and an "is this email a member"
- * predicate. Member emails never leave this package.
+ * the 404/403 authorization rule, the trip row lock, the member count and the "is this email / user a member"
+ * predicates. Member emails never leave this package.
  *
  * <p>Lock order (see {@link TripRepository}): trip row first, then everything else. {@link #lockAsOwner}
  * is the trip-row step for invitation writes.
@@ -56,6 +56,11 @@ public class TripOwnership {
     /** Number of members of the trip, owner included. */
     public int memberCount(UUID tripId) {
         return Math.toIntExact(members.countMembers(tripId));
+    }
+
+    /** Whether this user is a member of the trip, whatever the role. */
+    public boolean hasMember(UUID tripId, UUID userId) {
+        return members.findRole(tripId, userId).isPresent();
     }
 
     /**

@@ -52,7 +52,7 @@ tripsync:
         global-per-minute: 120      # attempts of all users per sliding minute, allowed 1..10000, >= per-user
 
   username:
-    # Local throttle of username operations (claim/change now, exact lookup later), per application instance.
+    # Local throttle of username operations (claim/change and invitation by username, one shared budget), per application instance.
     # Violations answer 429 username_throttled + Retry-After. Validated at startup; per-user x max-tracked-users <= 1000000.
     throttle:
       per-user-per-minute: 20     # allowed 1..300

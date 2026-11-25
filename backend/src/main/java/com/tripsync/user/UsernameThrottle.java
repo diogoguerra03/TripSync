@@ -8,8 +8,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Bounded in-memory limiter for username operations: claim/change now, exact username resolution later (B4 reuses
- * it). Same design as the email-verification throttle: sliding 60 s windows, one decision under one lock, the
+ * Bounded in-memory limiter for username operations: claim/change and the exact username resolution of an
+ * invitation by username (one shared budget). Same design as the email-verification throttle: sliding 60 s windows, one decision under one lock, the
  * first failing rule answers and a rejected attempt consumes nothing: (1) per user (key: the validated JWT
  * subject), (2) global. The per-user map is an LRU bounded by {@code maxTrackedUsers}; evicting an entry only
  * resets that user's budget and never touches the global window. Per application instance only. No I/O inside the

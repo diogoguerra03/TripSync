@@ -12,7 +12,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * B3: invitations bound to an immutable user id (invitee_user_id, no email) through the invitee and owner
- * endpoints, against real PostgreSQL. No API creates such a row before B4, so the rows are seeded by SQL.
+ * endpoints, against real PostgreSQL. The rows are seeded by SQL (creation by username: TripUsernameInvitationApiTest).
  * The caller's verified email is deliberately unrelated to the invitation: only the user id matches.
  */
 @TripDbTest
@@ -236,7 +236,7 @@ class TripInviteeUserBoundApiTest extends TripInviteeTestSupport {
     }
 
     @Test
-    void noApiPathCreatesAUserBoundInvitation() throws Exception {
+    void anEmailOrAClientSuppliedUserIdNeverCreatesAUserBoundInvitation() throws Exception {
         UUID owner = newUser();
         UUID trip = createdTrip(owner);
         UUID target = userWithVerifiedEmail();
@@ -246,7 +246,6 @@ class TripInviteeUserBoundApiTest extends TripInviteeTestSupport {
                 + "trip_invitations WHERE id = ?", Boolean.class, viaEmail)).isTrue();
 
         invite(owner, trip, "{\"inviteeUserId\":\"" + target + "\"}").andExpect(status().is4xxClientError());
-        invite(owner, trip, "{\"username\":\"someone\"}").andExpect(status().is4xxClientError());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM trip_invitations WHERE invitee_user_id IS NOT NULL "
                 + "AND trip_id = ?", Integer.class, trip)).isZero();
     }

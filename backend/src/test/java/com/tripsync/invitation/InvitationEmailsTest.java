@@ -17,7 +17,8 @@ class InvitationEmailsTest {
     private static final JsonMapper JSON = new JsonMapper();
 
     private static String fromJson(String json) {
-        return InvitationEmails.fromBody(JSON, json == null ? null : json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return InvitationRequest.parse(JSON, json == null ? null : json.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .email();
     }
 
     private static String quoted(String s) {

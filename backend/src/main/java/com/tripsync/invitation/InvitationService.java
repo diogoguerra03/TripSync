@@ -2,8 +2,12 @@ package com.tripsync.invitation;
 
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripService;
+import com.tripsync.user.UsernameThrottle;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -27,14 +31,18 @@ import tools.jackson.databind.json.JsonMapper;
  * trip DELETE either runs entirely before (404) or after (cascade) them. Authorization re-read under the
  * lock covers a trip deleted while waiting (404).
  *
- * <p>Create, in this order (the first failing rule answers):
+ * <p>Create (by email or by username), in this order (the first failing rule answers):
  * <ol>
  *   <li>not a member 404, plain member 403 (no lock);</li>
- *   <li>body/email validation 400 (no lock, no write);</li>
+ *   <li>body shape (exactly one of email / username) and email validation 400 (no lock, no write);</li>
+ *   <li>username only, still without a lock: the {@link UsernameThrottle} (429 {@code username_throttled}; every
+ *       attempt that gets here counts, valid or not), the username rules (400), then the exact lookup (404
+ *       {@code user_not_found}). From here on the invitee is that immutable user id: the username is not used
+ *       again and never stored, so a later rename or reuse of the name changes nothing;</li>
  *   <li>lock the trip row, re-check OWNER (404/403);</li>
  *   <li>lazily store EXPIRED on this trip's PENDING invitations past expiry (frees their unique slot);</li>
- *   <li>409 {@code already_member}: the email is a current member of this trip;</li>
- *   <li>409 {@code already_pending}: a PENDING invitation for this email exists;</li>
+ *   <li>409 {@code already_member}: the email / user is a current member of this trip (so inviting oneself);</li>
+ *   <li>409 {@code already_pending}: a PENDING invitation for this email / this user exists;</li>
  *   <li>409 {@code trip_full}: the trip has {@link InvitationLimits#MAX_MEMBERS} members (pending invitations
  *       reserve no seat; accepting re-checks under the same lock in 4.3B-2);</li>
  *   <li>429 {@code pending_limit_reached}: {@link InvitationLimits#MAX_PENDING} pending invitations;</li>
@@ -43,9 +51,18 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>INSERT (the conflict clause turns a lost duplicate race into {@code already_pending}).</li>
  * </ol>
  * State conflicts (409) deliberately precede limits (429): "this is a duplicate" is more useful than "you
- * are over a limit". Whether an email has an ACCOUNT never changes the outcome (same 201); the only email
- * knowledge the endpoint gives away is that a guessed address IS a member of the owner's own trip, which the
- * owner can already see by name. No member email is ever returned.
+ * are over a limit". Both invitee kinds share every limit; each creation records one CREATE send event, which
+ * means "an invitation was created", not that anything was delivered.
+ *
+ * <p>Privacy. Whether an EMAIL has an account never changes the outcome (same 201); the only email knowledge
+ * that path gives away is that a guessed address IS a member of the owner's own trip, which the owner can
+ * already see by name. No member email is ever returned. The USERNAME path necessarily says whether a username
+ * exists; it is open only to a trip owner and throttled. It returns no email and no user id.
+ *
+ * <p>Known limitation: the two kinds are not de-duplicated against each other, so one person can hold a
+ * pending email invitation and a pending user invitation of the same trip. users.email may be stale, so it is
+ * not used to guess that they are the same person. Accepting either one revokes the other
+ * ({@link InviteeInvitationService}), where the account is known for certain.
  *
  * <p>Resend ({@link #resend}) follows the same authorization, lock order and rules; see there. Lock order of
  * every write: trip row, invitation row, send-event rows (insert only), so create, resend, revoke, accept and
@@ -64,35 +81,72 @@ public class InvitationService {
     private final TransactionTemplate transaction;
     private final InvitationNotifier notifier;
     private final JsonMapper json;
+    private final UsernameThrottle usernameThrottle;
 
     InvitationService(InvitationRepository invitations, TripOwnership trips, TransactionTemplate transaction,
-            InvitationNotifier notifier, JsonMapper json) {
+            InvitationNotifier notifier, JsonMapper json, UsernameThrottle usernameThrottle) {
         this.invitations = invitations;
         this.trips = trips;
         this.transaction = transaction;
         this.notifier = notifier;
         this.json = json;
+        this.usernameThrottle = usernameThrottle;
     }
 
     /**
      * @param body the raw request body (parsed here, after authorization)
      * @throws InvitationValidationException 400
+     * @throws com.tripsync.user.UsernameThrottledException 429 username_throttled
+     * @throws InviteeNotFoundException 404 user_not_found
      * @throws InvitationConflictException 409 already_member / already_pending / trip_full
      * @throws InvitationLimitException 429 pending_limit_reached / hourly_limit_reached
      */
     Invitation create(Jwt jwt, UUID tripId, byte[] body) {
         UUID caller = TripService.subject(jwt);
         trips.requireOwner(caller, tripId);
-        String email = InvitationEmails.fromBody(json, body);
+        InvitationRequest request = InvitationRequest.parse(json, body);
 
-        Invitation created = transaction.execute(status -> {
+        Invitation created = request.username() == null
+                ? createForEmail(caller, tripId, request.email())
+                : createForUser(caller, tripId, resolveInvitee(caller, request));
+
+        notifyCreated(created);
+        return created;
+    }
+
+    /** Throttle, rules, exact lookup: outside the transaction, so no lock is held while resolving. */
+    private UUID resolveInvitee(UUID caller, InvitationRequest request) {
+        usernameThrottle.acquire(caller);
+        return invitations.findUserIdByUsername(request.canonicalUsername()).orElseThrow(InviteeNotFoundException::new);
+    }
+
+    private Invitation createForEmail(UUID caller, UUID tripId, String email) {
+        return createPending(caller, tripId,
+                () -> trips.hasMemberWithEmail(tripId, email),
+                () -> invitations.pendingExists(tripId, email),
+                InvitationConflictException::alreadyPending,
+                () -> invitations.insertPending(tripId, email, caller));
+    }
+
+    private Invitation createForUser(UUID caller, UUID tripId, UUID invitee) {
+        return createPending(caller, tripId,
+                () -> trips.hasMember(tripId, invitee),
+                () -> invitations.pendingExistsForUser(tripId, invitee),
+                InvitationConflictException::userAlreadyPending,
+                () -> invitations.insertPendingForUser(tripId, invitee, caller));
+    }
+
+    /** The locked write, one for both invitee kinds so that no limit can apply to only one of them. */
+    private Invitation createPending(UUID caller, UUID tripId, BooleanSupplier isMember, BooleanSupplier isPending,
+            Supplier<InvitationConflictException> duplicate, Supplier<Optional<Invitation>> insert) {
+        return transaction.execute(status -> {
             trips.lockAsOwner(caller, tripId);
             invitations.expireDue(tripId);
-            if (trips.hasMemberWithEmail(tripId, email)) {
+            if (isMember.getAsBoolean()) {
                 throw InvitationConflictException.alreadyMember();
             }
-            if (invitations.pendingExists(tripId, email)) {
-                throw InvitationConflictException.alreadyPending();
+            if (isPending.getAsBoolean()) {
+                throw duplicate.get();
             }
             if (trips.memberCount(tripId) >= InvitationLimits.MAX_MEMBERS) {
                 throw InvitationConflictException.tripFull();
@@ -105,11 +159,8 @@ public class InvitationService {
                 throw InvitationLimitException.hourlyLimit(
                         invitations.secondsUntilSendSlotFrees(tripId, sent - InvitationLimits.MAX_SENDS_PER_HOUR));
             }
-            return invitations.insertPending(tripId, email, caller).orElseThrow(InvitationConflictException::alreadyPending);
+            return insert.get().orElseThrow(duplicate);
         });
-
-        notifyCreated(created);
-        return created;
     }
 
     /**

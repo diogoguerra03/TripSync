@@ -43,6 +43,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * </ol>
  *
  * <h2>Accept / decline: one transaction (READ COMMITTED), lock order trip row, invitation row, member rows</h2>
+ * (A successful accept then updates the account's other invitation rows; every writer of invitations holds the
+ * trip lock, so that cannot deadlock.)
  * (a) unlocked read of the trip id by (id, verified email), none: 404; (b) lock the trip row (gone: the same
  * 404, never "Trip not found."); (c) lock the invitation row by (id, trip, email) and read it again under the
  * lock (none: 404); (d) decide on the EFFECTIVE status (PENDING past expires_at is EXPIRED):
@@ -63,6 +65,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * accept only, PENDING: trip has 50 members and the caller is not one: 409 trip_full, invitation stays PENDING
  * accept only, PENDING: caller already is a member (any role): the invitation is consumed (ACCEPTED), 200 with
  *   the REAL role, no second member row
+ * every successful accept of a PENDING one (new or existing member) also REVOKES, in the same transaction, the
+ *   trip's other open invitations of this account (invitee_user_id = caller OR invitee_email = verified email);
+ *   no send event, no notification. Decline and the idempotent replay close nothing else
  * </pre>
  * 410 Gone is the single scheme for "this invitation can no longer be used"; 409 is for trip_full and
  * invitation_state_changed (the row changed between the lock and the write, or a constraint/lock failure was
@@ -224,6 +229,8 @@ public class InviteeInvitationService {
         if (invitations.markAccepted(invitationId, tripId, caller.email(), caller.id()) != 1) {
             throw InvitationConflictException.stateChanged(); // rolls the member row back
         }
+        // One person may hold an email AND a user invitation: a leftover must not undo a later removal.
+        invitations.revokeOtherPendingFor(tripId, caller.email(), caller.id());
         TripRole role = joined == TripJoiner.JoinResult.ADDED ? TripRole.MEMBER
                 : trips.roleOf(tripId, caller.id()).orElseThrow(InvitationConflictException::stateChanged);
         return new AcceptInvitationResponse(tripId, role.name());

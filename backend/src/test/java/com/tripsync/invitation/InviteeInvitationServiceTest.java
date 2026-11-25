@@ -123,6 +123,7 @@ class InviteeInvitationServiceTest {
         assertThatThrownBy(() -> service.accept(jwt, INV)).satisfies(t -> problem(t, status, code));
         verify(trips, never()).addMemberIfRoom(any(), any());
         verify(repo, never()).markAccepted(any(), any(), any(), any());
+        verify(repo, never()).revokeOtherPendingFor(any(), any(), any());
         assertThat(events).containsExactly("begin", "rollback");
     }
 
@@ -149,6 +150,7 @@ class InviteeInvitationServiceTest {
         order.verify(repo).lockFor(INV, TRIP, EMAIL, ME);
         order.verify(trips).addMemberIfRoom(TRIP, ME);
         order.verify(repo).markAccepted(INV, TRIP, EMAIL, ME);
+        order.verify(repo).revokeOtherPendingFor(TRIP, EMAIL, ME);
         assertThat(events).containsExactly("begin", "commit");
     }
 
@@ -184,6 +186,7 @@ class InviteeInvitationServiceTest {
         assertThat(service.accept(jwt, INV)).isEqualTo(new AcceptInvitationResponse(TRIP, "MEMBER"));
         verify(trips, never()).addMemberIfRoom(any(), any());
         verify(repo, never()).markAccepted(any(), any(), any(), any());
+        verify(repo, never()).revokeOtherPendingFor(any(), any(), any());
         assertThat(events).containsExactly("begin", "commit");
     }
 
@@ -220,6 +223,7 @@ class InviteeInvitationServiceTest {
     private void assertAcceptFails409TripFull() {
         assertThatThrownBy(() -> service.accept(jwt, INV)).satisfies(t -> problem(t, HttpStatus.CONFLICT, "trip_full"));
         verify(repo, never()).markAccepted(any(), any(), any(), any());
+        verify(repo, never()).revokeOtherPendingFor(any(), any(), any());
         assertThat(events).containsExactly("begin", "rollback");
     }
 
