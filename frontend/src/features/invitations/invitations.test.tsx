@@ -19,6 +19,7 @@ import {
   listMyInvitations,
   type InviteeInvitationDto,
 } from '@/api/invitations';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { listTrips, type TripDto } from '@/api/trips';
 import NotFound from '@/app/+not-found';
@@ -152,6 +153,8 @@ const GATEWAYS: [string, ApiError][] = [
 ];
 
 let client = createQueryClient({ retryDelay: 0 });
+
+seedCurrentUsers(client);
 function Root() {
   return (
     <QueryClientProvider client={client}>
@@ -188,6 +191,7 @@ let trips: TripDto[] = [];
 beforeEach(() => {
   [listTripsMock, listMock, getMock, acceptMock, declineMock].forEach((m) => m.mockReset());
   client = createQueryClient({ retryDelay: 0 });
+  seedCurrentUsers(client);
   mockSession = { status: 'signedIn', id: 'user-1' };
   inbox = [];
   detail = invite();

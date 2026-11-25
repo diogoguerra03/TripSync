@@ -21,6 +21,7 @@ import {
   type InvitationDto,
   type MemberDto,
 } from '@/api/collaboration';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { getTrip, listTrips, type TripDto } from '@/api/trips';
 import { unstable_settings } from '@/app/_layout';
@@ -136,6 +137,8 @@ const http = (status: number, code?: string, retryAfterSeconds?: number) =>
 const net = () => new ApiError('network', 0, 'x');
 
 let client = createQueryClient({ retryDelay: 0 });
+
+seedCurrentUsers(client);
 function Root() {
   return (
     <QueryClientProvider client={client}>
@@ -170,6 +173,7 @@ beforeEach(() => {
   );
   (listTrips as jest.Mock).mockReset();
   client = createQueryClient({ retryDelay: 0 });
+  seedCurrentUsers(client);
   mockUserId = 'user-1';
   invitations = [inv('i1', 'cy@example.com', 'PENDING')];
   getTripMock.mockImplementation(async () => trip);

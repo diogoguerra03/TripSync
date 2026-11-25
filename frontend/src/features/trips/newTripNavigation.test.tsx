@@ -13,6 +13,7 @@ import { Platform, Text } from 'react-native';
 import { supabase } from '@/lib/supabase';
 
 import { ApiError } from '@/api/client';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { createTrip, listTrips, type TripDto } from '@/api/trips';
 import { unstable_settings } from '@/app/_layout';
@@ -98,6 +99,8 @@ function screenText(name: string) {
 }
 
 let client = createQueryClient({ retryDelay: 0 });
+
+seedCurrentUsers(client);
 function Root() {
   return (
     <QueryClientProvider client={client}>
@@ -143,6 +146,7 @@ async function fillAndCreate() {
 beforeEach(() => {
   jest.clearAllMocks();
   client = createQueryClient({ retryDelay: 0 });
+  seedCurrentUsers(client);
   setStatus('signedIn');
   setUser('user-1');
   listMock.mockResolvedValue([existing]);

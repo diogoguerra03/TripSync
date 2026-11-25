@@ -1,10 +1,16 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SplashScreen } from 'expo-router';
+
+import { clearQueryClient, createQueryClient } from '@/api/queryClient';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
 import { RootNavigator } from './RootNavigator';
 import { useAuth } from './AuthProvider';
 
 jest.mock('./AuthProvider', () => ({ useAuth: jest.fn() }));
+jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
 jest.mock('expo-router', () => {
   const { Text: RNText, View } = jest.requireActual('react-native');
   function Stack({ children }: { children: React.ReactNode }) {
@@ -36,14 +42,33 @@ jest.mock('expo-router', () => {
   return { Stack, SplashScreen: { hideAsync: jest.fn().mockResolvedValue(undefined) } };
 });
 
-const setStatus = (status: string) => (useAuth as jest.Mock).mockReturnValue({ status });
+const setStatus = (status: string) =>
+  (useAuth as jest.Mock).mockReturnValue({
+    status,
+    user: status === 'signedIn' ? { id: 'user-1' } : null,
+  });
+
+/** The gate behind "signed in" reads the current user: here it is already loaded and complete. */
+let client: QueryClient;
+const mount = () =>
+  render(
+    <QueryClientProvider client={client}>
+      <RootNavigator />
+    </QueryClientProvider>,
+  );
+
+afterEach(() => clearQueryClient(client));
+beforeEach(() => {
+  client = createQueryClient();
+  seedCurrentUsers(client);
+});
 
 beforeEach(() => jest.clearAllMocks());
 
 describe('RootNavigator', () => {
   it('renders no route and keeps the splash while the session is loading', async () => {
     setStatus('loading');
-    await render(<RootNavigator />);
+    await mount();
     expect(screen.queryByTestId('stack')).toBeNull();
     expect(screen.queryByText('screen:(tabs)')).toBeNull();
     expect(screen.queryByText('screen:(auth)')).toBeNull();
@@ -52,8 +77,8 @@ describe('RootNavigator', () => {
 
   it('offline start: shows a retry instead of the login form or the app, and keeps the session', async () => {
     const retrySession = jest.fn();
-    (useAuth as jest.Mock).mockReturnValue({ status: 'unavailable', retrySession });
-    await render(<RootNavigator />);
+    (useAuth as jest.Mock).mockReturnValue({ status: 'unavailable', user: null, retrySession });
+    await mount();
     expect(screen.queryByTestId('stack')).toBeNull();
     expect(screen.queryByText('screen:(auth)')).toBeNull();
     expect(screen.queryByText('screen:(tabs)')).toBeNull();
@@ -66,7 +91,7 @@ describe('RootNavigator', () => {
 
   it('only exposes the tabs when signed in, and hides the splash', async () => {
     setStatus('signedIn');
-    await render(<RootNavigator />);
+    await mount();
     expect(screen.getByText('screen:(tabs)')).toBeTruthy();
     // The New trip dialog lives outside the tabs, but behind the same signed-in guard.
     expect(screen.getByText('screen:trips/new')).toBeTruthy();
@@ -74,9 +99,28 @@ describe('RootNavigator', () => {
     expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
   });
 
+  it('signed in with an incomplete account (no username, or /me not known) exposes only account-setup', async () => {
+    setStatus('signedIn');
+    client.setQueryData(['me', 'user-1'], { usernameRequired: true });
+    await mount();
+    expect(screen.getByText('screen:account-setup')).toBeTruthy();
+    expect(screen.queryByText('screen:(tabs)')).toBeNull();
+    expect(screen.queryByText('screen:trips/new')).toBeNull();
+    expect(screen.queryByText('screen:(auth)')).toBeNull();
+  });
+
+  it('signed in while /me has not loaded exposes only account-setup', async () => {
+    setStatus('signedIn');
+    client.removeQueries({ queryKey: ['me'] });
+    (client as QueryClient).setQueryDefaults(['me'], { queryFn: () => new Promise(() => {}) });
+    await mount();
+    expect(screen.getByText('screen:account-setup')).toBeTruthy();
+    expect(screen.queryByText('screen:(tabs)')).toBeNull();
+  });
+
   it('only exposes the auth screens when signed out, and hides the splash', async () => {
     setStatus('signedOut');
-    await render(<RootNavigator />);
+    await mount();
     expect(screen.getByText('screen:(auth)')).toBeTruthy();
     expect(screen.queryByText('screen:(tabs)')).toBeNull();
     expect(screen.queryByText('screen:trips/new')).toBeNull();
@@ -85,7 +129,7 @@ describe('RootNavigator', () => {
 
   it('presents New trip as a transparent modal, so My Trips stays visible behind it', async () => {
     setStatus('signedIn');
-    await render(<RootNavigator />);
+    await mount();
     expect(screen.getByText('trips/new:transparentModal')).toBeTruthy();
     // The tabs are an ordinary screen.
     expect(screen.queryByText(/^\(tabs\):/)).toBeNull();

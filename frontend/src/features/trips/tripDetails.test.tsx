@@ -12,6 +12,7 @@ import { router } from 'expo-router';
 import { Text } from 'react-native';
 
 import { ApiError } from '@/api/client';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { deleteTrip, getTrip, listTrips, updateTrip, type TripDto } from '@/api/trips';
 import { unstable_settings } from '@/app/_layout';
@@ -123,6 +124,8 @@ function screenText(name: string) {
 }
 
 let client = createQueryClient({ retryDelay: 0 });
+
+seedCurrentUsers(client);
 function Root() {
   return (
     <QueryClientProvider client={client}>
@@ -171,6 +174,7 @@ beforeEach(() => {
   // Not resetAllMocks: that would also empty the safe-area mock.
   [listMock, getMock, updateMock, deleteMock].forEach((mock) => mock.mockReset());
   client = createQueryClient({ retryDelay: 0 });
+  seedCurrentUsers(client);
   setStatus('signedIn');
   mockUserId = 'user-1';
   server = [base, other];
@@ -333,6 +337,7 @@ describe('details states', () => {
 
     getMock.mockResolvedValue({ ...base, ownerId: 'someone-else' });
     client = createQueryClient({ retryDelay: 0 });
+    seedCurrentUsers(client);
     await renderRouter(routes, { initialUrl: '/trips/old' });
     await screen.findByRole('header', { name: 'Old souks' });
     expect(screen.queryByRole('button', { name: 'Edit trip' })).toBeNull();

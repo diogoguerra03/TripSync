@@ -1,8 +1,12 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderRouter, screen } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 
 import AuthGroupLayout, { unstable_settings } from '@/app/(auth)/_layout';
 import NotFound from '@/app/+not-found';
+
+import { createQueryClient } from '@/api/queryClient';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
 import { RootNavigator } from './RootNavigator';
 
@@ -22,15 +26,16 @@ function setStatus(next: Status) {
 jest.mock('./AuthProvider', () => {
   const { useSyncExternalStore: useStore } = jest.requireActual('react');
   return {
-    useAuth: () => ({
-      status: useStore(
+    useAuth: () => {
+      const status = useStore(
         (cb: () => void) => {
           mockSubscribers.add(cb);
           return () => mockSubscribers.delete(cb);
         },
         () => mockStatus,
-      ),
-    }),
+      );
+      return { status, user: status === 'signedIn' ? { id: 'user-1' } : null, signOut: jest.fn() };
+    },
   };
 });
 // The shared setup stubs this package for component tests; the router needs the full mock.
@@ -47,7 +52,11 @@ function screenText(name: string) {
   return Stub;
 }
 const layoutAndScreens = {
-  _layout: () => <RootNavigator />,
+  _layout: () => (
+    <QueryClientProvider client={client}>
+      <RootNavigator />
+    </QueryClientProvider>
+  ),
   '(auth)/_layout': AuthGroupLayout,
   '(auth)/check-email': screenText('check-email'),
   '(auth)/login': screenText('login'),
@@ -64,7 +73,12 @@ const layoutAndScreens = {
 // sign-out) is redirected from there, exactly as in the running app.
 const appRoutes = { ...layoutAndScreens, '+not-found': NotFound };
 
-beforeEach(() => setStatus('signedIn'));
+let client: QueryClient;
+beforeEach(() => {
+  client = createQueryClient();
+  seedCurrentUsers(client); // the account is complete: the username gate is open
+  setStatus('signedIn');
+});
 
 it('the auth group opens on Sign in rather than its alphabetically first screen', () => {
   expect(unstable_settings.initialRouteName).toBe('login');

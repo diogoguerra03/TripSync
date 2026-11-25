@@ -28,3 +28,15 @@ export function updateMe(
 ): Promise<Me> {
   return apiFetch<Me>('/me', { method: 'PATCH', json: { displayName }, signal, expectUserId });
 }
+
+/**
+ * PUT /me/username: claims the username (first use: the mandatory setup). The answer is the complete current user, exactly
+ * as GET /me. The server trims and lowercases; it does not strip a leading "@".
+ */
+export function setUsername(
+  username: string,
+  signal?: AbortSignal,
+  expectUserId?: string,
+): Promise<Me> {
+  return apiFetch<Me>('/me/username', { method: 'PUT', json: { username }, signal, expectUserId });
+}

@@ -12,6 +12,7 @@ import {
 import { Dimensions, Text } from 'react-native';
 
 import { ApiError } from '@/api/client';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { getTrip, listTrips, updateTrip, type TripDto } from '@/api/trips';
 import { unstable_settings } from '@/app/_layout';
@@ -94,6 +95,8 @@ const trip: TripDto = {
 };
 
 let client = createQueryClient({ retryDelay: 0 });
+
+seedCurrentUsers(client);
 function Root() {
   return (
     <QueryClientProvider client={client}>
@@ -136,6 +139,7 @@ const navItem = (label: string) =>
 beforeEach(() => {
   mockStatus = 'signedIn';
   client = createQueryClient({ retryDelay: 0 });
+  seedCurrentUsers(client);
   [listTrips, getTrip, updateTrip].forEach((mock) => (mock as jest.Mock).mockReset());
   (listTrips as jest.Mock).mockResolvedValue([trip]);
   (getTrip as jest.Mock).mockResolvedValue(trip);

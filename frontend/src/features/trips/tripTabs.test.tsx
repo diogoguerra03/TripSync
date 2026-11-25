@@ -12,6 +12,7 @@ import {
 import { Dimensions, Text } from 'react-native';
 
 import { ApiError } from '@/api/client';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { createQueryClient, clearQueryClient } from '@/api/queryClient';
 import { deleteTrip, getTrip, listTrips, updateTrip, type TripDto } from '@/api/trips';
 import { unstable_settings } from '@/app/_layout';
@@ -72,6 +73,8 @@ const trip: TripDto = {
 };
 
 let client = createQueryClient({ retryDelay: 0 });
+
+seedCurrentUsers(client);
 function Root() {
   return (
     <QueryClientProvider client={client}>
@@ -100,6 +103,7 @@ function setWidth(width: number) {
 
 beforeEach(() => {
   client = createQueryClient({ retryDelay: 0 });
+  seedCurrentUsers(client);
   (listTrips as jest.Mock).mockResolvedValue([trip]);
   (getTrip as jest.Mock).mockResolvedValue(trip);
 });
