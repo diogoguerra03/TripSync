@@ -164,6 +164,85 @@ class TripMemberServiceTest {
                 });
     }
 
+    // ---- ownership transfer
+
+    private void everySwapStatementChangesOneRow() {
+        when(members.findRole(TRIP, TARGET)).thenReturn(Optional.of(TripRole.MEMBER));
+        when(members.demoteOwner(TRIP, ME)).thenReturn(1);
+        when(members.promoteMember(TRIP, TARGET)).thenReturn(1);
+        when(trips.changeOwner(TRIP, ME, TARGET)).thenReturn(1);
+    }
+
+    @Test
+    void transferLocksRechecksThenDemotesBeforePromotingInOneTransactionWithNoSideEffects() {
+        everySwapStatementChangesOneRow();
+
+        service.transferOwnership(token(ME.toString()), TRIP, TARGET);
+
+        InOrder order = inOrder(access, trips, members, transactions);
+        order.verify(access).requireOwner(ME, TRIP);
+        order.verify(trips).lockById(TRIP);
+        order.verify(access).requireOwner(ME, TRIP);
+        order.verify(members).findRole(TRIP, TARGET);
+        order.verify(members).demoteOwner(TRIP, ME);
+        order.verify(members).promoteMember(TRIP, TARGET);
+        order.verify(trips).changeOwner(TRIP, ME, TARGET);
+        order.verify(transactions).commit(any());
+        verifyNoInteractions(departure, verification);
+    }
+
+    @Test
+    void transferRefusedForANonOwnerNeverLocksOrReadsTheTarget() {
+        doThrow(new TripForbiddenException()).when(access).requireOwner(ME, TRIP);
+        assertThatThrownBy(() -> service.transferOwnership(token(ME.toString()), TRIP, TARGET))
+                .isInstanceOf(TripForbiddenException.class);
+
+        doThrow(new TripNotFoundException()).when(access).requireOwner(ME, TRIP);
+        assertThatThrownBy(() -> service.transferOwnership(token(ME.toString()), TRIP, TARGET))
+                .isInstanceOf(TripNotFoundException.class);
+
+        verifyNoInteractions(trips, members);
+    }
+
+    @Test
+    void transferToANonMemberOrToTheOwnerWritesNothing() {
+        when(members.findRole(TRIP, TARGET)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.transferOwnership(token(ME.toString()), TRIP, TARGET))
+                .isInstanceOfSatisfying(MemberNotFoundException.class,
+                        e -> assertThat(e.getBody().getProperties()).containsEntry("code", "member_not_found"));
+
+        when(members.findRole(TRIP, ME)).thenReturn(Optional.of(TripRole.OWNER));
+        assertThatThrownBy(() -> service.transferOwnership(token(ME.toString()), TRIP, ME))
+                .isInstanceOfSatisfying(TripConflictException.class,
+                        e -> assertThat(e.getBody().getProperties()).containsEntry("code", "target_already_owner"));
+
+        verify(members, never()).demoteOwner(any(), any());
+        verify(members, never()).promoteMember(any(), any());
+        verify(trips, never()).changeOwner(any(), any(), any());
+    }
+
+    @Test
+    void anUnexpectedRowCountAtAnyStepRollsTheWholeTransferBack() {
+        for (int failing = 0; failing < 3; failing++) {
+            reset(transactions);
+            when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+            everySwapStatementChangesOneRow();
+            if (failing == 0) {
+                when(members.demoteOwner(TRIP, ME)).thenReturn(0);
+            } else if (failing == 1) {
+                when(members.promoteMember(TRIP, TARGET)).thenReturn(0);
+            } else {
+                when(trips.changeOwner(TRIP, ME, TARGET)).thenReturn(0);
+            }
+
+            assertThatThrownBy(() -> service.transferOwnership(token(ME.toString()), TRIP, TARGET))
+                    .isInstanceOf(IllegalStateException.class);
+
+            verify(transactions).rollback(any());
+            verify(transactions, never()).commit(any());
+        }
+    }
+
     // ---- leave
 
     @Test

@@ -165,13 +165,15 @@ public class InvitationService {
 
     /**
      * Newest first, at most {@link InvitationLimits#LIST_LIMIT}. No lock, no write. The status filter is
-     * validated after authorization.
+     * validated after authorization. The role is checked again after the read: ownership can be transferred in
+     * between, and the former owner must not receive what the new one has added since.
      *
      * @param status {@code null} or "PENDING": pending and not expired; "ALL": every invitation, with the
      *     effective status (a PENDING row past its expiry appears as EXPIRED without being written)
      */
     List<Invitation> list(Jwt jwt, UUID tripId, String status) {
-        trips.requireOwner(TripService.subject(jwt), tripId);
+        UUID caller = TripService.subject(jwt);
+        trips.requireOwner(caller, tripId);
         boolean pendingOnly;
         if (status == null || status.equals("PENDING")) {
             pendingOnly = true;
@@ -180,7 +182,9 @@ public class InvitationService {
         } else {
             throw InvitationValidationException.field("status", "must be PENDING or ALL");
         }
-        return invitations.list(tripId, pendingOnly);
+        List<Invitation> found = invitations.list(tripId, pendingOnly);
+        trips.requireOwner(caller, tripId);
+        return found;
     }
 
     /**

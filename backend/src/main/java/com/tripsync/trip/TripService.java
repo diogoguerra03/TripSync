@@ -22,8 +22,8 @@ import org.springframework.stereotype.Service;
  * controller). No ambient transaction except where stated: user provisioning is its own short transaction
  * that commits BEFORE the trip transaction starts (the owner row must exist, and a rolled-back trip must
  * not undo a provisioned user); {@link #create} then inserts the trip and its OWNER membership in one
- * transaction (the database refuses a trip without its owner row); {@link #update} is transactional
- * because it must hold the row lock from the read to the write; delete is one statement. The controller
+ * transaction (the database refuses a trip without its owner row); {@link #update} and {@link #delete} are
+ * transactional because they must hold the row lock from the role check to the write. The controller
  * validates create requests; update validates the merged state here; the database CHECK constraints are
  * the backstop.
  */
@@ -95,8 +95,9 @@ public class TripService {
      * committed state of the previous one, so the date invariant (end not before start, at most 365 days)
      * holds for the stored row whatever the interleaving. Two concurrent changes to the SAME field are
      * last-write-wins; changes to different fields both survive. A DELETE that wins the race makes the
-     * waiting PATCH a 404, a PATCH that wins is simply followed by the delete. The OWNER role cannot change
-     * or be removed while the trip exists, so an owner's PATCH never loses its right mid-flight.
+     * waiting PATCH a 404, a PATCH that wins is simply followed by the delete. Ownership can be transferred
+     * ({@link TripMemberService#transferOwnership}) under the same row lock, which is why the role is read
+     * again after it: a former owner whose PATCH was waiting gets 403.
      *
      * @throws TripNotFoundException missing or not a member
      * @throws TripForbiddenException a member that is not the owner
@@ -138,19 +139,25 @@ public class TripService {
     }
 
     /**
-     * Deletes the trip (and its memberships, by cascade), OWNER only, with one statement that checks the
-     * caller's OWNER membership itself. When it deletes nothing, a membership lookup decides: a plain
-     * MEMBER gets 403, a non-member, a missing trip and a repeated delete all get the same 404. If a PATCH
-     * holds the row lock, the DELETE waits for it, then deletes the committed row.
+     * Deletes the trip (and its memberships, by cascade), OWNER only. Same order as {@link #update}: role check
+     * without a lock (outsiders never lock), trip row lock, role read again, delete.
+     *
+     * <p>The lock and second check are not optional. The OWNER predicate of the DELETE statement alone is not
+     * enough since ownership can be transferred: a DELETE that waits on a transfer's row lock still evaluates
+     * its EXISTS on trip_members against the snapshot taken before the wait, so the FORMER owner would delete
+     * the trip. A statement issued after the lock sees the committed roles.
      *
      * @throws TripNotFoundException missing, already deleted or not a member
-     * @throws TripForbiddenException a member that is not the owner
+     * @throws TripForbiddenException a member that is not (or no longer) the owner
      */
-    void delete(Jwt jwt, UUID tripId) {
+    @Transactional
+    public void delete(Jwt jwt, UUID tripId) {
         UUID caller = subject(jwt);
+        access.requireOwner(caller, tripId);
+        trips.lockById(tripId).orElseThrow(TripNotFoundException::new);
+        access.requireOwner(caller, tripId);
         if (trips.deleteAsOwner(tripId, caller) != 1) {
-            access.requireOwner(caller, tripId); // MEMBER -> 403, non-member/missing/gone -> 404
-            throw new TripNotFoundException(); // an owner whose trip vanished between the two statements
+            throw new TripNotFoundException(); // cannot happen under the row lock; never a 500 if it does
         }
     }
 

@@ -216,7 +216,9 @@ class TripMembershipApiTest extends TripDbTestSupport {
                 new Route("DELETE trip", t -> delete("/api/v1/trips/" + t)),
                 new Route("GET members", t -> get("/api/v1/trips/" + t + "/members")),
                 new Route("DELETE member", t -> delete("/api/v1/trips/" + t + "/members/" + someUser)),
-                new Route("POST leave", t -> post("/api/v1/trips/" + t + "/leave")));
+                new Route("POST leave", t -> post("/api/v1/trips/" + t + "/leave")),
+                new Route("POST ownership", t -> post("/api/v1/trips/" + t + "/ownership")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":\"" + someUser + "\"}")));
     }
 
     @Test

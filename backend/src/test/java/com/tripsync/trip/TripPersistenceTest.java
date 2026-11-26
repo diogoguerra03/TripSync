@@ -892,8 +892,6 @@ class TripPersistenceTest {
 
     private static final java.util.regex.Pattern SELECT_FOR_UPDATE =
             java.util.regex.Pattern.compile("(?is)^\\s*select\\b.*\\bfor\\s+(no\\s+key\\s+)?update\\b.*");
-    private static final java.util.regex.Pattern DELETE_TRIP =
-            java.util.regex.Pattern.compile("(?is)^\\s*delete\\s+from\\s+trips\\b.*");
 
     /**
      * A plain JDBC connection to the test database (never the application's pool), manual commit. Timeouts
@@ -1098,7 +1096,7 @@ class TripPersistenceTest {
         UUID me = newUser();
         UUID id = createdTrip(me);
         Outcome outcome = requestWaitingFor("SELECT id FROM trips WHERE id = ? FOR UPDATE", id,
-                deleteRequest(me, id), DELETE_TRIP,
+                deleteRequest(me, id), SELECT_FOR_UPDATE,
                 h -> assertThat(tripExists(id)).as("row still there while the delete waits").isEqualTo(1),
                 Connection::rollback);
 
@@ -1111,7 +1109,7 @@ class TripPersistenceTest {
         UUID me = newUser();
         UUID id = createdTrip(me);
         Outcome outcome = requestWaitingFor("UPDATE trips SET name = 'Holder name' WHERE id = ?", id,
-                deleteRequest(me, id), DELETE_TRIP, h -> { }, Connection::commit);
+                deleteRequest(me, id), SELECT_FOR_UPDATE, h -> { }, Connection::commit);
 
         assertThat(outcome.status()).isEqualTo(204);
         assertThat(tripExists(id)).isZero();

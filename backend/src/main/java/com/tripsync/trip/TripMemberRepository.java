@@ -12,9 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Membership reads and the writes the application is allowed to make. Not a JpaRepository: there is no
- * generic save/delete. The only writes are the OWNER row at trip creation and the removal of a plain MEMBER
- * row; an OWNER row is never deleted or changed here (it goes away only with its trip, by cascade), which
- * is also what keeps the database's owner-consistency constraint (V3) from ever being tripped.
+ * generic save/delete. The only writes are the OWNER row at trip creation, adding and removing a plain MEMBER
+ * row, and the role swap of an ownership transfer. An OWNER row is never deleted here (it goes away only with
+ * its trip, by cascade); its role changes only together with another member's promotion and
+ * {@link TripRepository#changeOwner} in one transaction, or the database refuses the commit (V3).
  */
 interface TripMemberRepository extends Repository<TripMember, TripMemberId> {
 
@@ -80,6 +81,29 @@ interface TripMemberRepository extends Repository<TripMember, TripMemberId> {
     @Query(value = "DELETE FROM trip_members WHERE trip_id = :tripId AND user_id = :userId AND role = 'MEMBER'",
             nativeQuery = true)
     int deleteMember(@Param("tripId") UUID tripId, @Param("userId") UUID userId);
+
+    /**
+     * First half of an ownership transfer: the OWNER becomes a MEMBER. Must run BEFORE {@link #promoteMember}
+     * (trip_members_one_owner_idx is checked immediately), under the trip row lock.
+     *
+     * @return 1, or 0 if the user is not the trip's OWNER
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE trip_members SET role = 'MEMBER' "
+            + "WHERE trip_id = :tripId AND user_id = :userId AND role = 'OWNER'", nativeQuery = true)
+    int demoteOwner(@Param("tripId") UUID tripId, @Param("userId") UUID userId);
+
+    /**
+     * Second half of an ownership transfer: a MEMBER becomes the OWNER.
+     *
+     * @return 1, or 0 if the user is not a MEMBER of the trip
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE trip_members SET role = 'OWNER' "
+            + "WHERE trip_id = :tripId AND user_id = :userId AND role = 'MEMBER'", nativeQuery = true)
+    int promoteMember(@Param("tripId") UUID tripId, @Param("userId") UUID userId);
 
     /**
      * Inserts a plain MEMBER row if the trip has fewer than {@code limit} members, counted in the same

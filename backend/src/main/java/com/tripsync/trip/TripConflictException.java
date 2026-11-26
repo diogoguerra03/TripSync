@@ -11,13 +11,20 @@ class TripConflictException extends ErrorResponseException {
         super(HttpStatus.CONFLICT, conflict(detail), null);
     }
 
-    /** The owner's membership is the trip's anchor: it goes away only with the trip. */
+    /** The owner's membership is the trip's anchor: only a transfer or the trip's deletion moves it. */
     static TripConflictException ownerCannotBeRemoved() {
         return new TripConflictException("The trip owner cannot be removed.");
     }
 
     static TripConflictException ownerCannotLeave() {
         return new TripConflictException("The trip owner cannot leave the trip.");
+    }
+
+    /** Ownership transfer to the current owner. The {@code code} lets a client tell it apart. */
+    static TripConflictException targetAlreadyOwner() {
+        TripConflictException conflict = new TripConflictException("This user is already the trip owner.");
+        conflict.getBody().setProperty("code", "target_already_owner");
+        return conflict;
     }
 
     private static ProblemDetail conflict(String detail) {

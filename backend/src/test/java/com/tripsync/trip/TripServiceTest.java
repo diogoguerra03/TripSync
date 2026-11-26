@@ -253,19 +253,22 @@ class TripServiceTest {
     // ---- delete
 
     @Test
-    void deleteIsOwnerScopedToTheJwtSubjectAndNothingElseIsCheckedWhenItDeleted() {
+    void deleteChecksTheRoleLocksTheTripAndChecksTheRoleAgainBeforeDeleting() {
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.of(TRIP_ID));
         when(trips.deleteAsOwner(TRIP_ID, ME)).thenReturn(1);
 
         service.delete(token(ME.toString()), TRIP_ID);
 
-        verify(trips).deleteAsOwner(TRIP_ID, ME);
-        verifyNoMoreInteractions(trips);
-        verifyNoInteractions(access);
+        InOrder order = inOrder(access, trips);
+        order.verify(access).requireOwner(ME, TRIP_ID);
+        order.verify(trips).lockById(TRIP_ID);
+        order.verify(access).requireOwner(ME, TRIP_ID);
+        order.verify(trips).deleteAsOwner(TRIP_ID, ME);
+        verifyNoMoreInteractions(trips, access);
     }
 
     @Test
-    void deleteThatDeletesNothingDecidesBetween403And404WithAMembershipLookup() {
-        when(trips.deleteAsOwner(TRIP_ID, OTHER)).thenReturn(0);
+    void deleteByANonOwnerNeitherLocksNorDeletes() {
         doThrow(new TripForbiddenException()).when(access).requireOwner(OTHER, TRIP_ID);
         assertThatThrownBy(() -> service.delete(token(OTHER.toString()), TRIP_ID))
                 .isInstanceOf(TripForbiddenException.class);
@@ -273,9 +276,22 @@ class TripServiceTest {
         doThrow(new TripNotFoundException()).when(access).requireOwner(OTHER, TRIP_ID);
         catchNotFound(() -> service.delete(token(OTHER.toString()), TRIP_ID));
 
-        // an owner whose trip vanished between the delete and the lookup is still a plain 404
-        when(trips.deleteAsOwner(TRIP_ID, ME)).thenReturn(0);
+        verifyNoInteractions(trips);
+    }
+
+    @Test
+    void deleteHonoursWhatWasCommittedWhileWaitingForTheLock() {
+        // deleted while waiting
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.empty());
         catchNotFound(() -> service.delete(token(ME.toString()), TRIP_ID));
+
+        // ownership transferred while waiting: passes the first check, fails the second
+        when(trips.lockById(TRIP_ID)).thenReturn(Optional.of(TRIP_ID));
+        org.mockito.Mockito.doReturn(null).doThrow(new TripForbiddenException()).when(access).requireOwner(ME, TRIP_ID);
+        assertThatThrownBy(() -> service.delete(token(ME.toString()), TRIP_ID))
+                .isInstanceOf(TripForbiddenException.class);
+
+        verify(trips, never()).deleteAsOwner(any(), any());
     }
 
     @Test
@@ -430,7 +446,8 @@ class TripServiceTest {
         Set<String> methods = Arrays.stream(TripRepository.class.getMethods())
                 .map(Method::getName).collect(Collectors.toSet());
         assertThat(methods).containsExactlyInAnyOrder(
-                "save", "findAccessible", "findAllAccessible", "lockById", "updateAsOwner", "deleteAsOwner");
+                "save", "findAccessible", "findAllAccessible", "lockById", "updateAsOwner", "deleteAsOwner",
+                "changeOwner");
     }
 
     @Test
@@ -448,7 +465,8 @@ class TripServiceTest {
         Set<String> methods = Arrays.stream(TripMemberRepository.class.getMethods())
                 .map(Method::getName).collect(Collectors.toSet());
         assertThat(methods).containsExactlyInAnyOrder("findRole", "findMembers", "countMembers", "findMemberEmails",
-                "insertOwner", "deleteMember", "insertMemberIfRoom"); // the only writes: owner at creation, plain-member add (accept, capped), plain-member delete
+                "insertOwner", "deleteMember", "insertMemberIfRoom", "demoteOwner", "promoteMember");
+        // the only writes: owner at creation, plain-member add (accept, capped), plain-member delete, transfer swap
         assertThat(TripMemberRepository.MEMBER_LIMIT).isEqualTo(50);
     }
 }

@@ -178,6 +178,69 @@ class TripMemberControllerTest {
                 .andExpect(jsonPath("$.detail").value("Trip not found."));
     }
 
+    // ---- POST ownership
+
+    private ResultActions transfer(String tripId, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/trips/" + tripId + "/ownership").with(token(ME))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private static String target(Object userId) {
+        return "{\"userId\":\"" + userId + "\"}";
+    }
+
+    @Test
+    void transferIs204WithNoBodyAndTakesOnlyTheTargetFromTheBody() throws Exception {
+        transfer(TRIP_ID.toString(), "{\"userId\":\"" + OTHER + "\",\"role\":\"OWNER\",\"callerId\":\"" + OTHER + "\"}")
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        ArgumentCaptor<Jwt> jwt = ArgumentCaptor.forClass(Jwt.class);
+        verify(service).transferOwnership(jwt.capture(), eq(TRIP_ID), eq(OTHER));
+        assertThat(jwt.getValue().getSubject()).isEqualTo(ME.toString());
+    }
+
+    @Test
+    void transferMapsForbiddenNotFoundMemberNotFoundAndConflict() throws Exception {
+        doThrow(new TripForbiddenException()).when(service).transferOwnership(any(), any(), any());
+        problem(transfer(TRIP_ID.toString(), target(OTHER)), 403);
+
+        doThrow(new TripNotFoundException()).when(service).transferOwnership(any(), any(), any());
+        problem(transfer(TRIP_ID.toString(), target(OTHER)), 404)
+                .andExpect(jsonPath("$.detail").value("Trip not found."))
+                .andExpect(jsonPath("$.code").doesNotExist());
+
+        doThrow(new MemberNotFoundException()).when(service).transferOwnership(any(), any(), any());
+        problem(transfer(TRIP_ID.toString(), target(OTHER)), 404)
+                .andExpect(jsonPath("$.code").value("member_not_found"));
+
+        doThrow(TripConflictException.targetAlreadyOwner()).when(service).transferOwnership(any(), any(), any());
+        problem(transfer(TRIP_ID.toString(), target(OTHER)), 409)
+                .andExpect(jsonPath("$.code").value("target_already_owner"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "{", "[]", "{}", "{\"userId\":null}", "{\"userId\":7}", "{\"userId\":true}",
+        "{\"userId\":\"secret-value-xyz\"}", "{\"userId\":\"3-3-3-3-3\"}", "{\"username\":\"secret-value-xyz\"}",
+        "{\"email\":\"secret-value-xyz@example.com\"}"})
+    void transferWithoutAUsableUserIdIsA400ThatEchoesNothingAndNeverReachesTheService(String body) throws Exception {
+        problem(transfer(TRIP_ID.toString(), body), 400)
+                .andExpect(content().string(not(containsString("secret-value-xyz"))));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void transferRequiresAuthenticationAndPost() throws Exception {
+        mockMvc.perform(post("/api/v1/trips/" + TRIP_ID + "/ownership")
+                        .contentType(MediaType.APPLICATION_JSON).content(target(OTHER)))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/trips/" + TRIP_ID + "/ownership").with(token(ME)))
+                .andExpect(status().isMethodNotAllowed());
+        problem(transfer("not-a-uuid", target(OTHER)), 400)
+                .andExpect(jsonPath("$.detail").value("Invalid trip id."));
+        verifyNoInteractions(service);
+    }
+
     // ---- ids
 
     @ParameterizedTest

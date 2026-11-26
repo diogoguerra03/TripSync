@@ -315,6 +315,18 @@ class InvitationServiceTest {
         assertThatThrownBy(() -> service.list(jwt, TRIP, "garbage")).satisfies(t -> expectProblem(t, HttpStatus.NOT_FOUND, null));
     }
 
+    @Test
+    void listChecksTheRoleAgainAfterReadingSoAFormerOwnerGetsNothing() {
+        // The first check passes; ownership is transferred before the second one.
+        org.mockito.Mockito.doNothing().doThrow(new ErrorResponseException(HttpStatus.FORBIDDEN))
+                .when(trips).requireOwner(OWNER, TRIP);
+
+        assertThatThrownBy(() -> service.list(jwt, TRIP, null))
+                .satisfies(t -> expectProblem(t, HttpStatus.FORBIDDEN, null));
+
+        verify(repo).list(TRIP, true);
+    }
+
     // ---- revoke
 
     @Test

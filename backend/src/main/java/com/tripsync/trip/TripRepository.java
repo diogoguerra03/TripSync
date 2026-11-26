@@ -19,9 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Lock ordering (every code path that locks more than one thing follows it, which is what keeps the
  * feature deadlock-free): 1. the trip row ({@link #lockById}, or the row lock a DELETE/UPDATE of trips
- * takes), 2. trip_members rows. PATCH takes the trip row FOR UPDATE; a trip DELETE takes it implicitly and
- * then cascades to the member rows. Member removal and leaving lock the trip row too (phase 4.3E:
- * they also touch invitations, see {@link TripMemberService}).
+ * takes), 2. trip_members rows. PATCH and DELETE take the trip row FOR UPDATE (a DELETE then cascades to the
+ * member rows). Member removal, leaving and ownership transfer lock the trip row too (see
+ * {@link TripMemberService}). Whoever authorizes by role reads it again AFTER the lock.
  */
 public interface TripRepository extends Repository<Trip, UUID> {
 
@@ -74,10 +74,11 @@ public interface TripRepository extends Repository<Trip, UUID> {
             @Param("end") LocalDate end, @Param("description") String description);
 
     /**
-     * Deletes the trip (its member rows go with it, ON DELETE CASCADE) if the caller is its OWNER.
+     * Deletes the trip (its member rows go with it, ON DELETE CASCADE) if the caller is its OWNER. Call it
+     * only under {@link #lockById} with the role already read again: after waiting for a lock, this statement's
+     * own EXISTS can still see the roles from before the wait.
      *
-     * @return 1 if deleted, 0 if missing or the caller is not its OWNER (the caller decides 403 vs 404
-     *         afterwards with a membership lookup)
+     * @return 1 if deleted, 0 if missing or the caller is not its OWNER
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
@@ -86,6 +87,20 @@ public interface TripRepository extends Repository<Trip, UUID> {
                 SELECT 1 FROM trip_members m WHERE m.trip_id = trips.id AND m.user_id = :userId AND m.role = 'OWNER')
             """, nativeQuery = true)
     int deleteAsOwner(@Param("id") UUID id, @Param("userId") UUID userId);
+
+    /**
+     * The trips.owner_id half of an ownership transfer; the trip_members half is
+     * {@link TripMemberRepository#demoteOwner} and {@link TripMemberRepository#promoteMember}. The database
+     * checks at commit that both halves agree (trips_owner_member_fk, deferred). Moves updated_at.
+     *
+     * @return 1, or 0 if the row is gone or {@code currentOwnerId} is not its owner_id
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE trips SET owner_id = :newOwnerId, updated_at = clock_timestamp() "
+            + "WHERE id = :id AND owner_id = :currentOwnerId", nativeQuery = true)
+    int changeOwner(@Param("id") UUID id, @Param("currentOwnerId") UUID currentOwnerId,
+            @Param("newOwnerId") UUID newOwnerId);
 
     /**
      * The trips the caller is a member of (owned or joined), ordered by start date, then id (a total

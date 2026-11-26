@@ -24,6 +24,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * invitation void. Without the lock an accept and a removal could deadlock or leave the account a member.
  * Non-members are refused before any lock. The OWNER row is never matched by the delete.
  *
+ * <p>Ownership transfer is one transaction under the same lock: the caller's role is read again, then the
+ * caller is demoted, the target promoted and trips.owner_id moved. It is not a departure: invitations,
+ * departure records and everybody else's membership are not touched. Because every owner-only write reads the
+ * role again under this lock, the former owner loses those rights with the commit. A failure anywhere rolls
+ * all of it back, and the database independently refuses zero or two owners (V3).
+ *
  * <p>Leaving also asks for the caller's verified email, BEFORE the transaction (a network call, never under a
  * lock), so that their email invitations can be revoked at once. It is best effort: if verification is not
  * available the member still leaves, and the departure record still voids those invitations for them. The
@@ -85,6 +91,37 @@ public class TripMemberService {
             }
             departure.memberDeparted(tripId, targetUserId, null);
         });
+    }
+
+    /**
+     * OWNER only: the target MEMBER becomes the OWNER and the caller becomes a MEMBER.
+     *
+     * @throws TripNotFoundException missing trip or the caller is not a member
+     * @throws TripForbiddenException the caller is not (or no longer) the OWNER, e.g. lost a concurrent transfer
+     * @throws MemberNotFoundException the target is not a member (also: removed or left concurrently)
+     * @throws TripConflictException the target already is the OWNER (the caller naming themself)
+     */
+    void transferOwnership(Jwt jwt, UUID tripId, UUID targetUserId) {
+        UUID caller = TripService.subject(jwt);
+        access.requireOwner(caller, tripId);
+        transaction.executeWithoutResult(status -> {
+            lock(tripId);
+            access.requireOwner(caller, tripId);
+            TripRole targetRole = members.findRole(tripId, targetUserId).orElseThrow(MemberNotFoundException::new);
+            if (targetRole == TripRole.OWNER) {
+                throw TripConflictException.targetAlreadyOwner();
+            }
+            requireOneRow(members.demoteOwner(tripId, caller));
+            requireOneRow(members.promoteMember(tripId, targetUserId));
+            requireOneRow(trips.changeOwner(tripId, caller, targetUserId));
+        });
+    }
+
+    /** Cannot fail under the trip lock; if it ever did, the exception rolls the whole transfer back. */
+    private static void requireOneRow(int rows) {
+        if (rows != 1) {
+            throw new IllegalStateException("Ownership transfer changed an unexpected number of rows");
+        }
     }
 
     /**
