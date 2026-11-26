@@ -7,11 +7,17 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.tripsync.auth.EmailVerification;
+import com.tripsync.auth.EmailVerificationException;
+import com.tripsync.auth.VerificationThrottledException;
+import com.tripsync.auth.VerifiedEmail;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +29,9 @@ import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class TripMemberServiceTest {
 
@@ -32,13 +41,27 @@ class TripMemberServiceTest {
 
     private TripMemberRepository members;
     private TripAccess access;
+    private TripRepository trips;
+    private MemberDeparture departure;
+    private EmailVerification verification;
+    private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private TripMemberService service;
 
     @BeforeEach
     void setUp() {
         members = mock(TripMemberRepository.class);
         access = mock(TripAccess.class);
-        service = new TripMemberService(members, access);
+        trips = mock(TripRepository.class);
+        departure = mock(MemberDeparture.class);
+        verification = mock(EmailVerification.class);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(trips.lockById(TRIP)).thenReturn(Optional.of(TRIP));
+        service = new TripMemberService(members, access, trips, departure, verification,
+                new TransactionTemplate(transactions));
+    }
+
+    private void iAmAMember() {
+        when(members.findRole(TRIP, ME)).thenReturn(Optional.of(TripRole.MEMBER));
     }
 
     private static Jwt token(String subject) {
@@ -76,15 +99,32 @@ class TripMemberServiceTest {
     // ---- remove
 
     @Test
-    void ownerRemovesAMemberAfterTheOwnerCheck() {
+    void ownerRemovesAMemberUnderTheTripLockAndRecordsTheDepartureWithoutAnyEmail() {
         when(members.deleteMember(TRIP, TARGET)).thenReturn(1);
 
         service.remove(token(ME.toString()), TRIP, TARGET);
 
-        InOrder order = inOrder(access, members);
+        InOrder order = inOrder(access, trips, members, departure, transactions);
+        order.verify(access).requireOwner(ME, TRIP);
+        order.verify(trips).lockById(TRIP);
         order.verify(access).requireOwner(ME, TRIP);
         order.verify(members).deleteMember(TRIP, TARGET);
+        order.verify(departure).memberDeparted(TRIP, TARGET, null);
+        order.verify(transactions).commit(any());
         verifyNoMoreInteractions(members);
+        verifyNoInteractions(verification);
+    }
+
+    @Test
+    void aFailingCleanupRollsTheRemovalBack() {
+        when(members.deleteMember(TRIP, TARGET)).thenReturn(1);
+        doThrow(new IllegalStateException("boom")).when(departure).memberDeparted(TRIP, TARGET, null);
+
+        assertThatThrownBy(() -> service.remove(token(ME.toString()), TRIP, TARGET))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(transactions).rollback(any());
+        verify(transactions, never()).commit(any());
     }
 
     @Test
@@ -127,32 +167,64 @@ class TripMemberServiceTest {
     // ---- leave
 
     @Test
-    void aMemberLeavesWithOneStatementAndNoOwnerCheck() {
+    void aMemberVerifiesFirstThenLeavesUnderTheLockWithTheVerifiedEmail() {
+        iAmAMember();
+        when(verification.verify("t", ME)).thenReturn(new VerifiedEmail(ME, " Me@Example.COM "));
         when(members.deleteMember(TRIP, ME)).thenReturn(1);
 
         service.leave(token(ME.toString()), TRIP);
 
-        verify(members).deleteMember(TRIP, ME);
-        verifyNoMoreInteractions(members);
+        InOrder order = inOrder(verification, trips, members, departure);
+        order.verify(verification).verify("t", ME);
+        order.verify(trips).lockById(TRIP);
+        order.verify(members).deleteMember(TRIP, ME);
+        order.verify(departure).memberDeparted(TRIP, ME, "me@example.com");
         verifyNoInteractions(access);
     }
 
     @Test
-    void theOwnerCannotLeave() {
-        when(members.deleteMember(TRIP, ME)).thenReturn(0);
+    void leavingDoesNotDependOnVerification() {
+        iAmAMember();
+        when(members.deleteMember(TRIP, ME)).thenReturn(1);
+        for (RuntimeException unavailable : new RuntimeException[] {
+            new EmailVerificationException(EmailVerificationException.Reason.UNAVAILABLE),
+            mock(VerificationThrottledException.class)}) {
+            doThrow(unavailable).when(verification).verify("t", ME);
+            service.leave(token(ME.toString()), TRIP);
+        }
+        // An answer for somebody else is not trusted either.
+        reset(verification);
+        when(verification.verify("t", ME)).thenReturn(new VerifiedEmail(TARGET, "other@example.com"));
+        service.leave(token(ME.toString()), TRIP);
+
+        verify(departure, times(3)).memberDeparted(TRIP, ME, null);
+    }
+
+    @Test
+    void theOwnerCannotLeaveAndIsNotVerified() {
         when(members.findRole(TRIP, ME)).thenReturn(Optional.of(TripRole.OWNER));
 
         assertThatThrownBy(() -> service.leave(token(ME.toString()), TRIP))
                 .isInstanceOfSatisfying(TripConflictException.class,
                         e -> assertThat(e.getBody().getDetail()).isEqualTo("The trip owner cannot leave the trip."));
+        verifyNoInteractions(verification, departure, trips);
     }
 
     @Test
-    void aNonMemberIncludingARepeatedLeaveGetsTheTripNotFound404() {
-        when(members.deleteMember(TRIP, ME)).thenReturn(0);
+    void aNonMemberGetsTheTripNotFound404AndIsNotVerified() {
         when(members.findRole(TRIP, ME)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.leave(token(ME.toString()), TRIP)).isInstanceOf(TripNotFoundException.class);
+        verifyNoInteractions(verification, departure, trips);
+    }
+
+    @Test
+    void losingTheMembershipWhileWaitingForTheLockIsA404WithNoCleanup() {
+        when(members.findRole(TRIP, ME)).thenReturn(Optional.of(TripRole.MEMBER), Optional.empty());
+        when(members.deleteMember(TRIP, ME)).thenReturn(0);
+
+        assertThatThrownBy(() -> service.leave(token(ME.toString()), TRIP)).isInstanceOf(TripNotFoundException.class);
+        verifyNoInteractions(departure);
     }
 
     @Test
@@ -160,7 +232,7 @@ class TripMemberServiceTest {
         assertThatThrownBy(() -> service.list(token("nope"), TRIP)).isInstanceOf(BadCredentialsException.class);
         assertThatThrownBy(() -> service.remove(token(null), TRIP, TARGET)).isInstanceOf(BadCredentialsException.class);
         assertThatThrownBy(() -> service.leave(token("nope"), TRIP)).isInstanceOf(BadCredentialsException.class);
-        verifyNoInteractions(members, access);
+        verifyNoInteractions(members, access, verification, departure);
         verify(members, never()).deleteMember(any(), any());
     }
 }

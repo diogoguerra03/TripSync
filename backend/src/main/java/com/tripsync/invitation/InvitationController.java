@@ -47,7 +47,8 @@ import org.springframework.web.bind.annotation.RestController;
  *        and calls the notifier; NO email is delivered in this phase (no provider installed).
  *        400 bad id | 403 MEMBER | 404 trip (missing / not a member) or "Invitation not found." (no such
  *        invitation IN THIS TRIP) | 409 code invitation_not_pending (revoked, accepted, declined, expired,
- *        pending-but-past-expiry: nothing is written)
+ *        pending-but-past-expiry: nothing is written) | 409 code invitation_not_resendable (a PENDING
+ *        user-bound invitation: nothing is written or notified)
  *        429 code resend_cooldown (+ Retry-After: seconds until lastSentAt + 60 s) | hourly_limit_reached
  *        (+ Retry-After: until the count of send events drops below 30; creations and resends share the limit)
  * InvitationResponse: { id, tripId, inviteeType (EMAIL|USER), inviteeEmail (normalized; null when USER),
@@ -61,6 +62,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 404 user_not_found                                         owner create by username
  * 409 already_member | already_pending | trip_full          owner create (accept: trip_full)
  * 409 invitation_not_pending                                 owner revoke / resend on a non-open invitation
+ * 409 invitation_not_resendable                              owner resend of a user-bound invitation
  * 409 invitation_state_changed                               invitee accept/decline lost a race or hit a concurrency failure
  * 410 invitation_expired | _revoked | _declined | _already_used   invitee side only (terminal states)
  * 429 username_throttled (Retry-After)                       owner create by username (shared with username claim/change)

@@ -38,12 +38,23 @@ public class InvitationRepository {
             FROM trip_invitations i CROSS JOIN (SELECT clock_timestamp() AS ts OFFSET 0) c
             """;
 
+    /**
+     * An invitation (alias i) that existed when the account {@code :userId} last left or was removed from its
+     * trip. For that account (and only for it): while PENDING it counts as REVOKED, and whatever its status it no
+     * longer shows anything about the trip.
+     */
+    private static final String VOIDED_BY_DEPARTURE = "EXISTS (SELECT 1 FROM trip_departures d "
+            + "WHERE d.trip_id = i.trip_id AND d.user_id = :userId AND i.created_at <= d.departed_at)";
+
     /** The invitee's view: whitelisted columns only (no trip id/description/owner, no inviter id/email). */
     private static final String INVITEE_SELECT = """
             SELECT i.id,
-                CASE WHEN i.status = 'PENDING' AND i.expires_at <= c.ts THEN 'EXPIRED' ELSE i.status END AS status,
+                CASE WHEN i.status = 'PENDING' AND\s""" + VOIDED_BY_DEPARTURE + """
+             THEN 'REVOKED'
+                    WHEN i.status = 'PENDING' AND i.expires_at <= c.ts THEN 'EXPIRED' ELSE i.status END AS status,
                 i.created_at, i.expires_at, t.name AS trip_name, t.destination_city, t.destination_country,
-                t.start_date, t.end_date, u.display_name AS inviter_name
+                t.start_date, t.end_date, u.display_name AS inviter_name, """ + VOIDED_BY_DEPARTURE + """
+             AS departed
             FROM trip_invitations i CROSS JOIN (SELECT clock_timestamp() AS ts OFFSET 0) c
             JOIN trips t ON t.id = i.trip_id
             JOIN users u ON u.id = i.invited_by
@@ -244,17 +255,19 @@ public class InvitationRepository {
 
     /**
      * The caller's PENDING, not expired invitations, newest first (created_at DESC, id), at most {@code limit}
-     * (served by trip_invitations_pending_invitee_idx). Joins only the whitelisted trip columns and the inviter's
+     * (partial indexes: trip_invitations_pending_invitee_idx for the email, trip_invitations_pending_invitee_user_idx for
+     * the user id). Joins only the whitelisted trip columns and the inviter's
      * display name. No write.
      */
     List<InviteeInvitation> findPendingFor(String email, UUID userId, int limit) {
         return jdbc.sql(INVITEE_SELECT
                 + "WHERE (i.invitee_email = :email OR i.invitee_user_id = :userId) AND i.status = 'PENDING' AND i.expires_at > c.ts "
+                + "AND NOT " + VOIDED_BY_DEPARTURE + " "
                 + "ORDER BY i.created_at DESC, i.id LIMIT :limit")
                 .param("email", email).param("userId", userId).param("limit", limit).query(InvitationRepository::mapInvitee).list();
     }
 
-    /** One invitation of this email in ANY status; empty for an unknown id and for another account's id alike. */
+    /** One invitation of this email or user id in ANY status; empty for an unknown id and for another account's id alike. */
     Optional<InviteeInvitation> findFor(UUID id, String email, UUID userId) {
         return jdbc.sql(INVITEE_SELECT + "WHERE i.id = :id AND (i.invitee_email = :email OR i.invitee_user_id = :userId)")
                 .param("id", id).param("email", email).param("userId", userId).query(InvitationRepository::mapInvitee).optional();
@@ -272,9 +285,10 @@ public class InvitationRepository {
      * changed while waiting is re-evaluated, so the values are those committed before the lock was granted.
      */
     Optional<LockedInvitation> lockFor(UUID id, UUID tripId, String email, UUID userId) {
-        return jdbc.sql("SELECT id, trip_id, status, expires_at <= clock_timestamp() AS expired, accepted_by "
-                + "FROM trip_invitations WHERE id = :id AND trip_id = :tripId "
-                + "AND (invitee_email = :email OR invitee_user_id = :userId) FOR UPDATE")
+        return jdbc.sql("SELECT i.id, i.trip_id, CASE WHEN i.status = 'PENDING' AND " + VOIDED_BY_DEPARTURE
+                + " THEN 'REVOKED' ELSE i.status END AS status, i.expires_at <= clock_timestamp() AS expired, i.accepted_by "
+                + "FROM trip_invitations i WHERE i.id = :id AND i.trip_id = :tripId "
+                + "AND (i.invitee_email = :email OR i.invitee_user_id = :userId) FOR UPDATE")
                 .param("id", id).param("tripId", tripId).param("email", email).param("userId", userId)
                 .query((rs, row) -> new LockedInvitation(rs.getObject("id", UUID.class),
                         rs.getObject("trip_id", UUID.class), InvitationStatus.valueOf(rs.getString("status")),
@@ -284,7 +298,7 @@ public class InvitationRepository {
 
     /**
      * PENDING and not expired -> ACCEPTED by {@code userId}; responded_at as for revoke. Scoped by id, trip and the
-     * invitee's verified email like the lock that precedes it. @return 1, or 0 if not open.
+     * invitee (verified email or user id) like the lock that precedes it. @return 1, or 0 if not open.
      */
     int markAccepted(UUID id, UUID tripId, String email, UUID userId) {
         return jdbc.sql("""
@@ -305,7 +319,7 @@ public class InvitationRepository {
     }
 
     private static InviteeInvitation mapInvitee(ResultSet rs, int row) throws SQLException {
-        return new InviteeInvitation(
+        InviteeInvitation view = new InviteeInvitation(
                 rs.getObject("id", UUID.class),
                 InvitationStatus.valueOf(rs.getString("status")),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
@@ -316,14 +330,18 @@ public class InvitationRepository {
                 rs.getObject("start_date", java.time.LocalDate.class),
                 rs.getObject("end_date", java.time.LocalDate.class),
                 rs.getString("inviter_name"));
+        // A departed member must not read the trip's current details through an old invitation.
+        return rs.getBoolean("departed") ? view.withoutPrivateDetails() : view;
     }
 
     /**
-     * Revokes the other open invitations of this trip that the account could still accept: bound to its user id,
-     * or to its verified email (never users.email, never a username). Run it after {@link #markAccepted}, in the
-     * same transaction under the trip lock: the accepted row is no longer PENDING, so it is not matched. Rows
-     * already past expiry cannot be accepted and are left to the lazy EXPIRED flip. No send event.
+     * Revokes the open invitations of this trip that are certainly the account's: bound to its user id, or to its
+     * verified email (never users.email, never a username). Run under the trip lock, in the transaction that
+     * accepted another one (after {@link #markAccepted}: the accepted row is no longer PENDING, so it is not
+     * matched) or that removed the member. Rows already past expiry cannot be accepted and are left to the lazy
+     * EXPIRED flip. No send event.
      *
+     * @param email the verified email, or null to match by user id only
      * @return how many were revoked
      */
     int revokeOtherPendingFor(UUID tripId, String email, UUID userId) {
@@ -332,6 +350,15 @@ public class InvitationRepository {
                 WHERE trip_id = :tripId AND (invitee_email = :email OR invitee_user_id = :userId)
                     AND status = 'PENDING' AND expires_at > clock_timestamp()
                 """).param("tripId", tripId).param("email", email).param("userId", userId).update();
+    }
+
+    /** Remembers (or moves forward) when this account last departed from the trip. Under the trip lock. */
+    void recordDeparture(UUID tripId, UUID userId) {
+        jdbc.sql("""
+                INSERT INTO trip_departures (trip_id, user_id, departed_at) VALUES (:tripId, :userId, clock_timestamp())
+                ON CONFLICT (trip_id, user_id)
+                DO UPDATE SET departed_at = GREATEST(trip_departures.departed_at, EXCLUDED.departed_at)
+                """).param("tripId", tripId).param("userId", userId).update();
     }
 
     private static Invitation map(ResultSet rs, int row) throws SQLException {

@@ -13,7 +13,7 @@ record InviteeInvitation(UUID id, InvitationStatus status, Instant createdAt, In
         String destinationCity, String destinationCountry, LocalDate startDate, LocalDate endDate,
         String inviterDisplayName) {
 
-    /** Only id, status, createdAt and expiresAt (REVOKED previews): trip and inviter details are null. */
+    /** Only id, status, createdAt and expiresAt (REVOKED previews, departed members): trip and inviter details are null. */
     InviteeInvitation withoutPrivateDetails() {
         return new InviteeInvitation(id, status, createdAt, expiresAt, null, null, null, null, null, null);
     }

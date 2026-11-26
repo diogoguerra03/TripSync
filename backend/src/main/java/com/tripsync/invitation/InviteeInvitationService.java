@@ -45,8 +45,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <h2>Accept / decline: one transaction (READ COMMITTED), lock order trip row, invitation row, member rows</h2>
  * (A successful accept then updates the account's other invitation rows; every writer of invitations holds the
  * trip lock, so that cannot deadlock.)
- * (a) unlocked read of the trip id by (id, verified email), none: 404; (b) lock the trip row (gone: the same
- * 404, never "Trip not found."); (c) lock the invitation row by (id, trip, email) and read it again under the
+ * (a) unlocked read of the trip id by (id, verified email or user id), none: 404; (b) lock the trip row (gone: the same
+ * 404, never "Trip not found."); (c) lock the invitation row by (id, trip, email or user id) and read it again under the
  * lock (none: 404); (d) decide on the EFFECTIVE status (PENDING past expires_at is EXPIRED):
  *
  * <pre>
@@ -79,8 +79,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>Concurrency: owner create/revoke, accept and decline of one trip all take the trip row lock first, so
  * they are serialised per trip; the member cap is counted and inserted in one statement under that lock;
- * leave/remove only delete a member row (no trip lock), which can only lower the count. Everything that can
- * race resolves to exactly one winner.
+ * leave/remove take the same lock (phase 4.3E). Everything that can race resolves to exactly one winner.
+ *
+ * <p>Departed members: an invitation that already existed when the caller left or was removed from its trip is
+ * REVOKED for them (derived from trip_departures: hidden from the list, preview without private details,
+ * accept/decline 410 invitation_revoked, nothing written). A newer invitation works.
  *
  * <p>Throttling: {@code verification} is the throttled decorator ({@code ThrottledEmailVerification}), so every
  * call above is subject to the per-user and global limits BEFORE the outbound call and before any database work;

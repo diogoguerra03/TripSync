@@ -4,7 +4,8 @@ import java.util.UUID;
 
 /**
  * Decorator that puts {@link EmailVerificationThrottle} in front of EVERY {@link EmailVerification} call, i.e. of
- * all four invitee endpoints, BEFORE the outbound Supabase request and before any database work (the caller
+ * all four invitee endpoints, of PUT /me/username and of leaving a trip, BEFORE the outbound Supabase request and
+ * before any database work (the caller
  * verifies first, see InviteeInvitationService). It is also applied to the dev "not configured" verifier, where
  * it is harmless.
  *

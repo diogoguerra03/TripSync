@@ -41,7 +41,7 @@ tripsync:
       connect-timeout: 2s   # allowed 100ms..10s
       read-timeout: 3s      # overall deadline of the call, allowed 100ms..10s
       max-response-bytes: 65536   # allowed 1024..1048576
-      # Local throttle applied BEFORE every outbound Supabase verification (all invitee endpoints). Violations answer
+      # Local throttle applied BEFORE every outbound Supabase verification (invitee endpoints, PUT /me/username, trip leave). Violations answer
       # 429 verification_throttled + Retry-After. Counters are PER INSTANCE: N backend instances allow N times these
       # limits (no shared store). Bounds are validated at startup; besides the individual bounds below,
       # per-user-per-minute x max-tracked-users must not exceed 1000000 (worst case roughly 25-50 MB of timestamps).

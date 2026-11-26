@@ -1,35 +1,52 @@
 package com.tripsync.trip;
 
+import com.tripsync.auth.EmailRules;
+import com.tripsync.auth.EmailVerification;
+import com.tripsync.auth.EmailVerificationException;
+import com.tripsync.auth.VerificationThrottledException;
+import com.tripsync.auth.VerifiedEmail;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Membership operations. Authorization decisions are made here through {@link TripAccess} (or by the
  * membership predicate of the statement itself), never by the controller, and every rule is: non-member ==
  * missing trip == 404 with identical bodies; a member without the needed role == 403.
  *
- * <p>No ambient transaction and no explicit lock. Removing a member is ONE atomic row-level statement
- * ({@link TripMemberRepository#deleteMember}), which is what makes the races safe without locking the trip:
- * two concurrent removals of the same row (leave vs owner removal, or two removals) serialise on the row
- * lock and exactly one gets 1, the other gets 0 and answers 404; a removal racing with the deletion of the
- * trip serialises on the member row (the trip's cascade waits for it, or the removal finds 0 rows) and
- * never fails; the OWNER row can never be matched by it, and the owner's role cannot change while the trip
- * exists, so the owner check made before the delete cannot go stale. Revocation is immediate: the next
- * membership read is a new statement. Should an operation ever need the trip row too, the lock ordering of
- * {@link TripRepository} applies (trip row first, then member rows).
+ * <p>Removing and leaving are one transaction each (READ COMMITTED): lock the TRIP ROW, delete the member row,
+ * then let {@link MemberDeparture} deal with what that account was invited to. Lock order as everywhere (trip
+ * row, then invitation and member rows), so they are serialised with invitation create, accept and decline of
+ * the trip: an accept that runs first is seen and undone by the removal; one that runs after finds its older
+ * invitation void. Without the lock an accept and a removal could deadlock or leave the account a member.
+ * Non-members are refused before any lock. The OWNER row is never matched by the delete.
+ *
+ * <p>Leaving also asks for the caller's verified email, BEFORE the transaction (a network call, never under a
+ * lock), so that their email invitations can be revoked at once. It is best effort: if verification is not
+ * available the member still leaves, and the departure record still voids those invitations for them. The
+ * owner removing someone has no such email and none is guessed.
  */
 @Service
 public class TripMemberService {
 
     private final TripMemberRepository members;
     private final TripAccess access;
+    private final TripRepository trips;
+    private final MemberDeparture departure;
+    private final EmailVerification verification;
+    private final TransactionTemplate transaction;
 
-    TripMemberService(TripMemberRepository members, TripAccess access) {
+    TripMemberService(TripMemberRepository members, TripAccess access, TripRepository trips,
+            MemberDeparture departure, EmailVerification verification, TransactionTemplate transaction) {
         this.members = members;
         this.access = access;
+        this.trips = trips;
+        this.departure = departure;
+        this.verification = verification;
+        this.transaction = transaction;
     }
 
     /**
@@ -55,14 +72,19 @@ public class TripMemberService {
      * @throws TripConflictException the target is the OWNER (including the owner removing themself)
      */
     void remove(Jwt jwt, UUID tripId, UUID targetUserId) {
-        access.requireOwner(TripService.subject(jwt), tripId);
-        if (members.deleteMember(tripId, targetUserId) == 1) {
-            return;
-        }
-        if (members.findRole(tripId, targetUserId).isPresent()) {
-            throw TripConflictException.ownerCannotBeRemoved(); // only the OWNER row survives deleteMember
-        }
-        throw new MemberNotFoundException();
+        UUID caller = TripService.subject(jwt);
+        access.requireOwner(caller, tripId);
+        transaction.executeWithoutResult(status -> {
+            lock(tripId);
+            access.requireOwner(caller, tripId);
+            if (members.deleteMember(tripId, targetUserId) != 1) {
+                if (members.findRole(tripId, targetUserId).isPresent()) {
+                    throw TripConflictException.ownerCannotBeRemoved(); // only the OWNER row survives deleteMember
+                }
+                throw new MemberNotFoundException();
+            }
+            departure.memberDeparted(tripId, targetUserId, null);
+        });
     }
 
     /**
@@ -73,12 +95,36 @@ public class TripMemberService {
      */
     void leave(Jwt jwt, UUID tripId) {
         UUID caller = TripService.subject(jwt);
-        if (members.deleteMember(tripId, caller) == 1) {
-            return;
-        }
-        if (members.findRole(tripId, caller).isPresent()) {
+        requireMayLeave(tripId, caller); // before verifying: outsiders and the owner cost no verification
+        String email = verifiedEmailIfAvailable(jwt, caller);
+        transaction.executeWithoutResult(status -> {
+            lock(tripId);
+            if (members.deleteMember(tripId, caller) != 1) {
+                requireMayLeave(tripId, caller);
+                throw new TripNotFoundException();
+            }
+            departure.memberDeparted(tripId, caller, email);
+        });
+    }
+
+    private void requireMayLeave(UUID tripId, UUID caller) {
+        TripRole role = members.findRole(tripId, caller).orElseThrow(TripNotFoundException::new);
+        if (role == TripRole.OWNER) {
             throw TripConflictException.ownerCannotLeave();
         }
-        throw new TripNotFoundException();
+    }
+
+    private void lock(UUID tripId) {
+        trips.lockById(tripId).orElseThrow(TripNotFoundException::new);
+    }
+
+    /** The caller's verified, normalized email, or null. Leaving never depends on it. */
+    private String verifiedEmailIfAvailable(Jwt jwt, UUID caller) {
+        try {
+            VerifiedEmail answer = verification.verify(jwt.getTokenValue(), caller);
+            return answer != null && caller.equals(answer.userId()) ? EmailRules.normalizeOrNull(answer.email()) : null;
+        } catch (EmailVerificationException | VerificationThrottledException e) {
+            return null;
+        }
     }
 }

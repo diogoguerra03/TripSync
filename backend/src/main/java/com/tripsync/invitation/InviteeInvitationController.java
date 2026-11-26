@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The invitee's own invitations. Every endpoint needs a valid JWT (401 from the security chain) AND an email that
  * Supabase confirms for it (see {@link InviteeInvitationService}); an invitation is only reachable through the
- * verified email, so another account's id is exactly as 404 as an unknown one. A malformed id is a generic 400
+ * verified email OR the immutable user id it is bound to, so another account's id is exactly as 404 as an unknown one.
+ * A malformed id is a generic 400
  * (parsed before verification: no secret is involved). Request bodies are ignored.
  *
  * <pre>
@@ -34,7 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
  *      startDate, endDate }, invitedBy { displayName } }
  *      status REVOKED (GET {id} only; the list is PENDING only): the private preview is hidden, the body is just
  *      { id, status: "REVOKED", createdAt, expiresAt } and the keys "trip" and "invitedBy" are OMITTED. Clients
- *      must treat trip/invitedBy as optional. PENDING/ACCEPTED/DECLINED/EXPIRED keep trip and invitedBy.
+ *      must treat trip/invitedBy as optional. PENDING/ACCEPTED/DECLINED/EXPIRED keep trip and invitedBy, except
+ *      that they are omitted, for any status, once the caller has left or been removed after its creation.
  * </pre>
  */
 @RestController

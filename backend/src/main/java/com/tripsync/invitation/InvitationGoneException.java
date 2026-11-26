@@ -5,8 +5,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
 
 /**
- * 410 problem+json with a machine-readable {@code code}: the invitation EXISTS for the caller's verified email
- * but can no longer be accepted/declined. One scheme for every terminal state: 410 Gone with code
+ * 410 problem+json with a machine-readable {@code code}: the invitation EXISTS for the caller (verified email or
+ * bound user id) but can no longer be accepted/declined. One scheme for every terminal state: 410 Gone with code
  * invitation_expired | invitation_revoked | invitation_declined | invitation_already_used. (409 is kept for
  * conflicts on the trip, e.g. trip_full, and for invitation_state_changed.) Only ever raised for the caller's
  * own invitation, so the code reveals nothing to a third party. No id, email or trip data in the message.

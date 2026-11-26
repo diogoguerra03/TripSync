@@ -13,7 +13,8 @@ import java.util.UUID;
  * <p>REVOKED: the owner withdrew the invitation, so the private preview is hidden. The JSON then has ONLY
  * {@code id, status:"REVOKED", createdAt, expiresAt}; the {@code trip} and {@code invitedBy} keys are OMITTED
  * (not null) thanks to {@code NON_NULL}. Clients must treat both as optional and render a status-only card for
- * REVOKED. Every other status (PENDING, ACCEPTED, DECLINED, EXPIRED) keeps the full preview.
+ * REVOKED. Every other status (PENDING, ACCEPTED, DECLINED, EXPIRED) keeps the full preview, except for an
+ * account that left or was removed after the invitation was created: those keys are omitted for it too.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record InviteeInvitationResponse(UUID id, String status, Instant createdAt, Instant expiresAt, TripPreview trip,
@@ -27,7 +28,8 @@ public record InviteeInvitationResponse(UUID id, String status, Instant createdA
     }
 
     static InviteeInvitationResponse from(InviteeInvitation i) {
-        if (i.status() == InvitationStatus.REVOKED) {
+        // No trip name: the preview was withheld (a departed member), whatever the status.
+        if (i.status() == InvitationStatus.REVOKED || i.tripName() == null) {
             return new InviteeInvitationResponse(i.id(), i.status().name(), i.createdAt(), i.expiresAt(), null, null);
         }
         return new InviteeInvitationResponse(i.id(), i.status().name(), i.createdAt(), i.expiresAt(),

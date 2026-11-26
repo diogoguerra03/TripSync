@@ -27,6 +27,9 @@ import org.springframework.web.bind.annotation.RestController;
  *                                            | 409 the OWNER cannot leave | 400 bad id
  * </pre>
  *
+ * Both are one transaction under the trip lock that also voids the invitations the account could otherwise use to
+ * come back (see {@link TripMemberService}). Leaving takes nothing but the session: who leaves is the JWT subject.
+ *
  * Ids are parsed strictly (canonical 8-4-4-4-12 UUID) and a bad one is a generic 400 that does not echo it.
  */
 @RestController

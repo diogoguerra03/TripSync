@@ -20,8 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Lock ordering (every code path that locks more than one thing follows it, which is what keeps the
  * feature deadlock-free): 1. the trip row ({@link #lockById}, or the row lock a DELETE/UPDATE of trips
  * takes), 2. trip_members rows. PATCH takes the trip row FOR UPDATE; a trip DELETE takes it implicitly and
- * then cascades to the member rows. Member removal and leaving touch a single trip_members row in one
- * statement and never lock the trip row (they do not need to: see {@link TripMemberRepository}).
+ * then cascades to the member rows. Member removal and leaving lock the trip row too (phase 4.3E:
+ * they also touch invitations, see {@link TripMemberService}).
  */
 public interface TripRepository extends Repository<Trip, UUID> {
 
