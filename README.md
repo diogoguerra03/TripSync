@@ -75,8 +75,9 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 - **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
-owner cannot leave (there is no ownership transfer yet). Known limitations and what is deferred are listed in
-[PLAN.md](PLAN.md), section 6.
+owner can transfer ownership to an existing member and then becomes a member; nobody is removed by a transfer, and a
+trip always has exactly one owner. The owner cannot leave without transferring first. Known limitations and what is
+deferred are listed in [PLAN.md](PLAN.md), section 6.
 
 ## Makefile shortcuts
 

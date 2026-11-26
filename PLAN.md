@@ -222,7 +222,7 @@ tripsync/
 
 ### Limitações conhecidas (Fase 4.3A)
 
-- Sem transferência de propriedade: o `OWNER` é o criador e a sua linha em `trip_members` não pode ser removida nem alterada (constraint diferida `trips_owner_member_fk`).
+- A linha `OWNER` em `trip_members` não pode ser removida e só muda numa transferência de propriedade (Fase 4.3F); a constraint diferida `trips_owner_member_fk` mantém-na coerente com `trips.owner_id`.
 - Apagar contas exige uma política futura de propriedade + chaves estrangeiras: `trips.owner_id`, `trip_members.user_id` e `trip_invitations.invitee_user_id` (tal como `invited_by` e `accepted_by`) referenciam `users` sem cascade.
 - Máximo de 50 membros por viagem, dono incluído. O limite é imposto de forma transacional ao aceitar (sob o lock da linha da viagem, dono incluído); o limite da listagem `GET /trips/{id}/members` é o mesmo valor (`MEMBER_LIMIT`), pelo que nunca trunca.
 - `GET /trips` devolve no máximo 200 viagens (sem paginação).
@@ -287,7 +287,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 ### Fase 4.3E — Ciclo de vida dos membros (implementada)
 
 - Um `MEMBER` pode sair da viagem (`POST /trips/{tripId}/leave`) e o `OWNER` pode remover um `MEMBER` (`DELETE /trips/{tripId}/members/{userId}`), com confirmação na app. O acesso termina de imediato.
-- O `OWNER` não pode sair nem ser removido: continua dono até apagar a viagem (a transferência de propriedade é futura).
+- O `OWNER` não pode sair nem ser removido: continua dono até apagar a viagem ou transferir a propriedade (Fase 4.3F).
 - Remover/sair é uma única transação sob o lock da linha da viagem (a mesma ordem de criar e aceitar convites): apaga a linha do membro, regista a saída em `trip_departures` e revoga os convites pendentes que são certamente dessa conta (ligados ao `userId` e, ao **sair**, ao email verificado ao vivo). `users.email` nunca é usado; ao remover não existe email fiável do removido e nenhum é adivinhado. A verificação ao sair é de melhor esforço: se estiver indisponível, a saída acontece na mesma.
 - **Um convite que já existia no momento da saída não volta a servir a essa conta**, seja qual for o email: para ela conta como revogado (não aparece na caixa e, se estava pendente, aceitar/recusar responde `410 invitation_revoked`); a pré-visualização de qualquer convite anterior à saída, em qualquer estado, deixa de mostrar dados da viagem. Voltar exige um convite **novo**; não é um bloqueio permanente.
 - A libertação do lugar conta de imediato para o limite de 50 membros. Não há eventos de envio nem notificações.
@@ -298,6 +298,17 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - A regra é por conta: a mesma pessoa com outra conta pode usar um convite pendente para o email dessa outra conta.
 - Saídas anteriores à V8 não são conhecidas.
 - **Deploy da V8:** aditiva, mas atualizar todas as instâncias em conjunto; uma instância antiga remove sem lock nem registo e aceita sem os respeitar. Reverter perde a proteção. O backend é publicado antes do frontend.
+
+### Fase 4.3F — Transferência de propriedade (implementada)
+
+- O `OWNER` pode transferir a propriedade para um `MEMBER` atual (`POST /trips/{tripId}/ownership` com `{"userId": "..."}`, `204`), com confirmação na app. O antigo dono passa a `MEMBER` e pode depois sair da viagem. Ninguém é removido; convites, registos de saída e restantes membros não mudam e não há notificações.
+- Há sempre exatamente um `OWNER`: a troca (os dois papéis e `trips.owner_id`) é uma única transação sob o lock da linha da viagem, e a base de dados (V3: índice único parcial e FK diferida) recusa zero ou dois donos. Sem migração nova.
+- Erros: `403` quem chama não é (ou já não é) o dono; `404` viagem inacessível, ou alvo que não é membro (`code: member_not_found`); `409 target_already_owner`.
+- Apagar a viagem passa a obter o lock da linha e a reler o papel: com a instrução única anterior, um `DELETE` do antigo dono à espera de uma transferência apagava a viagem.
+- Os convites pendentes criados pelo antigo dono continuam válidos e mostram o nome de quem os criou.
+- Na app, o ecrã de editar a viagem é só do dono (também por ligação direta). Uma cópia em cache que diga "dono" mostra logo o formulário, mas só se pode guardar depois de o servidor confirmar; quem não é, ou deixa de ser, dono não consegue guardar. Um `403` ao guardar ou apagar volta a ler a viagem e os membros.
+- Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
+- **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
 ---
 
@@ -318,6 +329,7 @@ POST   /trips/{tripId}/archive
 GET    /trips/{tripId}/members
 DELETE /trips/{tripId}/members/{userId}
 POST   /trips/{tripId}/leave
+POST   /trips/{tripId}/ownership
 POST   /trips/{tripId}/invitations
 GET    /trips/{tripId}/invitations
 DELETE /trips/{tripId}/invitations/{invitationId}
