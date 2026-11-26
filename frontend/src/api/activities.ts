@@ -156,6 +156,31 @@ export async function updateActivity(
   );
 }
 
+/**
+ * The order of the activities without a time of one day (`date: null`: the unscheduled ones). The
+ * ids must be all of that group.
+ */
+export type ReorderInput = { date: string | null; activityIds: string[] };
+
+/** PUT: 204. A group that changed meanwhile answers 409 `itinerary_changed`. Never retried. */
+export async function reorderActivities(
+  tripId: string,
+  input: ReorderInput,
+  expectUserId: string,
+): Promise<void> {
+  await withDeadline(
+    (signal) =>
+      apiFetch<unknown>(`${base(tripId)}/order`, {
+        method: 'PUT',
+        json: input,
+        signal,
+        expectUserId,
+      }),
+    undefined,
+    ACTIVITY_WRITE_DEADLINE_MS,
+  );
+}
+
 /** DELETE: 204, no body, no version. Never retried. */
 export async function deleteActivity(
   tripId: string,

@@ -1,12 +1,21 @@
-import { useLayoutEffect, useRef, type ComponentRef } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, type ComponentRef } from 'react';
+import {
+  ActivityIndicator,
+  BackHandler,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 
 import { ACTIVITY_STATUSES, type ActivityDto, type ActivityStatus } from '@/api/activities';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
-import { MenuList } from '@/components/MenuList';
+import { MenuList, type MenuOption } from '@/components/MenuList';
 import { Text } from '@/components/Text';
 import { useWebBusy } from '@/components/useWebBusy';
+import type { IsoParts } from '@/features/trips/dates';
+import { DatePickerPanel } from '@/features/trips/DateField';
 import { formatShortDate } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
@@ -29,13 +38,25 @@ type ActivityCardProps = {
   /** Which of this card's menus is open. The section holds it: one menu at a time. */
   menu: ActivityMenu | null;
   onMenu: (menu: ActivityMenu | null) => void;
+  /** An order is being saved: no scheduling or reordering can be started meanwhile. */
+  schedulingBlocked: boolean;
+  /** Move to another day (or schedule): the section opens `picker`. */
+  onSchedule: (activity: ActivityDto) => void;
+  onUnschedule: (activity: ActivityDto) => void;
+  /** Manual order; absent where there is nowhere to go, and for timed activities. */
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  /** The day picker, when this card shows it: the days that can be chosen. */
+  picker: { min: IsoParts; max: IsoParts } | null;
+  onPickDate: (activity: ActivityDto, date: string) => void;
+  onCancelPick: () => void;
 };
 
 export type ActivityMenu = 'status' | 'actions';
 
 /**
  * One activity on a compact row: its time first, then what and where, its status (a selector) and
- * an overflow menu with Edit and Delete.
+ * an overflow menu: edit, schedule, manual order and delete.
  */
 export function ActivityCard({
   activity,
@@ -48,6 +69,14 @@ export function ActivityCard({
   onRemovedWithFocus,
   menu,
   onMenu,
+  schedulingBlocked,
+  onSchedule,
+  onUnschedule,
+  onMoveUp,
+  onMoveDown,
+  picker,
+  onPickDate,
+  onCancelPick,
 }: ActivityCardProps) {
   const { title, startTime, endTime, locationName, status } = activity;
   const category = CATEGORY[activity.category];
@@ -77,6 +106,79 @@ export function ActivityCard({
     };
   }, []);
   const toggle = (which: ActivityMenu) => onMenu(menu === which ? null : which);
+
+  /** Web: the day picker is about to close: its focus goes back to the button that led to it. */
+  function backToActions() {
+    if (Platform.OS !== 'web') return;
+    const button = actionsButton.current as unknown as {
+      focus?: (options: { preventScroll: boolean }) => void;
+    } | null;
+    button?.focus?.({ preventScroll: true });
+  }
+
+  // Android Back closes the day picker before it leaves the page.
+  const picking = picker !== null;
+  const cancelPick = useRef(onCancelPick);
+  useEffect(() => {
+    cancelPick.current = onCancelPick;
+  });
+  useEffect(() => {
+    if (!picking || Platform.OS === 'web') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      cancelPick.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [picking]);
+
+  // Scheduling and manual order, between Edit and Delete.
+  const scheduling: MenuOption[] = [];
+  if (activity.date === null) {
+    scheduling.push({
+      key: 'schedule',
+      label: 'Schedule',
+      accessibilityLabel: `Schedule ${title}`,
+      icon: 'calendar-outline',
+      onSelect: () => onSchedule(activity),
+    });
+  } else {
+    scheduling.push(
+      {
+        key: 'move-day',
+        label: 'Move to day',
+        accessibilityLabel: `Move ${title} to another day`,
+        icon: 'calendar-outline',
+        onSelect: () => onSchedule(activity),
+      },
+      {
+        key: 'unschedule',
+        label: 'Unschedule',
+        accessibilityLabel: `Unschedule ${title}`,
+        icon: 'file-tray-outline',
+        // A timed one asks first.
+        opensSurface: Boolean(startTime),
+        onSelect: () => onUnschedule(activity),
+      },
+    );
+  }
+  if (onMoveUp) {
+    scheduling.push({
+      key: 'up',
+      label: 'Move up',
+      accessibilityLabel: `Move ${title} up`,
+      icon: 'arrow-up',
+      onSelect: onMoveUp,
+    });
+  }
+  if (onMoveDown) {
+    scheduling.push({
+      key: 'down',
+      label: 'Move down',
+      accessibilityLabel: `Move ${title} down`,
+      icon: 'arrow-down',
+      onSelect: onMoveDown,
+    });
+  }
 
   return (
     <View
@@ -217,15 +319,16 @@ export function ActivityCard({
           options={[
             {
               key: 'edit',
-              label: 'Edit',
+              label: 'Edit activity',
               accessibilityLabel: `Edit ${title}`,
               icon: 'create-outline',
               opensSurface: true,
               onSelect: () => onEdit(activity),
             },
+            ...(schedulingBlocked ? [] : scheduling),
             {
               key: 'delete',
-              label: 'Delete',
+              label: 'Delete activity',
               accessibilityLabel: `Delete ${title}`,
               icon: 'trash-outline',
               danger: true,
@@ -234,6 +337,27 @@ export function ActivityCard({
             },
           ]}
         />
+      ) : null}
+      {picker ? (
+        <View style={styles.picker}>
+          <Text variant="label">{activity.date ? 'Move to day' : 'Schedule on'}</Text>
+          <DatePickerPanel
+            label={`the new day of ${title}`}
+            value={activity.date ?? ''}
+            min={picker.min}
+            max={picker.max}
+            openAt={picker.min}
+            focusFirstDay
+            onSelect={(date) => {
+              backToActions();
+              onPickDate(activity, date);
+            }}
+            onClose={() => {
+              backToActions();
+              onCancelPick();
+            }}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -287,4 +411,5 @@ const styles = StyleSheet.create({
   planned: { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft },
   disabled: { opacity: 0.5, cursor: 'auto' },
   pending: { height: MIN_TOUCH, justifyContent: 'center' },
+  picker: { gap: spacing.sm },
 });

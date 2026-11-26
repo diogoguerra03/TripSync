@@ -33,6 +33,16 @@ export const STATUS_NOT_RELOADED_MESSAGE =
 export const ALREADY_DELETED_MESSAGE = 'This activity had already been deleted.';
 export const DELETE_UNCERTAIN_MESSAGE =
   "We couldn't confirm the deletion. The activity is still there right now.";
+export const MOVE_CONFLICT_MESSAGE =
+  'Another member changed this activity, so it was not moved. Check it and try again.';
+export const MOVE_UNCERTAIN_MESSAGE =
+  "We couldn't confirm the activity was moved. The itinerary was reloaded: check it.";
+export const CHANGED_WHILE_CHOOSING_MESSAGE =
+  'This activity changed while you were choosing a day. Check it and try again.';
+export const ORDER_CONFLICT_MESSAGE =
+  'Another member changed these activities, so they were not reordered. Check the order and try again.';
+export const ORDER_UNCERTAIN_MESSAGE =
+  "We couldn't confirm the new order. The itinerary was reloaded: check it.";
 export const LIMIT_MESSAGE = 'This trip has reached its limit of 500 activities.';
 
 /** For a request the server refused outright. */

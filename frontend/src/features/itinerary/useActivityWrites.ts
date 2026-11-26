@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   createActivity,
   deleteActivity,
+  reorderActivities,
   updateActivity,
   type ActivityChanges,
   type ActivityDto,
@@ -15,7 +16,14 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
-import { itineraryKeys, itineraryWriteKeys, putActivity, removeActivity } from './itineraryCache';
+import { isOrderedAs } from './grouping';
+import {
+  applyOrder,
+  itineraryKeys,
+  itineraryWriteKeys,
+  putActivity,
+  removeActivity,
+} from './itineraryCache';
 import { fetchActivities } from './useActivities';
 
 /** Refused (nothing was written), nothing to report, or the trip is not there any more. */
@@ -45,6 +53,14 @@ export type DeleteOutcome =
   | { kind: 'uncertain'; refreshed: boolean; present?: boolean }
   | Common;
 
+export type ReorderOutcome =
+  | { kind: 'reordered' }
+  /** 409 `itinerary_changed`: the group is not what was sent any more; nothing was applied. */
+  | { kind: 'conflict'; refreshed: boolean }
+  /** `applied`: whether the read found the order asked for (undefined: the read failed). */
+  | { kind: 'uncertain'; refreshed: boolean; applied?: boolean }
+  | Common;
+
 type Read = { kind: 'ok'; items: ActivityDto[] } | { kind: 'gone' } | { kind: 'failed' };
 
 const isHttp = (error: unknown, status: number): error is ApiError =>
@@ -56,7 +72,7 @@ const isTripGone = (error: unknown) => isHttp(error, 404) && !isActivityMissing(
 const isConflict = (error: unknown) => isHttp(error, 409) && error.code === 'activity_changed';
 
 /**
- * Create, edit and delete of a trip's activities. No optimistic updates and no automatic retries:
+ * Create, edit, delete and reorder of a trip's activities. No optimistic updates and no automatic retries:
  * the cache changes only after the server says so. One write per target (the activity, or "new") at
  * a time, tracked in the mutation cache so a rebuilt screen cannot send a second one. Every write
  * carries the user it was started for; an answer for another account is `ignored`.
@@ -253,8 +269,32 @@ export function useActivityWrites(tripId: string) {
     [confirmed, queryClient, reconcile, refused, run, tripId],
   );
 
-  /** The ids of the activities (and "new") with a write in flight. */
+  /** One at a time per trip (target "order"): a second one would be built on a stale order. */
+  const reorder = useCallback(
+    (date: string | null, activityIds: string[]) =>
+      run<ReorderOutcome>('order', async (owner) => {
+        try {
+          await reorderActivities(tripId, { date, activityIds }, owner);
+          await confirmed(owner, () => applyOrder(queryClient, owner, tripId, activityIds));
+          return { kind: 'reordered' };
+        } catch (error) {
+          const conflict = isHttp(error, 409) && error.code === 'itinerary_changed';
+          if (conflict || isUncertainOutcome(error)) {
+            const read = await reconcile(owner);
+            if (read.gone) return { kind: 'unavailable' };
+            const refreshed = read.items !== undefined;
+            if (conflict) return { kind: 'conflict', refreshed };
+            const applied = read.items && isOrderedAs(read.items, date, activityIds);
+            return { kind: 'uncertain', refreshed, applied };
+          }
+          return refused(owner, error);
+        }
+      }),
+    [confirmed, queryClient, reconcile, refused, run, tripId],
+  );
+
+  /** The ids of the activities (and "new", "order") with a write in flight. */
   const busy = useMemo(() => new Set(running), [running]);
 
-  return { create, update, remove, readAgain, busy };
+  return { create, update, remove, reorder, readAgain, busy };
 }

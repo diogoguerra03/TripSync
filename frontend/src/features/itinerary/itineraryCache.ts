@@ -29,6 +29,21 @@ export function putActivity(client: QueryClient, owner: string, activity: Activi
   });
 }
 
+/** An order the server accepted: each activity's position is its place in the list. */
+export function applyOrder(
+  client: QueryClient,
+  owner: string,
+  tripId: string,
+  activityIds: string[],
+): void {
+  client.setQueryData<ActivityDto[]>(itineraryKeys.trip(owner, tripId), (old) =>
+    old?.map((a) => {
+      const position = activityIds.indexOf(a.id);
+      return position < 0 ? a : { ...a, position };
+    }),
+  );
+}
+
 export function removeActivity(
   client: QueryClient,
   owner: string,

@@ -3,6 +3,7 @@ import {
   createActivity,
   deleteActivity,
   listActivities,
+  reorderActivities,
   updateActivity,
   type ActivityDto,
 } from './activities';
@@ -103,6 +104,24 @@ describe('activities API', () => {
     });
   });
 
+  it('puts an order, a null date included, and accepts 204', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await reorderActivities('t1', { date: null, activityIds: ['b', 'a'] }, 'user-1');
+    expect(sent()).toEqual({
+      path: '/trips/t1/activities/order',
+      method: 'PUT',
+      body: { date: null, activityIds: ['b', 'a'] },
+    });
+  });
+
+  it('reads the code of a stale order', async () => {
+    fetchMock.mockResolvedValue(json(409, { code: 'itinerary_changed' }));
+    await expect(
+      reorderActivities('t1', { date: '2099-03-12', activityIds: [] }, 'user-1'),
+    ).rejects.toMatchObject({ status: 409, code: 'itinerary_changed' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('deletes without a body and accepts 204', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(deleteActivity('t1', 'a1', 'user-1')).resolves.toBeUndefined();
@@ -112,6 +131,13 @@ describe('activities API', () => {
       body: undefined,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send another account's order", async () => {
+    await expect(
+      reorderActivities('t1', { date: null, activityIds: [] }, 'user-2'),
+    ).rejects.toMatchObject({ kind: 'session_changed' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does not send another account's write", async () => {

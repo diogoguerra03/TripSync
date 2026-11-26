@@ -72,6 +72,31 @@ export function groupActivities(
 
 export const countOf = (day: DayActivities) => day.timed.length + day.untimed.length;
 
+/**
+ * The group an activity can be moved within by hand, in its current order: the untimed ones of its
+ * day (a day outside the trip's dates too) or the unscheduled ones. Null for a timed activity.
+ */
+export function manualGroup(itinerary: Itinerary, activity: ActivityDto): ActivityDto[] | null {
+  if (activity.startTime) return null;
+  if (activity.date === null) return itinerary.unscheduled;
+  const day =
+    itinerary.days.get(activity.date) ?? itinerary.outside.find((d) => d.date === activity.date);
+  return day?.untimed ?? null;
+}
+
+/** Whether the activities that can be moved by hand on `date` are exactly these, in this order. */
+export function isOrderedAs(
+  activities: readonly ActivityDto[],
+  date: string | null,
+  activityIds: readonly string[],
+): boolean {
+  const ids = activities
+    .filter((a) => a.date === date && !a.startTime)
+    .sort(byPosition)
+    .map((a) => a.id);
+  return ids.length === activityIds.length && ids.every((id, i) => id === activityIds[i]);
+}
+
 /** Whether an end time falls on the day after the start. */
 export function isOvernight(startTime: string | null, endTime: string | null): boolean {
   return Boolean(startTime && endTime && endTime < startTime);

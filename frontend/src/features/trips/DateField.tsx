@@ -145,6 +145,11 @@ type PanelProps = {
   openAt?: IsoParts | null;
   onSelect: (iso: string) => void;
   onClose: () => void;
+  /**
+   * Web: when the value cannot be selected (empty, or out of range), focus the first day that can
+   * be, so the keyboard is in the calendar all the same.
+   */
+  focusFirstDay?: boolean;
 };
 
 const WEEKDAY_HEADERS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
@@ -171,7 +176,16 @@ function monthAllowed(y: number, m: number, min: IsoParts, max: IsoParts): boole
  * Keyboard (web): Tab reaches every day, arrow keys move by day and week, Escape closes. Focus
  * starts on the selected day and returns to the field when the panel closes.
  */
-export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onClose }: PanelProps) {
+export function DatePickerPanel({
+  label,
+  value,
+  min,
+  max,
+  openAt,
+  onSelect,
+  onClose,
+  focusFirstDay = false,
+}: PanelProps) {
   const selected = parseIsoParts(value);
   const [today] = useState(() => todayParts(new Date()));
   const [view, setView] = useState(() => {
@@ -188,11 +202,15 @@ export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onCl
   // key press moved to once its month has rendered.
   useEffect(() => {
     if (!isWeb) return;
+    const usable = selected && compareParts(selected, min) >= 0 && compareParts(selected, max) <= 0;
+    const firstShown = clamp({ ...view, d: 1 }, min, max);
     const target =
       pendingFocus.current ??
-      (selected && monthAllowed(selected.y, selected.m, min, max)
-        ? formatIsoParts(selected)
-        : null);
+      (focusFirstDay && !usable
+        ? formatIsoParts(firstShown)
+        : selected && monthAllowed(selected.y, selected.m, min, max)
+          ? formatIsoParts(selected)
+          : null);
     pendingFocus.current = null;
     if (target) focusDay(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open and on month changes
@@ -411,7 +429,9 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: `${100 / 7}%`, height: MIN_TOUCH, alignItems: 'center', justifyContent: 'center' },
   day: {
-    width: 40,
+    // Shrinks with its cell in a narrow container, rather than overlapping its neighbours.
+    width: '100%',
+    maxWidth: 40,
     height: 40,
     borderRadius: radii.pill,
     borderWidth: 1,

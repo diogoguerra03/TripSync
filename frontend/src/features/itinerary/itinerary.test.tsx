@@ -15,6 +15,7 @@ import {
   createActivity,
   deleteActivity,
   listActivities,
+  reorderActivities,
   updateActivity,
   type ActivityDto,
 } from '@/api/activities';
@@ -39,6 +40,7 @@ import { dropFromList } from '@/features/trips/tripCache';
 import { dropItinerary, itineraryKeys } from './itineraryCache';
 import {
   ALREADY_DELETED_MESSAGE,
+  CHANGED_WHILE_CHOOSING_MESSAGE,
   CONFLICT_MESSAGE,
   CONFLICT_NOT_RELOADED_MESSAGE,
   CREATE_UNCERTAIN_MESSAGE,
@@ -46,6 +48,10 @@ import {
   DELETE_UNCERTAIN_MESSAGE,
   LIMIT_MESSAGE,
   MISSING_MESSAGE,
+  MOVE_CONFLICT_MESSAGE,
+  MOVE_UNCERTAIN_MESSAGE,
+  ORDER_CONFLICT_MESSAGE,
+  ORDER_UNCERTAIN_MESSAGE,
   RELOAD_FAILED_MESSAGE,
   SAVE_UNCERTAIN_MESSAGE,
   SAVE_UNCERTAIN_NOT_RELOADED_MESSAGE,
@@ -101,6 +107,7 @@ jest.mock('@/api/activities', () => ({
   createActivity: jest.fn(),
   updateActivity: jest.fn(),
   deleteActivity: jest.fn(),
+  reorderActivities: jest.fn(),
 }));
 
 const getTripMock = getTrip as jest.Mock;
@@ -109,6 +116,7 @@ const listMock = listActivities as jest.Mock;
 const createMock = createActivity as jest.Mock;
 const updateMock = updateActivity as jest.Mock;
 const deleteMock = deleteActivity as jest.Mock;
+const reorderMock = reorderActivities as jest.Mock;
 
 const trip: TripDto = {
   id: 't1',
@@ -201,7 +209,9 @@ const routes = {
 };
 
 beforeEach(() => {
-  [getTripMock, listMock, createMock, updateMock, deleteMock].forEach((m) => m.mockReset());
+  [getTripMock, listMock, createMock, updateMock, deleteMock, reorderMock].forEach((m) =>
+    m.mockReset(),
+  );
   membersMock.mockClear();
   (listTrips as jest.Mock).mockResolvedValue([]);
   client = createQueryClient({ retryDelay: 0 });
@@ -1314,5 +1324,401 @@ describe('cache cleanup', () => {
     afterAccepted(client, 'user-1', 'inv-1', 't1');
     expect(cached()).toBeUndefined();
     expect(cached('user-2')).toHaveLength(1);
+  });
+});
+
+describe('manual order and scheduling', () => {
+  const museum = activity('museum', 'Museum', { position: 2 });
+  // Cancelled and completed activities are ordered like any other.
+  const park = activity('park', 'Park', { position: 3, status: 'CANCELLED' });
+  const other = activity('idea2', 'Cooking class', { date: null, position: 4 });
+  const DAY = '2099-03-12';
+
+  beforeEach(() => {
+    server = [walk, museum, park, breakfast, dinner, idea, other, stray];
+    reorderMock.mockImplementation(async (_t, input: { activityIds: string[] }) => {
+      server = server.map((a) => {
+        const position = input.activityIds.indexOf(a.id);
+        return position < 0 ? a : { ...a, position };
+      });
+    });
+    updateMock.mockImplementation(async (_t, id, { version: _v, ...changes }) =>
+      onServer(id, changes),
+    );
+  });
+
+  const untimed = () => titlesIn('Activities without a time');
+  /** Opens the card's menu and picks the option spoken as `name`. */
+  const choose = async (title: string, name: string) => {
+    await press(`Actions for ${title}`);
+    await fireEvent.press(screen.getByLabelText(name));
+    await menuGone();
+  };
+  /** The names of the options of a card's menu. */
+  const menuOf = async (title: string) => {
+    await press(`Actions for ${title}`);
+    const names = within(screen.getByTestId('menu-modal'))
+      .getAllByRole('menuitem' as never)
+      .map((node) => node.props.accessibilityLabel);
+    await press(`Actions for ${title}`);
+    return names;
+  };
+  const pickDay = (day: string) =>
+    fireEvent.press(screen.getByRole('button', { name: new RegExp(`${day} March 2099`) }));
+
+  it('offers ordering only where an activity can go, and never for a timed one', async () => {
+    await open();
+    expect(await menuOf('Old town walk')).toEqual([
+      'Edit Old town walk',
+      'Move Old town walk to another day',
+      'Unschedule Old town walk',
+      'Move Old town walk down',
+      'Delete Old town walk',
+    ]);
+    expect(await menuOf('Museum')).toEqual(
+      expect.arrayContaining(['Move Museum up', 'Move Museum down']),
+    );
+    expect(await menuOf('Park')).toContain('Move Park up');
+    expect(await menuOf('Park')).not.toContain('Move Park down');
+    expect((await menuOf('Breakfast')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
+    expect(await menuOf('Surf lesson')).toEqual([
+      'Edit Surf lesson',
+      'Schedule Surf lesson',
+      'Move Surf lesson down',
+      'Delete Surf lesson',
+    ]);
+    // Alone in its (outside) day: nowhere to go.
+    expect((await menuOf('Day trip to Sintra')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
+  });
+
+  it('sends the whole group in its new order and moves only once the server agrees', async () => {
+    const answer = deferred<void>();
+    const apply = reorderMock.getMockImplementation()!;
+    reorderMock.mockImplementation(async (...args) => {
+      await answer.promise;
+      return apply(...args);
+    });
+    await open();
+    await choose('Museum', 'Move Museum up');
+    expect(reorderMock).toHaveBeenCalledWith(
+      't1',
+      { date: DAY, activityIds: ['museum', 'walk', 'park'] },
+      'user-1',
+    );
+    expect(untimed()).toEqual(['Old town walk', 'Museum', 'Park']);
+    // The read that follows never answers: what moves the cards is the accepted order itself.
+    const read = listMock.getMockImplementation()!;
+    listMock.mockImplementation(() => new Promise(() => {}));
+    const reads = listMock.mock.calls.length;
+    await act(async () => answer.resolve());
+    await waitFor(() => expect(untimed()).toEqual(['Museum', 'Old town walk', 'Park']));
+    expect(listMock.mock.calls.length).toBeGreaterThan(reads);
+    expect(titlesIn('Timed activities')).toEqual(['Breakfast', 'Fado dinner']);
+    expect(await screen.findByText('Order updated')).toBeTruthy();
+    listMock.mockImplementation(read);
+  });
+
+  it('orders the unscheduled ones with a null date', async () => {
+    await open();
+    await choose('Surf lesson', 'Move Surf lesson down');
+    expect(reorderMock.mock.calls[0][1]).toEqual({ date: null, activityIds: ['idea2', 'idea'] });
+    await waitFor(() =>
+      expect(titlesIn('Unscheduled activities')).toEqual(['Cooking class', 'Surf lesson']),
+    );
+  });
+
+  it('keeps a day outside the trip dates to itself', async () => {
+    server = [
+      stray,
+      activity('stray2', 'Second', { date: '2099-04-02', position: 1 }),
+      activity('later', 'Later', { date: '2099-04-03' }),
+    ];
+    await open();
+    await choose('Second', 'Move Second up');
+    expect(reorderMock.mock.calls[0][1]).toEqual({
+      date: '2099-04-02',
+      activityIds: ['stray2', 'stray'],
+    });
+    expect(await menuOf('Later')).not.toContain('Move Later up');
+  });
+
+  it('one order at a time: marks the moved card and blocks other scheduling', async () => {
+    const answer = deferred<void>();
+    reorderMock.mockReturnValue(answer.promise);
+    await open();
+    await press('Actions for Museum');
+    const up = screen.getByLabelText('Move Museum up') as ReturnType<typeof button>;
+    await pressAtOnce(up, up);
+    await menuGone();
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+    expect(await screen.findByLabelText('Saving Museum')).toBeTruthy();
+    expect(await menuOf('Surf lesson')).toEqual(['Edit Surf lesson', 'Delete Surf lesson']);
+    // Anything else about another activity still works.
+    await chooseStatus('Completed', 'Breakfast');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve());
+    await waitFor(() => expect(screen.queryByLabelText('Saving Museum')).toBeNull());
+    expect(await menuOf('Surf lesson')).toContain('Move Surf lesson down');
+  });
+
+  it('on itinerary_changed reloads, explains and does not send again', async () => {
+    reorderMock.mockImplementation(async () => {
+      server = [...server, activity('new', 'Added by Bo', { position: 9 })];
+      throw http(409, 'itinerary_changed');
+    });
+    await open();
+    await choose('Museum', 'Move Museum up');
+    expect((await screen.findAllByText(ORDER_CONFLICT_MESSAGE)).length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(untimed()).toEqual(['Old town walk', 'Museum', 'Park', 'Added by Bo']),
+    );
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('after an unclear result believes only what it reads', async () => {
+    reorderMock.mockRejectedValue(net());
+    await open();
+    await choose('Museum', 'Move Museum up');
+    expect((await screen.findAllByText(ORDER_UNCERTAIN_MESSAGE)).length).toBeGreaterThan(0);
+    expect(untimed()).toEqual(['Old town walk', 'Museum', 'Park']);
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+
+    const apply = async () => {
+      server = server.map((a) => (a.id === 'museum' ? { ...a, position: 0 } : a));
+      server = server.map((a) => (a.id === 'walk' ? { ...a, position: 2 } : a));
+      throw net();
+    };
+    reorderMock.mockImplementation(apply);
+    await choose('Museum', 'Move Museum up');
+    expect(await screen.findByText('The activities are now in that order')).toBeTruthy();
+    await waitFor(() => expect(untimed()).toEqual(['Museum', 'Old town walk', 'Park']));
+  });
+
+  it('a lost membership during a reorder ends on Trip not found', async () => {
+    reorderMock.mockImplementation(async () => {
+      tripGone = true;
+      throw http(404);
+    });
+    await open();
+    await choose('Museum', 'Move Museum up');
+    expect(await screen.findByText('Trip not found')).toBeTruthy();
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it('a reorder answered after an account switch writes and says nothing', async () => {
+    const answer = deferred<void>();
+    reorderMock.mockReturnValue(answer.promise);
+    await open();
+    await choose('Museum', 'Move Museum up');
+    server = [activity('theirs', 'Their plan')];
+    await switchUser('user-2');
+    // What `CacheIsolation` does in the app on an account change.
+    client.removeQueries({ queryKey: ['itinerary', 'user-1'] });
+    client.getMutationCache().clear();
+    await screen.findByText('Their plan');
+    await act(async () => answer.resolve());
+    await menuGone();
+    expect(cached('user-1')).toBeUndefined();
+    expect(cached('user-2')?.map((a) => a.id)).toEqual(['theirs']);
+    expect(screen.queryByText('Order updated')).toBeNull();
+  });
+
+  it('moves a timed activity to another day, sending only the date so its times stay', async () => {
+    await open();
+    await choose('Fado dinner', 'Move Fado dinner to another day');
+    await pickDay('14');
+    expect(updateMock).toHaveBeenCalledWith(
+      't1',
+      'dinner',
+      { date: '2099-03-14', version: 0 },
+      'user-1',
+    );
+    expect(await screen.findByText('Moved to Sat 14 Mar 2099')).toBeTruthy();
+    expect(screen.queryByText('Move to day')).toBeNull();
+  });
+
+  it('does not offer days outside the trip, and closing or the same day sends nothing', async () => {
+    await open();
+    await choose('Old town walk', 'Move Old town walk to another day');
+    expect(
+      screen.getByRole('button', { name: /11 March 2099, not available/ }).props.accessibilityState
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole('button', { name: /19 March 2099, not available/ }).props.accessibilityState
+        .disabled,
+    ).toBe(true);
+    await pickDay('12');
+    expect(screen.queryByText('Move to day')).toBeNull();
+    await choose('Old town walk', 'Move Old town walk to another day');
+    await press('Close calendar');
+    expect(screen.queryByText('Move to day')).toBeNull();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('schedules an unscheduled activity with a day and nothing else', async () => {
+    await open();
+    await choose('Surf lesson', 'Schedule Surf lesson');
+    expect(screen.getByText('Schedule on')).toBeTruthy();
+    await pickDay('13');
+    expect(updateMock.mock.calls[0].slice(1, 3)).toEqual([
+      'idea',
+      { date: '2099-03-13', version: 0 },
+    ]);
+  });
+
+  it('brings an activity outside the dates back into the trip', async () => {
+    await open();
+    await choose('Day trip to Sintra', 'Move Day trip to Sintra to another day');
+    await pickDay('15');
+    expect(updateMock.mock.calls[0][2]).toEqual({ date: '2099-03-15', version: 0 });
+    await waitFor(() => expect(screen.queryByText('Outside trip dates')).toBeNull());
+  });
+
+  it('unschedules an untimed activity at once, changing only its date', async () => {
+    await open();
+    await choose('Old town walk', 'Unschedule Old town walk');
+    expect(screen.queryByText('Remove the times?')).toBeNull();
+    expect(updateMock.mock.calls[0][2]).toEqual({ date: null, version: 0 });
+    await waitFor(() => expect(titlesIn('Unscheduled activities')).toContain('Old town walk'));
+  });
+
+  it('asks before unscheduling a timed activity, then clears the times with it', async () => {
+    await open();
+    await choose('Fado dinner', 'Unschedule Fado dinner');
+    expect(screen.getByText('Remove the times?')).toBeTruthy();
+    await press('Keep as it is');
+    expect(updateMock).not.toHaveBeenCalled();
+    await choose('Fado dinner', 'Unschedule Fado dinner');
+    await press('Unschedule');
+    expect(updateMock.mock.calls[0][2]).toEqual({
+      date: null,
+      startTime: null,
+      endTime: null,
+      version: 0,
+    });
+  });
+
+  it('refuses to overwrite a change made while the question was open', async () => {
+    updateMock.mockRejectedValue(changed());
+    await open();
+    await choose('Fado dinner', 'Unschedule Fado dinner');
+    onServer('dinner', { title: 'Their dinner' });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    await press('Unschedule');
+    // The version it had when asked, not the newer one.
+    expect(updateMock.mock.calls[0][2].version).toBe(0);
+    expect((await screen.findAllByText(MOVE_CONFLICT_MESSAGE)).length).toBeGreaterThan(0);
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no order in a group while one of it is saving', async () => {
+    const answer = deferred<ActivityDto>();
+    updateMock.mockReturnValue(answer.promise);
+    await open();
+    await chooseStatus('Completed', 'Park');
+    await screen.findByLabelText('Saving Park');
+    const names = await menuOf('Museum');
+    expect(names.filter((n) => / (up|down)$/.test(n))).toEqual([]);
+    expect(names).toContain('Move Museum to another day');
+    await act(async () => answer.resolve(onServer('park', { status: 'COMPLETED' })));
+    await waitFor(() => expect(screen.queryByLabelText('Saving Park')).toBeNull());
+    expect(await menuOf('Museum')).toEqual(
+      expect.arrayContaining(['Move Museum up', 'Move Museum down']),
+    );
+  });
+
+  it('says so when a stale order cannot even be read back', async () => {
+    reorderMock.mockImplementation(async () => {
+      listMock.mockRejectedValue(net());
+      throw http(409, 'itinerary_changed');
+    });
+    await open();
+    await choose('Museum', 'Move Museum up');
+    expect((await screen.findAllByText(STATUS_NOT_RELOADED_MESSAGE)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(ORDER_CONFLICT_MESSAGE)).toBeNull();
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a move happened when an unclear answer is followed by a read that shows it', async () => {
+    updateMock.mockImplementation(async () => {
+      onServer('walk', { date: null });
+      throw net();
+    });
+    await open();
+    await choose('Old town walk', 'Unschedule Old town walk');
+    expect(await screen.findByText('The activity is now there')).toBeTruthy();
+    expect(screen.queryByText(MOVE_UNCERTAIN_MESSAGE)).toBeNull();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not claim a move the read does not show', async () => {
+    updateMock.mockRejectedValue(net());
+    await open();
+    await choose('Old town walk', 'Unschedule Old town walk');
+    expect((await screen.findAllByText(MOVE_UNCERTAIN_MESSAGE)).length).toBeGreaterThan(0);
+    expect(untimed()).toContain('Old town walk');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why a day was refused and reads the trip dates again', async () => {
+    updateMock.mockRejectedValue(
+      new ApiError('http', 400, 'x', {
+        fieldErrors: [{ field: 'date', message: 'must be within the trip dates' }],
+      }),
+    );
+    await open();
+    const reads = getTripMock.mock.calls.length;
+    await choose('Old town walk', 'Move Old town walk to another day');
+    await pickDay('14');
+    expect(
+      (await screen.findAllByText('Date must be within the trip dates.')).length,
+    ).toBeGreaterThan(0);
+    await waitFor(() => expect(getTripMock.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('says so when the activity being moved was deleted', async () => {
+    updateMock.mockImplementation(async () => {
+      server = server.filter((a) => a.id !== 'walk');
+      throw missing();
+    });
+    await open();
+    await choose('Old town walk', 'Unschedule Old town walk');
+    expect((await screen.findAllByText(ALREADY_DELETED_MESSAGE)).length).toBeGreaterThan(0);
+  });
+
+  it('closes an open day picker when an order is started, so nothing is rescheduled', async () => {
+    const answer = deferred<void>();
+    reorderMock.mockReturnValue(answer.promise);
+    await open();
+    await choose('Old town walk', 'Move Old town walk to another day');
+    expect(screen.getByText('Move to day')).toBeTruthy();
+    await choose('Museum', 'Move Museum up');
+    await waitFor(() => expect(screen.queryByText('Move to day')).toBeNull());
+    expect(updateMock).not.toHaveBeenCalled();
+    await act(async () => answer.resolve());
+  });
+
+  it('does not bring a day picker back after another day was looked at', async () => {
+    await open();
+    await choose('Old town walk', 'Move Old town walk to another day');
+    await press('Next day');
+    await press('Previous day');
+    expect(screen.getByRole('button', { name: 'Actions for Old town walk' })).toBeTruthy();
+    expect(screen.queryByText('Move to day')).toBeNull();
+  });
+
+  it('closes the day picker when the activity changes under it', async () => {
+    await open();
+    await choose('Old town walk', 'Move Old town walk to another day');
+    onServer('walk', { date: '2099-03-13' });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    expect(await screen.findByText(CHANGED_WHILE_CHOOSING_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText('Move to day')).toBeNull();
+    expect(updateMock).not.toHaveBeenCalled();
   });
 });
