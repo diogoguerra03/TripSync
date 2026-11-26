@@ -310,7 +310,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
 - **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
-### Fase 5 — Itinerário e atividades (arquitetura aprovada; só a 5.2A está implementada)
+### Fase 5 — Itinerário e atividades (arquitetura aprovada; só a 5.2 está implementada: ainda não há API nem ecrãs)
 
 **Modelo**
 
@@ -354,7 +354,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | Fase | Conteúdo | Estado |
 | --- | --- | --- |
 | 5.1 | Arquitetura e domínio | Concluída |
-| 5.2 | **5.2A:** migração V9 e testes de base de dados. Depois: fachada de associação no pacote `trip` e regras de texto partilhadas | Só a 5.2A |
+| 5.2 | **5.2A:** migração V9 e testes de base de dados. **5.2B:** fachada de associação no pacote `trip`, regras de texto partilhadas e persistência de `Activity` | Concluída |
 | 5.3 | Criar, listar, editar e apagar atividades (API), incluindo a verificação de `version` no `PATCH` | Por fazer |
 | 5.4 | Agendamento, reordenação e concorrência | Por fazer |
 | 5.5 | Navegação por secções e itinerário em leitura | Por fazer |
@@ -362,6 +362,19 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | 5.7 | Reordenar e mover para dia na app | Por fazer |
 | 5.8 | Members em secção própria | Por fazer |
 | 5.9 | Endurecimento, documentação e QA manual | Por fazer |
+
+**Fundações implementadas (5.2B)**
+
+- `TripParticipation` (pacote `trip`): `requireMember(userId, tripId)` e `lockAsMember(userId, tripId)`. O segundo exige uma transação ativa, verifica a associação, obtém o lock da viagem, volta a verificar e devolve as datas da viagem lidas depois do lock; o lock dura até ao fim da transação do chamador. `OWNER` e `MEMBER` passam; não membro e viagem inexistente dão o mesmo `404`. Uma recusa de `lockAsMember` marca a transação para rollback: não apanhar a exceção para continuar.
+- `common.TextRules`: normalização e regras de caracteres partilhadas com as viagens (cada módulo escolhe os limites). Os nomes de utilizador mantêm regras próprias.
+- Pacote `itinerary`: `Activity`, `ActivityCategory`, `ActivityStatus` e `ActivityRepository` (só inserir e ler por viagem **e** id). Nenhuma coluna é atualizável por JPA (alterações só por instruções explícitas) e `version` é gerida explicitamente, sem `@Version`.
+
+**Obrigações da camada de serviço (5.3 em diante)**
+
+- Escritas: obter `lockAsMember` na mesma transação antes de qualquer leitura de atividades ou inserção (uma inserção antes do lock pode causar deadlock pela FK; uma entidade lida antes fica em cache e desatualizada), sem alterar o isolamento (READ COMMITTED); contar o limite de 500 sob esse lock (`409 activity_limit_reached`).
+- Validar `HH:mm` antes de gravar (sem segundos, frações nem `24:00`) e as datas (sem valores extremos ou `infinity`); uma data **nova** tem de estar dentro da viagem, e uma data já fora do intervalo é preservada quando o pedido não a muda.
+- Normalizar **e validar** o texto com `TextRules`: opcional em branco grava `null` (`normalizeOptionalLine` para local e morada, `normalizeMultiline` para a descrição); título com `normalizeLine` e obrigatório (verificar o vazio à parte). Validar com `lineProblem` (título 100, local 100, morada 300) e `multilineProblem` (descrição 2000), respondendo `400`.
+- Editar com uma única instrução que compare `version`, a incremente e defina `updated_at = clock_timestamp()` (a entidade não o atualiza); versão antiga dá `409 activity_changed`. Reordenar escreve só `position`. Estas instruções usam `@Modifying(flushAutomatically = true, clearAutomatically = true)`.
 
 **Deploy da V9:** aditiva (tabela nova e vazia); instâncias anteriores ignoram-na e as viagens que apaguem levam as atividades. Criar as FKs bloqueia brevemente as escritas em `trips` e `users`.
 
