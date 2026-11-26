@@ -4,8 +4,8 @@ Collaborative group trip planning for Android, iOS and Web. See [PLAN.md](PLAN.m
 product plan and roadmap (written in Portuguese).
 
 > Status: in development. Accounts (Supabase authentication), trips, usernames and trip collaboration work end to
-> end between the app and the API, as does the itinerary (not yet validated by hand). Manual reordering of
-> activities, maps and real invitation email delivery are not implemented.
+> end between the app and the API, as does the itinerary (manual reordering and scheduling are not yet validated by
+> hand). Drag and drop, maps and real invitation email delivery are not implemented.
 
 ## Stack
 
@@ -76,8 +76,9 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 - **Itinerary:** a trip has an Overview and an Itinerary section. Any member can add, edit, delete and mark
   activities as planned, completed or cancelled, scheduled on a day (local time of the destination, never converted
   between time zones) or left unscheduled. Activities left outside the trip dates are listed apart. If someone else
-  changed an activity meanwhile, the app reloads it and keeps what you typed for review. There is no manual
-  reordering or drag and drop yet.
+  changed an activity meanwhile, the app reloads it and keeps what you typed for review. From a card's menu you can
+  move an activity to another day, schedule or unschedule it, and move untimed or unscheduled ones up and down
+  (timed ones stay in time order). There is no drag and drop.
 - **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The

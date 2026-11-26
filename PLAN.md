@@ -310,7 +310,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
 - **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
-### Fase 5 — Itinerário e atividades (arquitetura aprovada; implementadas 5.1–5.3, 5.5 e 5.6; a 5.4 e a reordenação manual foram adiadas)
+### Fase 5 — Itinerário e atividades (arquitetura aprovada; implementadas 5.1–5.7; faltam a 5.8 e a 5.9)
 
 **Modelo**
 
@@ -342,7 +342,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | `POST /activities` | `201` | No fim do dia ou do backlog; sem chave de idempotência |
 | `PATCH /activities/{activityId}` | `200` | Exige `version`; chave ausente mantém, `null` limpa; também agenda e muda o estado |
 | `DELETE /activities/{activityId}` | `204` | |
-| `PUT /activities/order` | `204` | `{date (ou null), activityIds}`: a lista completa das atividades sem hora desse dia |
+| `PUT /activities/order` | `204` | `{date (ou null), activityIds}`: a lista completa das atividades sem hora desse dia (ou das não agendadas) |
 
 - Resposta: `id`, `tripId`, `title`, `description`, `category`, `date`, `startTime`, `endTime` (`HH:mm`), `locationName`, `address`, `status`, `position`, `version`, `createdBy {userId, displayName}`, `createdAt`, `updatedAt`. Nunca um email.
 - Erros: `400` validação; `404` viagem; `404 activity_not_found` (carregar sempre por viagem **e** atividade); `409 activity_changed`; `409 itinerary_changed` (lista de reordenação desatualizada); `409 activity_limit_reached`.
@@ -356,14 +356,22 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | 5.1 | Arquitetura e domínio | Concluída |
 | 5.2 | **5.2A:** migração V9 e testes de base de dados. **5.2B:** fachada de associação no pacote `trip`, regras de texto partilhadas e persistência de `Activity` | Concluída |
 | 5.3 | Criar, listar, editar e apagar atividades (API), incluindo a verificação de `version` no `PATCH` | Concluída |
-| 5.4 | Agendamento, reordenação e concorrência | Adiada para depois da 5.6 |
+| 5.4 | Agendamento, reordenação e concorrência | Concluída (por validar manualmente) |
 | 5.5 | Navegação por secções e itinerário em leitura | Concluída (por validar manualmente) |
 | 5.6 | Criar, editar, estado e apagar na app | Concluída (por validar manualmente) |
-| 5.7 | Reordenar e mover para dia na app | Por fazer |
+| 5.7 | Reordenar e mover para dia na app | Concluída (por validar manualmente) |
 | 5.8 | Members em secção própria | Por fazer |
 | 5.9 | Endurecimento, documentação e QA manual | Por fazer |
 
-**Ordem de execução:** a 5.5 e a 5.6 foram feitas antes da 5.4, para haver um frontend com que validar a API manualmente. A **5.4 e a reordenação manual (5.4 no backend, 5.7 na app) continuam adiadas**: não há `PUT /activities/order`, botões de subir/descer nem arrastar. Mudar a data de uma atividade faz-se pelo `PATCH` existente.
+**Ordem de execução:** a 5.5 e a 5.6 foram feitas antes da 5.4, para haver um frontend com que validar a API manualmente; a 5.4 e a 5.7 foram depois entregues em conjunto. Não há arrastar.
+
+**Reordenação e agendamento (5.4 e 5.7)**
+
+- `PUT /api/v1/trips/{tripId}/activities/order` com `{"date": "AAAA-MM-DD" | null, "activityIds": [...]}` responde `204`. `date` tem de estar presente (`null` = não agendadas); `activityIds` é a lista completa das atividades sem hora desse grupo (concluídas e canceladas incluídas), na ordem pretendida; um grupo vazio aceita uma lista vazia.
+- `400`: corpo mal formado ou acima de 64 KiB, `date` em falta ou inválida, `activityIds` em falta, mais de 500 itens, ids inválidos ou repetidos. `409 itinerary_changed`: ids bem formados que não são exatamente o grupo atual (sem dizer qual falhou). Não membro e viagem inexistente: o mesmo `404`.
+- Uma transação READ COMMITTED que obtém `lockAsMember` antes de ler ou escrever. Só escreve `position` (0..n-1 no grupo reordenado); `version`, `updated_at`, atividades com hora e outros grupos ficam iguais. Uma ordem já correta não escreve nada. Entre duas reordenações do mesmo grupo ganha a última.
+- **Dias fora das datas da viagem:** a reordenação é suportada, porque não muda datas; nenhuma atividade é movida.
+- Na app, o menu do cartão tem "Move up"/"Move down" (só nas sem hora e nas não agendadas, e só onde há para onde ir), "Move to day"/"Schedule" (calendário limitado às datas da viagem) e "Unschedule" (pede confirmação se houver horas). Mudar de dia envia só `date` (as horas mantêm-se); tudo usa o `PATCH` existente com `version`. Enquanto uma ordem é gravada não se inicia outra nem outro agendamento.
 
 **App implementada (5.5 e 5.6)**
 
@@ -383,13 +391,13 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 
 **API implementada (5.3)**
 
-- `GET`, `POST`, `PATCH` e `DELETE` de atividades; `PUT /activities/order` continua por implementar (5.4).
+- `GET`, `POST`, `PATCH` e `DELETE` de atividades; `PUT /activities/order` foi acrescentado na 5.4.
 - Ordem da lista: dias por data (os que ficaram fora das datas da viagem ordenam pela data, como os outros); em cada dia primeiro as com hora (início, `position`, `id`), depois as sem hora (`position`, `id`); as não agendadas no fim. A app é que agrupa.
 - `position` é partilhada pelas atividades de um dia (com e sem hora) e, à parte, pelo backlog. Uma atividade nova vai para o fim; ao mudar de data, ou ao ganhar ou perder a hora de início, vai para o fim do destino; nos outros casos mantém-se.
 - `PATCH`: `version` obrigatória (inteiro) e pelo menos um campo (senão `400` "No fields to update."). Por esta ordem: a atividade existe na viagem (`404 activity_not_found`), a versão coincide (`409 activity_changed`, mesmo que nada mudasse), o resultado é válido (`400`). Sem alterações efetivas: `200` sem mudar `version` nem `updatedAt`. `title`, `category` e `status` não aceitam `null`.
 - Corpo: até 64 KiB, um único objeto JSON sem chaves repetidas; tipos estritos; propriedades desconhecidas (incluindo `id`, `createdBy`, `position`) são ignoradas. A associação é verificada antes de o corpo ser interpretado: com ids bem formados e um método suportado, um não membro recebe sempre `404` (um id mal formado é `400` para qualquer pessoa). O `Content-Type` não é verificado. A resposta de `POST` traz `Location`, mas não há `GET` de uma atividade.
 
-**Obrigações da camada de serviço (5.3: cumpridas; valem para a 5.4)**
+**Obrigações da camada de serviço (cumpridas na 5.3 e na 5.4)**
 
 - Escritas: obter `lockAsMember` na mesma transação antes de qualquer leitura de atividades ou inserção (uma inserção antes do lock pode causar deadlock pela FK; uma entidade lida antes fica em cache e desatualizada), sem alterar o isolamento (READ COMMITTED); contar o limite de 500 sob esse lock (`409 activity_limit_reached`).
 - Validar `HH:mm` antes de gravar (sem segundos, frações nem `24:00`) e as datas (sem valores extremos ou `infinity`); uma data **nova** tem de estar dentro da viagem, e uma data já fora do intervalo é preservada quando o pedido não a muda.
@@ -431,7 +439,7 @@ GET    /trips/{tripId}/activities
 POST   /trips/{tripId}/activities
 PATCH  /trips/{tripId}/activities/{activityId}
 DELETE /trips/{tripId}/activities/{activityId}
-PUT    /trips/{tripId}/activities/order          (aprovada, por implementar)
+PUT    /trips/{tripId}/activities/order
 ```
 
 **Convenções:** DTOs separados de entidades JPA, erros consistentes (`application/problem+json` quando apropriado), validação no backend, paginação onde fizer sentido, documentação OpenAPI e testes de autorização entre viagens.
@@ -492,7 +500,7 @@ PUT    /trips/{tripId}/activities/order          (aprovada, por implementar)
 Detalhado nas Fases 5.2 a 5.9 (secção 6, "Fase 5").
 
 - [x] CRUD de atividades e associação a dias.
-- [ ] Ordenação por hora (feita) e reordenação de atividades (adiada).
+- [x] Ordenação por hora e reordenação de atividades (por validar manualmente).
 - [x] Ecrã de itinerário mobile e desktop (por validar manualmente).
 - [x] Estados vazios, loading, erros e confirmação de ações.
 
