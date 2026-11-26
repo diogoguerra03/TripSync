@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type TextInputInstance } from 'react-native';
 
 import { Banner } from '@/components/Banner';
@@ -28,6 +28,14 @@ export function RegisterScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
+  // Signing in elsewhere (another tab) removes this screen while the request runs.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const passwordValid = isPasswordValid(password);
@@ -55,7 +63,7 @@ export function RegisterScreen() {
 
     if (!result.ok) {
       setFormError(result.message);
-    } else if (result.needsEmailConfirmation) {
+    } else if (result.needsEmailConfirmation && mounted.current) {
       // Same screen whether or not the address was already registered.
       router.replace('/check-email');
     }

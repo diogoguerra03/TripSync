@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Link,
   router,
@@ -20,12 +21,15 @@ import { Badge } from '@/components/Badge';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { ChipGroup } from '@/components/ChipGroup';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { ItinerarySection } from '@/features/itinerary/ItinerarySection';
+import { dropItinerary } from '@/features/itinerary/itineraryCache';
 import { CollaborationSection } from '@/features/members/CollaborationSection';
 import {
   describeLeaveError,
@@ -109,14 +113,30 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+type Section = 'overview' | 'itinerary';
+
+const SECTIONS: { value: Section; label: string }[] = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'itinerary', label: 'Itinerary' },
+];
+
 export function TripDetailsScreen() {
-  const params = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; section?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  const section: Section = params.section === 'itinerary' ? 'itinerary' : 'overview';
   // Everything below belongs to one trip: another id starts from scratch (no leftover state).
-  return <TripDetailsPage key={id} id={id} />;
+  return <TripDetailsPage key={id} id={id} section={section} />;
 }
 
-function TripDetailsPage({ id }: { id: string }) {
+function TripDetailsPage({ id, section }: { id: string; section: Section }) {
+  // A section is mounted when first shown and then kept (hidden), so switching does not throw away
+  // what it was doing or saying. The hidden one asks the server nothing.
+  const [visited, setVisited] = useState<Record<Section, boolean>>({
+    overview: section === 'overview',
+    itinerary: section === 'itinerary',
+  });
+  if (!visited[section]) setVisited({ ...visited, [section]: true });
+  const queryClient = useQueryClient();
   const userId = useAuth().user?.id ?? null;
   const toast = useToast();
   const { confirm } = useAlert();
@@ -138,6 +158,10 @@ function TripDetailsPage({ id }: { id: string }) {
   const gone = departed === `${userId}:${id}`;
   const quiet = leaving.busy || gone;
   const result = useTrip(id, { enabled: focused && !quiet });
+  // The trip is not accessible any more: the sections are gone by now, and so is their data.
+  useEffect(() => {
+    if (result.unavailable) dropItinerary(queryClient, userId, id);
+  }, [result.unavailable, queryClient, userId, id]);
   const del = useDeleteTrip(id);
   const { forget } = del;
   // A refusal (the only outcome kept here): everything uncertain is in `del.status`.
@@ -416,21 +440,44 @@ function TripDetailsPage({ id }: { id: string }) {
         {leaveProblem && leaveProblem.user === userId ? (
           <Banner tone="error" message={leaveProblem.message} />
         ) : null}
-        <TripBody
-          trip={trip}
-          isOwner={isOwner}
-          focused={focused && !quiet}
-          isWide={isWide}
-          isReady={isReady}
-          busy={busy || transferring}
-          onTransferring={setTransferring}
-          deleting={del.status === 'deleting'}
-          onEdit={() => router.push(editHref(id))}
-          onDelete={() => void onDelete()}
-          showDelete={!pending}
-          leaving={leaving.busy}
-          onLeave={() => void onLeave()}
+        <ChipGroup
+          label="Trip sections"
+          kind="tabs"
+          options={SECTIONS}
+          value={section}
+          // Changes this page's address in place: no history entry, so Back leaves the trip.
+          onChange={(next) => router.setParams({ section: next })}
         />
+        {visited.overview ? (
+          <View style={section === 'overview' ? styles.section : styles.hidden}>
+            <TripBody
+              trip={trip}
+              isOwner={isOwner}
+              focused={focused && !quiet && section === 'overview'}
+              isWide={isWide}
+              isReady={isReady}
+              busy={busy || transferring}
+              onTransferring={setTransferring}
+              deleting={del.status === 'deleting'}
+              onEdit={() => router.push(editHref(id))}
+              onDelete={() => void onDelete()}
+              showDelete={!pending}
+              leaving={leaving.busy}
+              onLeave={() => void onLeave()}
+            />
+          </View>
+        ) : null}
+        {visited.itinerary ? (
+          <View style={section === 'itinerary' ? styles.section : styles.hidden}>
+            <ItinerarySection
+              tripId={trip.id}
+              startDate={trip.startDate}
+              endDate={trip.endDate}
+              active={focused && !quiet && section === 'itinerary'}
+              disabled={busy}
+            />
+          </View>
+        ) : null}
       </>
     );
   }
@@ -629,6 +676,9 @@ const styles = StyleSheet.create({
   },
   crumbCurrent: { flexShrink: 1 },
   stack: { gap: spacing.md },
+  // The same gap as the page's own, so wrapping a section changes nothing in how it looks.
+  section: { gap: spacing.xl },
+  hidden: { display: 'none' },
   cover: { height: 112, alignItems: 'center', justifyContent: 'center' },
   coverWide: { height: 160 },
   initial: { opacity: 0.85, fontSize: 64, lineHeight: 72 },

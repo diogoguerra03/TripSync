@@ -65,6 +65,16 @@ const LINE_FORBIDDEN = /[\p{Cc}\p{Cf}]/u;
 const DESCRIPTION_FORBIDDEN = /[^\P{Cc}\n\t]|\p{Cf}/u;
 const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
+/** Whether a normalised one-line text has only allowed characters, at least one of them visible. */
+export function isAllowedLine(text: string): boolean {
+  return !LINE_FORBIDDEN.test(text) && VISIBLE.test(text);
+}
+
+/** The same for a normalised multi-line text (newline and tab are fine). */
+export function isAllowedMultiline(text: string): boolean {
+  return !DESCRIPTION_FORBIDDEN.test(text);
+}
+
 function checkLine(raw: string, emptyMessage: string): string | null {
   const text = normalizeLine(raw);
   if (!text) return emptyMessage;

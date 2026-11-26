@@ -7,6 +7,7 @@ import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
 import { getTrip } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { invitationKeys } from '@/features/invitations/invitationKeys';
+import { itineraryKeys } from '@/features/itinerary/itineraryCache';
 import { memberKeys } from '@/features/members/memberKeys';
 
 import { dropFromList, putTrip } from './tripCache';
@@ -68,6 +69,7 @@ export function useLeaveTrip(id: string) {
       // Reads in flight could otherwise answer "no access" in the middle of leaving.
       await queryClient.cancelQueries({ queryKey: tripKeys.detail(owner, id) });
       await queryClient.cancelQueries({ queryKey: memberKeys.list(owner, id) });
+      await queryClient.cancelQueries({ queryKey: itineraryKeys.trip(owner, id) });
       let outcome: LeaveOutcome;
       try {
         await leaveTrip(id, undefined, owner);
@@ -111,6 +113,7 @@ export function useLeaveTrip(id: string) {
   const forget = useCallback(() => {
     queryClient.removeQueries({ queryKey: tripKeys.detail(userId, id) });
     queryClient.removeQueries({ queryKey: memberKeys.list(userId, id) });
+    queryClient.removeQueries({ queryKey: itineraryKeys.trip(userId, id) });
   }, [id, queryClient, userId]);
 
   return { busy: data === 'leaving', leave, forget };

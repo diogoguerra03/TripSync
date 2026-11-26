@@ -1,0 +1,1318 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import {
+  cleanup,
+  fireEvent,
+  renderRouter,
+  screen,
+  waitFor,
+  within,
+} from 'expo-router/testing-library';
+import { router } from 'expo-router';
+import { act } from 'react';
+import { Platform, Text } from 'react-native';
+
+import {
+  createActivity,
+  deleteActivity,
+  listActivities,
+  updateActivity,
+  type ActivityDto,
+} from '@/api/activities';
+import { ApiError } from '@/api/client';
+import { leaveTrip, listMembers } from '@/api/collaboration';
+import { clearQueryClient, createQueryClient } from '@/api/queryClient';
+import { deleteTrip, getTrip, listTrips, type TripDto } from '@/api/trips';
+import { unstable_settings } from '@/app/_layout';
+import TripActivityEdit from '@/app/(tabs)/trips/[id]/activities/[activityId]';
+import TripActivityNew from '@/app/(tabs)/trips/[id]/activities/new';
+import TripLayout, { unstable_settings as tripSettings } from '@/app/(tabs)/trips/[id]/_layout';
+import TripEdit from '@/app/(tabs)/trips/[id]/edit';
+import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
+import { FeedbackProvider } from '@/components/feedback';
+import { RootNavigator } from '@/features/auth/RootNavigator';
+import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
+
+import { DISMISS_FALLBACK_MS } from '@/components/menu/AnchoredOverlay';
+import { afterAccepted } from '@/features/invitations/invitationCache';
+import { dropFromList } from '@/features/trips/tripCache';
+
+import { dropItinerary, itineraryKeys } from './itineraryCache';
+import {
+  ALREADY_DELETED_MESSAGE,
+  CONFLICT_MESSAGE,
+  CONFLICT_NOT_RELOADED_MESSAGE,
+  CREATE_UNCERTAIN_MESSAGE,
+  CREATE_UNCERTAIN_NOT_RELOADED_MESSAGE,
+  DELETE_UNCERTAIN_MESSAGE,
+  LIMIT_MESSAGE,
+  MISSING_MESSAGE,
+  RELOAD_FAILED_MESSAGE,
+  SAVE_UNCERTAIN_MESSAGE,
+  SAVE_UNCERTAIN_NOT_RELOADED_MESSAGE,
+  STATUS_CONFLICT_MESSAGE,
+  STATUS_NOT_RELOADED_MESSAGE,
+  STATUS_UNCERTAIN_MESSAGE,
+} from './messages';
+
+/**
+ * Real expo-router, root navigator, trip stack, details page and activity dialogs. Only the
+ * network (api/*), the session and the tab navigator (a plain Slot) are stand-ins.
+ */
+
+let mockUserId = 'user-1';
+const mockListeners = new Set<() => void>();
+jest.mock('@/features/auth/AuthProvider', () => ({
+  useAuth: () => {
+    const id = jest.requireActual('react').useSyncExternalStore(
+      (listener: () => void) => {
+        mockListeners.add(listener);
+        return () => mockListeners.delete(listener);
+      },
+      () => mockUserId,
+    );
+    return { status: 'signedIn', user: { id } };
+  },
+}));
+const switchUser = (id: string) =>
+  act(async () => {
+    mockUserId = id;
+    mockListeners.forEach((l) => l());
+  });
+jest.mock(
+  'react-native-safe-area-context',
+  () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
+);
+jest.mock('@/lib/supabase', () => ({
+  supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
+}));
+jest.mock('@/api/trips', () => ({
+  listTrips: jest.fn(),
+  getTrip: jest.fn(),
+  deleteTrip: jest.fn(),
+}));
+jest.mock('@/api/collaboration', () => ({
+  listMembers: jest.fn(async () => []),
+  listInvitations: jest.fn(async () => []),
+  leaveTrip: jest.fn(),
+}));
+jest.mock('@/api/activities', () => ({
+  ...jest.requireActual('@/api/activities'),
+  listActivities: jest.fn(),
+  createActivity: jest.fn(),
+  updateActivity: jest.fn(),
+  deleteActivity: jest.fn(),
+}));
+
+const getTripMock = getTrip as jest.Mock;
+const membersMock = listMembers as jest.Mock;
+const listMock = listActivities as jest.Mock;
+const createMock = createActivity as jest.Mock;
+const updateMock = updateActivity as jest.Mock;
+const deleteMock = deleteActivity as jest.Mock;
+
+const trip: TripDto = {
+  id: 't1',
+  name: 'Spring in Lisbon',
+  destinationCity: 'Lisbon',
+  destinationCountry: 'PT',
+  startDate: '2099-03-12',
+  endDate: '2099-03-18',
+  description: null,
+  ownerId: 'user-1',
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  role: 'OWNER',
+  memberCount: 2,
+};
+
+const activity = (id: string, title: string, over: Partial<ActivityDto> = {}): ActivityDto => ({
+  id,
+  tripId: 't1',
+  title,
+  description: null,
+  category: 'OTHER',
+  date: '2099-03-12',
+  startTime: null,
+  endTime: null,
+  locationName: null,
+  address: null,
+  status: 'PLANNED',
+  position: 0,
+  version: 0,
+  createdBy: { userId: 'user-1', displayName: 'Ana' },
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  ...over,
+});
+
+const walk = activity('walk', 'Old town walk', { position: 1 });
+const dinner = activity('dinner', 'Fado dinner', {
+  category: 'FOOD_AND_DRINK',
+  startTime: '22:00',
+  endTime: '01:00',
+  locationName: 'Alfama',
+});
+const breakfast = activity('breakfast', 'Breakfast', { startTime: '08:00' });
+const idea = activity('idea', 'Surf lesson', { date: null });
+const stray = activity('stray', 'Day trip to Sintra', { date: '2099-04-02' });
+
+const http = (status: number, code?: string) => new ApiError('http', status, 'x', { code });
+const net = () => new ApiError('network', 0, 'x');
+const missing = () => http(404, 'activity_not_found');
+const changed = () => http(409, 'activity_changed');
+
+/** What the server holds: every read comes from here. */
+let server: ActivityDto[] = [];
+let tripGone = false;
+const onServer = (id: string, patch: Partial<ActivityDto>) => {
+  server = server.map((a) => (a.id === id ? { ...a, ...patch, version: a.version + 1 } : a));
+  return server.find((a) => a.id === id) as ActivityDto;
+};
+
+let client = createQueryClient({ retryDelay: 0 });
+function Root() {
+  return (
+    <QueryClientProvider client={client}>
+      <FeedbackProvider>
+        <RootNavigator />
+      </FeedbackProvider>
+    </QueryClientProvider>
+  );
+}
+function Stub() {
+  return <Text>screen:stub</Text>;
+}
+const slot = () => {
+  const { Slot } = jest.requireActual('expo-router');
+  return <Slot />;
+};
+const routes = {
+  _layout: { default: Root, unstable_settings },
+  '(auth)/_layout': slot,
+  '(auth)/login': Stub,
+  '(tabs)/_layout': slot,
+  '(tabs)/index': Stub,
+  '(tabs)/profile': Stub,
+  '(tabs)/trips/[id]/_layout': { default: TripLayout, unstable_settings: tripSettings },
+  '(tabs)/trips/[id]/index': TripDetailsRoute,
+  '(tabs)/trips/[id]/edit': TripEdit,
+  '(tabs)/trips/[id]/activities/new': TripActivityNew,
+  '(tabs)/trips/[id]/activities/[activityId]': TripActivityEdit,
+};
+
+beforeEach(() => {
+  [getTripMock, listMock, createMock, updateMock, deleteMock].forEach((m) => m.mockReset());
+  membersMock.mockClear();
+  (listTrips as jest.Mock).mockResolvedValue([]);
+  client = createQueryClient({ retryDelay: 0 });
+  seedCurrentUsers(client);
+  mockUserId = 'user-1';
+  server = [walk, dinner, breakfast, idea, stray];
+  tripGone = false;
+  getTripMock.mockImplementation(async () => {
+    if (tripGone) throw http(404);
+    return trip;
+  });
+  listMock.mockImplementation(async () => {
+    if (tripGone) throw http(404);
+    return server;
+  });
+});
+afterEach(async () => {
+  await cleanup();
+  clearQueryClient(client);
+});
+
+const ITINERARY = '/trips/t1?section=itinerary';
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const press = (name: string | RegExp) => fireEvent.press(button(name));
+const type = (label: string, value: string) =>
+  fireEvent.changeText(screen.getByLabelText(label), value);
+const leave = (label: string) => fireEvent(screen.getByLabelText(label), 'blur');
+const open = async (url = ITINERARY) => {
+  await renderRouter(routes, { initialUrl: url });
+  await screen.findByText('Unscheduled', { includeHiddenElements: true });
+};
+const actions = (title: string) => button(`Actions for ${title}`);
+const queryActions = (title: string) =>
+  screen.queryByRole('button', { name: `Actions for ${title}` });
+const openStatus = (title: string) => press(new RegExp(`^Status of ${title}: `));
+const statusOption = (status: string, title: string) =>
+  screen.getByLabelText(`${status}: ${title}`);
+/** Chooses a status through the card's selector. */
+const chooseStatus = async (status: string, title: string) => {
+  await openStatus(title);
+  await fireEvent.press(statusOption(status, title));
+};
+/** Picks Edit or Delete from the card's overflow menu. */
+const menuAction = async (action: 'Edit' | 'Delete', title: string) => {
+  await press(`Actions for ${title}`);
+  await fireEvent.press(screen.getByLabelText(`${action} ${title}`));
+  await menuGone();
+};
+/** On iOS, Edit and Delete run once the menu's Modal is gone (or after this long). */
+const menuGone = () =>
+  act(async () => {
+    await jest.advanceTimersByTimeAsync(DISMISS_FALLBACK_MS);
+  });
+const openEdit = async (title: string) => {
+  await open();
+  await menuAction('Edit', title);
+  await screen.findByRole('header', { name: 'Edit activity' });
+};
+const openNew = async () => {
+  await open();
+  await press('Add activity to this day');
+  await screen.findByLabelText('Title');
+};
+/**
+ * Presses several times in one go, with no render in between: only a guard that holds at once (not a
+ * button that turns disabled on the next render) can stop the second one.
+ */
+const pressAtOnce = async (...elements: ReturnType<typeof button>[]) => {
+  const event = { currentTarget: 1, target: 1, nativeEvent: {}, stopPropagation: () => {} };
+  await act(async () => {
+    elements.forEach((element) => element.props.onClick(event));
+  });
+};
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((ok, no) => {
+    resolve = ok;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+const cached = (user = 'user-1') =>
+  client.getQueryData<ActivityDto[]>(itineraryKeys.trip(user, 't1'));
+/** The titles of a list, in order, read from each card's overflow button. */
+const titlesIn = (name: string) =>
+  within(screen.getByLabelText(name))
+    .getAllByRole('button', { name: /^Actions for / })
+    .map((node) => node.props.accessibilityLabel.replace(/^Actions for /, ''));
+
+describe('sections', () => {
+  it('starts on Overview, asking for no activities, and switches without new history', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/t1' });
+    expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+    expect(screen.getByText('Summary')).toBeTruthy();
+    expect(listMock).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
+    expect(await screen.findByText('Unscheduled')).toBeTruthy();
+    expect(screen).toHavePathnameWithParams('/trips/t1?section=itinerary');
+    expect(screen.queryByText('Summary')).toBeNull();
+    expect(router.canGoBack()).toBe(false);
+    expect(listMock).toHaveBeenCalledWith('t1', expect.anything(), 'user-1');
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    expect(screen.getByText('Summary')).toBeTruthy();
+    expect(screen).toHavePathnameWithParams('/trips/t1?section=overview');
+    expect(screen.queryByText('Unscheduled')).toBeNull();
+    expect(router.canGoBack()).toBe(false);
+  });
+
+  it('opens the itinerary directly, without loading the members', async () => {
+    await open();
+    expect(screen.getByRole('tab', { name: 'Itinerary', selected: true })).toBeTruthy();
+    expect(membersMock).not.toHaveBeenCalled();
+  });
+
+  it('still opens and closes the Edit trip dialog from Overview', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/t1' });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+    expect(screen).toHavePathname('/trips/t1/edit');
+    await press('Close');
+    expect(screen).toHavePathname('/trips/t1');
+    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+  });
+});
+
+describe('itinerary screen', () => {
+  it('shows the first day with timed activities in order, untimed apart', async () => {
+    await open();
+    expect(titlesIn('Timed activities')).toEqual(['Breakfast', 'Fado dinner']);
+    expect(titlesIn('Activities without a time')).toEqual(['Old town walk']);
+    expect(titlesIn('Unscheduled activities')).toEqual(['Surf lesson']);
+    expect(titlesIn('Activities outside the trip dates')).toEqual(['Day trip to Sintra']);
+    expect(screen.getByLabelText('From 22:00 to 01:00, ends next day')).toBeTruthy();
+    expect(screen.getByText('next day')).toBeTruthy();
+    expect(screen.getByText('Alfama')).toBeTruthy();
+    expect(screen.getByText('Food and drink')).toBeTruthy();
+    expect(screen.getByText('5 activities in this trip')).toBeTruthy();
+  });
+
+  it('moves between days, keeping the day in the address', async () => {
+    await open();
+    await press('Next day');
+    expect(screen).toHavePathnameWithParams('/trips/t1?section=itinerary&day=2099-03-13');
+    expect(screen.getByText('Nothing planned for this day yet.')).toBeTruthy();
+    expect(screen.queryByText('Fado dinner')).toBeNull();
+    expect(router.canGoBack()).toBe(false);
+    // Only a few days are drawn, not the whole trip.
+    expect(screen.getAllByRole('tab', { name: /^Day \d/ })).toHaveLength(3);
+  });
+
+  it('shows empty sections, and no outside section when nothing is outside', async () => {
+    server = [];
+    await open();
+    expect(screen.getByText('Nothing planned for this day yet.')).toBeTruthy();
+    expect(screen.getByText('Ideas without a day yet will appear here.')).toBeTruthy();
+    expect(screen.queryByText('Outside trip dates')).toBeNull();
+  });
+
+  it('shows loading, then an error that can be retried', async () => {
+    let fail: (error: Error) => void = () => {};
+    listMock.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await renderRouter(routes, { initialUrl: ITINERARY });
+    expect(await screen.findByText('Loading itinerary')).toBeTruthy();
+    await act(async () => fail(http(500)));
+    expect(await screen.findByText('Could not load the itinerary')).toBeTruthy();
+    await press('Try again');
+    expect(await screen.findByText('Old town walk')).toBeTruthy();
+  });
+
+  it('says so when a reload fails, keeping what was shown', async () => {
+    await open();
+    listMock.mockRejectedValue(http(500));
+    await press('Reload itinerary');
+    expect(
+      await screen.findByText("Showing the saved itinerary. We couldn't refresh it."),
+    ).toBeTruthy();
+    expect(screen.getByText('Old town walk')).toBeTruthy();
+  });
+});
+
+describe('create', () => {
+  it('preselects the day, sends the body once and shows the new activity', async () => {
+    createMock.mockImplementation(async () => {
+      const made = activity('new', 'Museum', { startTime: '10:00' });
+      server = [...server, made];
+      return made;
+    });
+    await openNew();
+    expect(screen.getByLabelText('Date').props.value).toBe('2099-03-12');
+    expect(screen.getByRole('radio', { name: 'Other', checked: true })).toBeTruthy();
+    await type('Title', 'Museum');
+    await type('Start time (optional)', '1000');
+    await press('Add activity');
+    await waitFor(() => expect(screen).toHavePathnameWithParams(`${ITINERARY}&day=2099-03-12`));
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock).toHaveBeenCalledWith(
+      't1',
+      { title: 'Museum', category: 'OTHER', date: '2099-03-12', startTime: '10:00' },
+      'user-1',
+    );
+    expect(await screen.findByRole('button', { name: 'Actions for Museum' })).toBeTruthy();
+  });
+
+  it('starts unscheduled from the unscheduled section, with no time fields', async () => {
+    createMock.mockResolvedValue(activity('new', 'Idea', { date: null }));
+    await open();
+    await press('Add unscheduled activity');
+    expect(await screen.findByRole('radio', { name: 'Unscheduled', checked: true })).toBeTruthy();
+    expect(screen.queryByLabelText('Start time (optional)')).toBeNull();
+    await type('Title', 'Idea');
+    await press('Add activity');
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(createMock.mock.calls[0][1]).toEqual({ title: 'Idea', category: 'OTHER' });
+  });
+
+  it('validates before sending and marks an overnight end', async () => {
+    await openNew();
+    await press('Add activity');
+    expect(screen.getByText('Enter a title.')).toBeTruthy();
+    await type('Title', 'Night');
+    await type('End time (optional)', '01:00');
+    await press('Add activity');
+    expect(screen.getByText('Add a start time first.')).toBeTruthy();
+    await type('Start time (optional)', '23:00');
+    await leave('Start time (optional)');
+    expect(screen.getByText('Ends the next day')).toBeTruthy();
+    await type('Date', '2099-03-20');
+    await press('Add activity');
+    expect(
+      screen.getByText('Choose a date within the trip (2099-03-12 to 2099-03-18).'),
+    ).toBeTruthy();
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('puts server field errors on their fields and keeps what was typed', async () => {
+    createMock.mockRejectedValue(
+      new ApiError('http', 400, 'x', {
+        fieldErrors: [{ field: 'date', message: 'must be within the trip dates' }],
+      }),
+    );
+    await openNew();
+    await type('Title', 'Museum');
+    await press('Add activity');
+    expect(await screen.findByText('Date must be within the trip dates.')).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('Museum');
+  });
+
+  it('sends one request however often it is pressed', async () => {
+    const answer = deferred<ActivityDto>();
+    createMock.mockReturnValue(answer.promise);
+    await openNew();
+    await type('Title', 'Museum');
+    const add = button('Add activity');
+    await pressAtOnce(add, add, add);
+    expect(createMock).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve(activity('new', 'Museum')));
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+  });
+
+  it('explains the activity limit and keeps the text', async () => {
+    createMock.mockRejectedValue(http(409, 'activity_limit_reached'));
+    await openNew();
+    await type('Title', 'Museum');
+    const reads = listMock.mock.calls.length;
+    await press('Add activity');
+    expect(await screen.findByText(LIMIT_MESSAGE)).toBeTruthy();
+    expect(listMock.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.getByLabelText('Title').props.value).toBe('Museum');
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a trip 404 on create is lost access, with the text kept', async () => {
+    createMock.mockImplementation(async () => {
+      tripGone = true;
+      throw http(404);
+    });
+    await openNew();
+    await type('Title', 'Museum');
+    await press('Add activity');
+    expect(await screen.findByRole('button', { name: 'Back to My Trips' })).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('Museum');
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it.each([
+    ['reloads', false, CREATE_UNCERTAIN_MESSAGE],
+    ['cannot reload', true, CREATE_UNCERTAIN_NOT_RELOADED_MESSAGE],
+  ])(
+    'after an unclear result it %s, never repeats, and asks before adding again',
+    async (_name, readFails, message) => {
+      createMock.mockRejectedValue(net());
+      await openNew();
+      await type('Title', 'Museum');
+      // The same title showing up proves nothing and is never claimed as success.
+      server = [...server, activity('x', 'Museum')];
+      if (readFails) listMock.mockRejectedValue(net());
+      const reads = listMock.mock.calls.length;
+      await press('Add activity');
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(listMock.mock.calls.length).toBeGreaterThan(reads);
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(screen).toHavePathname('/trips/t1/activities/new');
+      expect(screen.getByLabelText('Title').props.value).toBe('Museum');
+
+      await press('Add again');
+      await press('Keep editing');
+      expect(createMock).toHaveBeenCalledTimes(1);
+      await press('Add again');
+      await fireEvent.press(screen.getAllByRole('button', { name: 'Add again' }).at(-1)!);
+      await waitFor(() => expect(createMock).toHaveBeenCalledTimes(2));
+    },
+  );
+
+  it('asks before throwing away typed input', async () => {
+    await openNew();
+    await type('Title', 'Museum');
+    await press('Cancel');
+    expect(screen.getByText('Discard this activity?')).toBeTruthy();
+    await press('Discard changes');
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('closes a dialog opened by its address onto the itinerary', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/t1/activities/new?day=2099-03-14' });
+    await screen.findByLabelText('Title');
+    await press('Cancel');
+    await waitFor(() => expect(screen).toHavePathnameWithParams(`${ITINERARY}&day=2099-03-14`));
+    expect(router.canGoBack()).toBe(false);
+  });
+});
+
+describe('edit', () => {
+  it('sends only the changed fields with the version', async () => {
+    updateMock.mockImplementation(async () => onServer('dinner', { title: 'Dinner' }));
+    await openEdit('Fado dinner');
+    expect(button('Save changes').props.accessibilityState.disabled).toBe(true);
+    await type('Title', 'Dinner');
+    await type('Location name (optional)', '');
+    await press('Save changes');
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+    expect(updateMock).toHaveBeenCalledWith(
+      't1',
+      'dinner',
+      { title: 'Dinner', locationName: null, version: 0 },
+      'user-1',
+    );
+    expect(await screen.findByRole('button', { name: 'Actions for Dinner' })).toBeTruthy();
+  });
+
+  it('confirms before unscheduling a timed activity, then clears the times', async () => {
+    updateMock.mockResolvedValue({ ...dinner, date: null, startTime: null, endTime: null });
+    await openEdit('Fado dinner');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Unscheduled' }));
+    await press('Save changes');
+    expect(screen.getByText('Remove the times?')).toBeTruthy();
+    await press('Keep editing');
+    expect(updateMock).not.toHaveBeenCalled();
+    await press('Save changes');
+    await press('Remove times');
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][2]).toEqual({
+      date: null,
+      startTime: null,
+      endTime: null,
+      version: 0,
+    });
+  });
+
+  it('keeps an out-of-range date when editing text, and can reschedule it', async () => {
+    updateMock.mockImplementation(async (_t, _a, input) => onServer('stray', input));
+    await openEdit('Day trip to Sintra');
+    expect(
+      screen.getByText(
+        'This date is outside the trip. You can keep it, or choose a day of the trip.',
+      ),
+    ).toBeTruthy();
+    await type('Date', '2099-03-15');
+    await press('Save changes');
+    await waitFor(() => expect(screen).toHavePathnameWithParams(`${ITINERARY}&day=2099-03-15`));
+    expect(updateMock.mock.calls[0][2]).toMatchObject({ date: '2099-03-15', version: 0 });
+  });
+
+  it('on a conflict keeps typed text, shows the other change and saves only on a new press', async () => {
+    updateMock.mockImplementationOnce(async () => {
+      onServer('dinner', { title: 'Their title', address: 'Rua Nova 1' });
+      throw changed();
+    });
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    await press('Save changes');
+    expect(await screen.findByText(CONFLICT_MESSAGE)).toBeTruthy();
+    expect(await screen.findByText('Title is now "Their title".')).toBeTruthy();
+    expect(screen.getByText('Updated from the server: Address.')).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('My title');
+    expect(screen.getByLabelText('Address (optional)').props.value).toBe('Rua Nova 1');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+
+    updateMock.mockImplementationOnce(async (_t, _a, input) => onServer('dinner', input));
+    await press('Save changes');
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+    // Only the user's own change, on the new version: the other member's address is not resent.
+    expect(updateMock.mock.calls[1][2]).toEqual({ title: 'My title', version: 1 });
+  });
+
+  it('a newer version read in the background is announced, never silently overwritten', async () => {
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    onServer('dinner', { title: 'Their title' });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    expect(await screen.findByText('Title is now "Their title".')).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('My title');
+    expect(updateMock).not.toHaveBeenCalled();
+    updateMock.mockImplementation(async (_t, _a, input) => onServer('dinner', input));
+    await press('Save changes');
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][2]).toEqual({ title: 'My title', version: 1 });
+  });
+
+  it('keeps a typed time, and its day, when the activity was unscheduled elsewhere', async () => {
+    await openEdit('Fado dinner');
+    await type('Start time (optional)', '21:00');
+    onServer('dinner', { date: null, startTime: null, endTime: null });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    expect(await screen.findByText('Date is now Unscheduled.')).toBeTruthy();
+    expect(screen.getByLabelText('Date').props.value).toBe('2099-03-12');
+    expect(screen.getByLabelText('Start time (optional)').props.value).toBe('21:00');
+    updateMock.mockImplementation(async (_t, _a, input) => onServer('dinner', input));
+    await press('Save changes');
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][2]).toEqual({
+      date: '2099-03-12',
+      startTime: '21:00',
+      version: 1,
+    });
+  });
+
+  it('quotes only the start of a long text another member saved', async () => {
+    await openEdit('Fado dinner');
+    await type('Description (optional)', 'Mine');
+    onServer('dinner', { description: 'y'.repeat(2000) });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    expect(await screen.findByText(`Description is now "${'y'.repeat(80)}…".`)).toBeTruthy();
+  });
+
+  it.each([
+    ['a conflict', changed(), CONFLICT_NOT_RELOADED_MESSAGE],
+    ['an unclear save', net(), SAVE_UNCERTAIN_NOT_RELOADED_MESSAGE],
+  ])('offers a reload when %s cannot be read back', async (_name, error, message) => {
+    updateMock.mockRejectedValue(error);
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    listMock.mockRejectedValue(net());
+    await press('Save changes');
+    expect(await screen.findByText(message)).toBeTruthy();
+    await press('Reload activity');
+    expect(await screen.findByText(RELOAD_FAILED_MESSAGE)).toBeTruthy();
+
+    onServer('dinner', { address: 'Rua Nova 1' });
+    listMock.mockImplementation(async () => server);
+    await press('Reload activity');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Address (optional)').props.value).toBe('Rua Nova 1'),
+    );
+    expect(screen.getByLabelText('Title').props.value).toBe('My title');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take a partly applied change for a saved one', async () => {
+    updateMock.mockImplementation(async (_t, _a, input) => {
+      onServer('dinner', { title: input.title });
+      throw net();
+    });
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    await type('Location name (optional)', 'Chiado');
+    await press('Save changes');
+    expect(await screen.findByText(SAVE_UNCERTAIN_MESSAGE)).toBeTruthy();
+    expect(screen).toHavePathname('/trips/t1/activities/dinner');
+    expect(screen.getByLabelText('Location name (optional)').props.value).toBe('Chiado');
+  });
+
+  it('says deleted when an unclear save finds the activity gone', async () => {
+    updateMock.mockImplementation(async () => {
+      server = server.filter((a) => a.id !== 'dinner');
+      throw net();
+    });
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    await press('Save changes');
+    expect(await screen.findByText(MISSING_MESSAGE)).toBeTruthy();
+  });
+
+  it('validates an edit before sending', async () => {
+    await openEdit('Fado dinner');
+    await type('Title', '  ');
+    await press('Save changes');
+    expect(screen.getByText('Enter a title.')).toBeTruthy();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('asks once and sends once when Save is pressed twice before the question', async () => {
+    const answer = deferred<ActivityDto>();
+    updateMock.mockReturnValue(answer.promise);
+    await openEdit('Fado dinner');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Unscheduled' }));
+    const save = button('Save changes');
+    await pressAtOnce(save, save);
+    expect(screen.getAllByText('Remove the times?')).toHaveLength(1);
+    await press('Remove times');
+    expect(screen.queryByText('Remove the times?')).toBeNull();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve({ ...dinner, date: null, version: 1 }));
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+  });
+
+  it('does not send a second write of an activity that already has one running', async () => {
+    const answer = deferred<ActivityDto>();
+    updateMock.mockReturnValue(answer.promise);
+    await open();
+    await chooseStatus('Completed', 'Fado dinner');
+    await act(async () => router.push('/trips/t1/activities/dinner'));
+    await screen.findByRole('header', { name: 'Edit activity' });
+    await type('Title', 'My title');
+    await press('Save changes');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve(onServer('dinner', { status: 'COMPLETED' })));
+  });
+
+  it('stops asking and forgets the data when its own read finds the trip gone', async () => {
+    await openEdit('Fado dinner');
+    tripGone = true;
+    await act(async () => {
+      await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    expect(await screen.findByRole('button', { name: 'Back to My Trips' })).toBeTruthy();
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it('offers a retry, not endless loading, when a refresh fails for an unknown activity', async () => {
+    client.setQueryData(itineraryKeys.trip('user-1', 't1'), [walk]);
+    listMock.mockRejectedValue(http(500));
+    await renderRouter(routes, { initialUrl: '/trips/t1/activities/dinner' });
+    expect(await screen.findByText('Could not load this activity')).toBeTruthy();
+    listMock.mockImplementation(async () => server);
+    await press('Try again');
+    expect(await screen.findByLabelText('Title')).toBeTruthy();
+  });
+
+  it('closes after an unclear result only when the server shows the changes', async () => {
+    updateMock.mockImplementation(async (_t, _a, input) => {
+      onServer('dinner', { title: input.title });
+      throw net();
+    });
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    await press('Save changes');
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+    expect(await screen.findByText('The activity now shows your changes')).toBeTruthy();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays after an unclear result the server does not reflect', async () => {
+    updateMock.mockRejectedValue(net());
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    await press('Save changes');
+    expect(await screen.findByText(SAVE_UNCERTAIN_MESSAGE)).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('My title');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the activity was deleted and keeps the text', async () => {
+    updateMock.mockImplementation(async () => {
+      server = server.filter((a) => a.id !== 'dinner');
+      throw missing();
+    });
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    await press('Save changes');
+    expect(await screen.findByText(MISSING_MESSAGE)).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('My title');
+    expect(button('Save changes').props.accessibilityState.disabled).toBe(true);
+    expect(screen.queryByText('Trip not found')).toBeNull();
+  });
+
+  it('answers an address of an activity that is not there', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/t1/activities/nope' });
+    expect(await screen.findByText('Activity not found')).toBeTruthy();
+  });
+});
+
+describe('status and delete', () => {
+  it('changes status with the version and keeps the activity in place', async () => {
+    updateMock.mockImplementation(async (_t, _a, input) =>
+      onServer('breakfast', { status: input.status }),
+    );
+    await open();
+    await chooseStatus('Completed', 'Breakfast');
+    expect(
+      await screen.findByRole('button', { name: 'Status of Breakfast: Completed' }),
+    ).toBeTruthy();
+    expect(updateMock).toHaveBeenCalledWith(
+      't1',
+      'breakfast',
+      { status: 'COMPLETED', version: 0 },
+      'user-1',
+    );
+    expect(titlesIn('Timed activities')).toEqual(['Breakfast', 'Fado dinner']);
+  });
+
+  it('sends one status write at a time per activity, and shows it is saving', async () => {
+    const answer = deferred<ActivityDto>();
+    updateMock.mockReturnValue(answer.promise);
+    await open();
+    await openStatus('Breakfast');
+    await pressAtOnce(
+      statusOption('Completed', 'Breakfast'),
+      statusOption('Cancelled', 'Breakfast'),
+    );
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(await screen.findByLabelText('Saving Breakfast')).toBeTruthy();
+    expect(actions('Breakfast').props.accessibilityState.disabled).toBe(true);
+    // Nothing is shown as changed before the server says so.
+    const status = button('Status of Breakfast: Planned');
+    expect(status.props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+    // Another activity is not held back.
+    expect(actions('Fado dinner').props.accessibilityState.disabled).toBe(false);
+    await chooseStatus('Completed', 'Fado dinner');
+    expect(updateMock).toHaveBeenCalledTimes(2);
+    await act(async () => answer.resolve(onServer('breakfast', { status: 'COMPLETED' })));
+    await waitFor(() => expect(actions('Breakfast').props.accessibilityState.disabled).toBe(false));
+    expect(screen.queryByLabelText('Saving Breakfast')).toBeNull();
+  });
+
+  const onWeb = async (run: () => Promise<void>) => {
+    const os = Platform.OS;
+    Platform.OS = 'web';
+    try {
+      await run();
+    } finally {
+      Platform.OS = os;
+    }
+  };
+  const key = (element: ReturnType<typeof button>, name: string) =>
+    fireEvent(element, 'keyDown', {
+      nativeEvent: { key: name },
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+
+  it('chooses a status with Space and closes a menu with Escape on the web', () =>
+    onWeb(async () => {
+      updateMock.mockResolvedValue({ ...breakfast, status: 'CANCELLED', version: 1 });
+      await open();
+      await openStatus('Breakfast');
+      expect(screen.getByLabelText('Status of Breakfast')).toBeTruthy();
+      await key(statusOption('Planned', 'Breakfast'), 'Escape');
+      expect(screen.queryByLabelText('Status of Breakfast')).toBeNull();
+      expect(screen.queryByLabelText('Cancelled: Breakfast')).toBeNull();
+      expect(updateMock).not.toHaveBeenCalled();
+
+      await openStatus('Breakfast');
+      await key(statusOption('Cancelled', 'Breakfast'), ' ');
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateMock.mock.calls[0][2]).toEqual({ status: 'CANCELLED', version: 0 });
+    }));
+
+  it('closes a menu on Tab', () =>
+    onWeb(async () => {
+      await open();
+      await press('Actions for Breakfast');
+      await key(screen.getByLabelText('Edit Breakfast'), 'Tab');
+      expect(screen.queryByLabelText('Edit Breakfast')).toBeNull();
+    }));
+
+  it('shows the actions only in the menu, which the button opens and closes', async () => {
+    await open();
+    expect(screen.queryByLabelText('Edit Breakfast')).toBeNull();
+    expect(screen.queryByLabelText('Delete Breakfast')).toBeNull();
+    await press('Actions for Breakfast');
+    expect(actions('Breakfast').props.accessibilityState.expanded).toBe(true);
+    expect(screen.getByLabelText('Delete Breakfast')).toBeTruthy();
+    await press('Actions for Breakfast');
+    expect(screen.queryByLabelText('Delete Breakfast')).toBeNull();
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('selects a tab and a form choice with Space on the web', () =>
+    onWeb(async () => {
+      await open();
+      await key(screen.getByRole('tab', { name: 'Overview' }), ' ');
+      expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+      await key(screen.getByRole('tab', { name: 'Itinerary' }), ' ');
+      await press('Add activity to this day');
+      await screen.findByLabelText('Title');
+      await key(screen.getByRole('radio', { name: 'Unscheduled' }), ' ');
+      expect(screen.getByRole('radio', { name: 'Unscheduled', checked: true })).toBeTruthy();
+    }));
+
+  it('asks once and deletes once when Delete is pressed twice', async () => {
+    deleteMock.mockResolvedValue(undefined);
+    await open();
+    await press('Actions for Breakfast');
+    const remove = screen.getByLabelText('Delete Breakfast') as ReturnType<typeof button>;
+    await pressAtOnce(remove, remove);
+    await menuGone();
+    expect(screen.getAllByText('Delete this activity?')).toHaveLength(1);
+    await press('Delete activity');
+    expect(screen.queryByText('Delete this activity?')).toBeNull();
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reload that is running ignores another press', async () => {
+    await open();
+    const slow = deferred<ActivityDto[]>();
+    listMock.mockReturnValueOnce(slow.promise);
+    await press('Reload itinerary');
+    await waitFor(() =>
+      expect(button('Reload itinerary').props.accessibilityState.busy).toBe(true),
+    );
+    const reads = listMock.mock.calls.length;
+    await pressAtOnce(button('Reload itinerary'));
+    expect(listMock).toHaveBeenCalledTimes(reads);
+    await act(async () => slow.resolve(server));
+  });
+
+  it('a busy card ignores presses, and is free again after a failure', async () => {
+    const answer = deferred<ActivityDto>();
+    updateMock.mockReturnValue(answer.promise);
+    await open();
+    await chooseStatus('Completed', 'Breakfast');
+    await screen.findByLabelText('Saving Breakfast');
+    await press('Actions for Breakfast');
+    await openStatus('Breakfast');
+    expect(screen.queryByLabelText('Delete Breakfast')).toBeNull();
+    expect(screen.queryByLabelText('Cancelled: Breakfast')).toBeNull();
+    await act(async () => answer.reject(changed()));
+    await waitFor(() => expect(screen.queryByLabelText('Saving Breakfast')).toBeNull());
+    expect(actions('Breakfast').props.accessibilityState.disabled).toBe(false);
+  });
+
+  const openMenus = () => screen.queryAllByTestId('menu-modal');
+
+  it('floats the options outside the card, with the current status marked', async () => {
+    await open();
+    await openStatus('Breakfast');
+    const overlay = within(screen.getByTestId('menu-modal'));
+    expect(overlay.getByRole('radio', { name: 'Planned: Breakfast', checked: true })).toBeTruthy();
+    expect(
+      overlay.getByRole('radio', { name: 'Completed: Breakfast', checked: false }),
+    ).toBeTruthy();
+  });
+
+  it('has only one menu open at a time', async () => {
+    await open();
+    await openStatus('Breakfast');
+    await press('Actions for Fado dinner');
+    expect(openMenus()).toHaveLength(1);
+    expect(screen.queryByLabelText('Planned: Breakfast')).toBeNull();
+    expect(screen.getByLabelText('Edit Fado dinner')).toBeTruthy();
+    expect(button('Status of Breakfast: Planned').props.accessibilityState.expanded).toBe(false);
+  });
+
+  it('Android Back closes the menu and stays on the itinerary', async () => {
+    await open();
+    await press('Actions for Breakfast');
+    await fireEvent(screen.getByTestId('menu-modal'), 'requestClose');
+    expect(openMenus()).toHaveLength(0);
+    expect(screen).toHavePathnameWithParams(ITINERARY);
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('closes the menu when another section is shown, and does not bring it back', async () => {
+    await open();
+    await openStatus('Breakfast');
+    await act(async () => router.setParams({ section: 'overview' }));
+    expect(openMenus()).toHaveLength(0);
+    await act(async () => router.setParams({ section: 'itinerary' }));
+    expect(openMenus()).toHaveLength(0);
+  });
+
+  it('closes the menu when its activity disappears', async () => {
+    await open();
+    await openStatus('Breakfast');
+    server = server.filter((a) => a.id !== 'breakfast');
+    await act(async () => {
+      await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    await waitFor(() => expect(openMenus()).toHaveLength(0));
+  });
+
+  it('choosing the current status sends nothing', async () => {
+    await open();
+    await chooseStatus('Planned', 'Breakfast');
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Planned: Breakfast')).toBeNull();
+  });
+
+  it('says when an unclear status change did happen', async () => {
+    updateMock.mockImplementation(async () => {
+      onServer('breakfast', { status: 'COMPLETED' });
+      throw net();
+    });
+    await open();
+    await chooseStatus('Completed', 'Breakfast');
+    expect(await screen.findByText('The activity now shows that status')).toBeTruthy();
+    expect(screen.queryByText(STATUS_UNCERTAIN_MESSAGE)).toBeNull();
+  });
+
+  it('a status change of a deleted activity says it was deleted', async () => {
+    updateMock.mockImplementation(async () => {
+      server = server.filter((a) => a.id !== 'breakfast');
+      throw missing();
+    });
+    await open();
+    await chooseStatus('Completed', 'Breakfast');
+    expect((await screen.findAllByText(ALREADY_DELETED_MESSAGE)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Trip not found')).toBeNull();
+  });
+
+  it('keeps the activity when a delete is refused', async () => {
+    deleteMock.mockRejectedValue(http(403));
+    await open();
+    await menuAction('Delete', 'Breakfast');
+    await press('Delete activity');
+    expect((await screen.findAllByText('You do not have access to that.')).length).toBeGreaterThan(
+      0,
+    );
+    expect(actions('Breakfast')).toBeTruthy();
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never takes a read cancelled by another write for a successful one', async () => {
+    deleteMock.mockRejectedValue(net());
+    updateMock.mockImplementation(async () => onServer('dinner', { status: 'COMPLETED' }));
+    await open();
+    const slow = deferred<ActivityDto[]>();
+    listMock.mockReturnValueOnce(slow.promise);
+    await menuAction('Delete', 'Breakfast');
+    await press('Delete activity');
+    // While the read after the delete is still out, another write succeeds.
+    await chooseStatus('Completed', 'Fado dinner');
+    await act(async () => slow.reject(net()));
+    expect((await screen.findAllByText(STATUS_NOT_RELOADED_MESSAGE)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(DELETE_UNCERTAIN_MESSAGE)).toBeNull();
+  });
+
+  it.each([
+    ['a conflict', changed(), STATUS_CONFLICT_MESSAGE],
+    ['an unclear result', net(), STATUS_UNCERTAIN_MESSAGE],
+  ])('explains %s, reloads and does not resend', async (_name, error, message) => {
+    updateMock.mockRejectedValue(error);
+    await open();
+    const reads = listMock.mock.calls.length;
+    await chooseStatus('Completed', 'Breakfast');
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(listMock.mock.calls.length).toBeGreaterThan(reads);
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  const confirmDelete = async () => {
+    await menuAction('Delete', 'Breakfast');
+    await press('Delete activity');
+  };
+
+  it('deletes only after confirmation, and removes only after the server answers', async () => {
+    let answer: () => void = () => {};
+    deleteMock.mockReturnValue(new Promise<void>((resolve) => (answer = resolve)));
+    await open();
+    await menuAction('Delete', 'Breakfast');
+    await press('Keep activity');
+    expect(deleteMock).not.toHaveBeenCalled();
+    await confirmDelete();
+    expect(screen.getByText('Breakfast')).toBeTruthy();
+    server = server.filter((a) => a.id !== 'breakfast');
+    await act(async () => answer());
+    await waitFor(() => expect(queryActions('Breakfast')).toBeNull());
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats an already deleted activity as gone, not as a lost trip', async () => {
+    deleteMock.mockImplementation(async () => {
+      server = server.filter((a) => a.id !== 'breakfast');
+      throw missing();
+    });
+    await open();
+    await confirmDelete();
+    expect(await screen.findByText('This activity had already been deleted.')).toBeTruthy();
+    expect(queryActions('Breakfast')).toBeNull();
+    expect(screen.queryByText('Trip not found')).toBeNull();
+  });
+
+  it('after an unclear delete trusts only the read', async () => {
+    deleteMock.mockRejectedValue(net());
+    await open();
+    await confirmDelete();
+    expect((await screen.findAllByText(DELETE_UNCERTAIN_MESSAGE)).length).toBeGreaterThan(0);
+    expect(actions('Breakfast')).toBeTruthy();
+
+    server = server.filter((a) => a.id !== 'breakfast');
+    await confirmDelete();
+    expect(await screen.findByText('The activity is no longer in the itinerary')).toBeTruthy();
+    await waitFor(() => expect(queryActions('Breakfast')).toBeNull());
+    expect(deleteMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('access and accounts', () => {
+  it('a trip 404 on read ends on Trip not found and forgets the itinerary', async () => {
+    await open();
+    tripGone = true;
+    await press('Reload itinerary');
+    expect(await screen.findByText('Trip not found')).toBeTruthy();
+    expect(screen.queryByText('Old town walk')).toBeNull();
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it('a trip 404 on a write is lost access too', async () => {
+    updateMock.mockImplementation(async () => {
+      tripGone = true;
+      throw http(404);
+    });
+    await open();
+    await chooseStatus('Completed', 'Breakfast');
+    expect(await screen.findByText('Trip not found')).toBeTruthy();
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it('a dialog that loses access keeps the text, turns Save off and forgets the data', async () => {
+    updateMock.mockImplementation(async () => {
+      tripGone = true;
+      throw http(404);
+    });
+    await openEdit('Fado dinner');
+    await type('Title', 'My title');
+    await press('Save changes');
+    expect(await screen.findByRole('button', { name: 'Back to My Trips' })).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('My title');
+    expect(button('Save changes').props.accessibilityState.disabled).toBe(true);
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it('shows a member the same controls as the owner', async () => {
+    getTripMock.mockResolvedValue({ ...trip, ownerId: 'user-9', role: 'MEMBER' });
+    await open();
+    expect(button('Add activity to this day')).toBeTruthy();
+    await press('Actions for Breakfast');
+    expect(screen.getByLabelText('Edit Breakfast')).toBeTruthy();
+    expect(screen.getByLabelText('Delete Breakfast')).toBeTruthy();
+  });
+
+  it("a late answer never recreates the previous account's entry", async () => {
+    let answer: (value: ActivityDto) => void = () => {};
+    updateMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    await chooseStatus('Completed', 'Breakfast');
+
+    server = [activity('theirs', 'Their plan')];
+    await switchUser('user-2');
+    // What `CacheIsolation` does in the app on an account change.
+    client.removeQueries({ queryKey: ['itinerary', 'user-1'] });
+    expect(await screen.findByText('Their plan')).toBeTruthy();
+    await act(async () => answer({ ...breakfast, status: 'COMPLETED', version: 1 }));
+
+    expect(cached('user-2')?.map((a) => a.id)).toEqual(['theirs']);
+    // A late answer never recreates the previous account's entry.
+    expect(cached('user-1')).toBeUndefined();
+    expect(screen.queryByText('Breakfast')).toBeNull();
+    expect(listMock).toHaveBeenLastCalledWith('t1', expect.anything(), 'user-2');
+  });
+
+  it('does not read for the previous account after an unclear write ends late', async () => {
+    const answer = deferred<ActivityDto>();
+    updateMock.mockReturnValue(answer.promise);
+    await open();
+    await chooseStatus('Completed', 'Breakfast');
+    server = [activity('theirs', 'Their plan')];
+    await switchUser('user-2');
+    expect(await screen.findByText('Their plan')).toBeTruthy();
+    // What `CacheIsolation` does in the app on an account change.
+    client.removeQueries({ queryKey: ['itinerary', 'user-1'] });
+    client.getMutationCache().clear();
+    const reads = listMock.mock.calls.length;
+    await act(async () => answer.reject(net()));
+    expect(listMock).toHaveBeenCalledTimes(reads);
+    expect(cached('user-1')).toBeUndefined();
+    expect(screen.queryByText(STATUS_UNCERTAIN_MESSAGE)).toBeNull();
+    expect(screen.queryByText(STATUS_NOT_RELOADED_MESSAGE)).toBeNull();
+  });
+
+  it('asks nothing for the section that is hidden', async () => {
+    await open();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await waitFor(() => expect(membersMock).toHaveBeenCalled());
+    const reads = listMock.mock.calls.length;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
+    });
+    expect(listMock).toHaveBeenCalledTimes(reads);
+  });
+
+  it.each([
+    [
+      'succeeds',
+      (answer: ReturnType<typeof deferred<ActivityDto>>) =>
+        answer.resolve({ ...dinner, title: 'Private plan', version: 1 }),
+    ],
+    [
+      'is left uncertain',
+      (answer: ReturnType<typeof deferred<ActivityDto>>) => answer.reject(net()),
+    ],
+  ])('an account switch while Save is running is unaffected when it %s', async (_name, end) => {
+    const answer = deferred<ActivityDto>();
+    updateMock.mockReturnValue(answer.promise);
+    await openEdit('Fado dinner');
+    await type('Title', 'Private plan');
+    await press('Save changes');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+
+    // The same activity as the other account sees it.
+    server = [{ ...dinner, title: 'Their dinner' }];
+    await switchUser('user-2');
+    // What `CacheIsolation` does in the app on an account change.
+    client.removeQueries({ queryKey: ['itinerary', 'user-1'] });
+    client.getMutationCache().clear();
+    await waitFor(() => expect(screen.getByLabelText('Title').props.value).toBe('Their dinner'));
+    // The new account's dialog is its own: not saving, nothing typed.
+    expect(button('Save changes').props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: false,
+    });
+    const reads = listMock.mock.calls.length;
+
+    await act(async () => end(answer));
+    expect(screen).toHavePathname('/trips/t1/activities/dinner');
+    expect(screen.getByLabelText('Title').props.value).toBe('Their dinner');
+    expect(screen.queryByText('Activity updated')).toBeNull();
+    expect(screen.queryByText(SAVE_UNCERTAIN_MESSAGE)).toBeNull();
+    expect(screen.queryByText('Private plan')).toBeNull();
+    expect(cached('user-1')).toBeUndefined();
+    expect(cached('user-2')?.map((a) => a.title)).toEqual(['Their dinner']);
+    expect(listMock).toHaveBeenCalledTimes(reads);
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not carry typed input to another account', async () => {
+    await openNew();
+    await type('Title', 'Private plan');
+    await switchUser('user-2');
+    await waitFor(() => expect(screen.getByLabelText('Title').props.value).toBe(''));
+  });
+});
+
+describe('cache cleanup', () => {
+  it('dropping a trip from the list forgets its unread itinerary only', () => {
+    client.setQueryData(itineraryKeys.trip('user-1', 't1'), [walk]);
+    client.setQueryData(itineraryKeys.trip('user-1', 't2'), [walk]);
+    client.setQueryData(itineraryKeys.trip('user-2', 't1'), [walk]);
+    dropFromList(client, 'user-1', 't1');
+    expect(cached()).toBeUndefined();
+    expect(client.getQueryData(itineraryKeys.trip('user-1', 't2'))).toHaveLength(1);
+    expect(cached('user-2')).toHaveLength(1);
+  });
+
+  it('does not remove an itinerary a screen is still reading', async () => {
+    await open();
+    dropItinerary(client, 'user-1', 't1');
+    expect(cached()).toHaveLength(5);
+  });
+
+  /** Reads the itinerary, then goes back to Overview, where a trip is deleted or left. */
+  const visitThenOverview = async () => {
+    await open();
+    expect(cached()).toHaveLength(5);
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+  };
+
+  it('forgets the itinerary of a deleted trip', async () => {
+    (deleteTrip as jest.Mock).mockResolvedValue(undefined);
+    await visitThenOverview();
+    await press('Delete trip');
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Delete trip' }).at(-1)!);
+    await waitFor(() => expect(deleteTrip).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it('forgets the itinerary of a trip the member left', async () => {
+    getTripMock.mockResolvedValue({ ...trip, ownerId: 'user-9', role: 'MEMBER' });
+    (leaveTrip as jest.Mock).mockResolvedValue(undefined);
+    await visitThenOverview();
+    await press('Leave trip');
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Leave trip' }).at(-1)!);
+    await waitFor(() => expect(leaveTrip).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(cached()).toBeUndefined());
+  });
+
+  it('forgets an earlier membership when an invitation is accepted', () => {
+    client.setQueryData(itineraryKeys.trip('user-1', 't1'), [walk]);
+    client.setQueryData(itineraryKeys.trip('user-2', 't1'), [walk]);
+    afterAccepted(client, 'user-1', 'inv-1', 't1');
+    expect(cached()).toBeUndefined();
+    expect(cached('user-2')).toHaveLength(1);
+  });
+});

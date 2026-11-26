@@ -10,12 +10,13 @@ import { colors, spacing } from '@/theme';
 import { UsernameSetupScreen } from './UsernameSetupScreen';
 
 /**
- * The content of the `account-setup` route, the only route a signed-in user has until the account is
- * known to be complete (see RootNavigator). It shows what the current user query says:
+ * What a signed-in user sees until the account is known to be complete. `RootNavigator` renders it
+ * in place of the navigator, so there is no route to navigate to or deep-link past, and the address
+ * that was opened is still there afterwards. It shows what the current user query says:
  * - loading: a spinner;
  * - failed: why, with Try again and Log out (never the app, never an assumed user);
- * - loaded: the username setup. (A complete account makes this route disappear, which is what opens
- *   the app, so nothing here navigates.)
+ * - loaded: the username setup. (A complete account replaces this with the navigator, which is what
+ *   opens the app, so nothing here navigates.)
  * No automatic retry beyond the query's own network retries: a persistent failure waits for the user.
  */
 export function AccountSetupGate() {

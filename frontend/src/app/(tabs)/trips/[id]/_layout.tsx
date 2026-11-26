@@ -26,6 +26,23 @@ export default function TripLayout() {
           contentStyle: { backgroundColor: 'transparent' },
         }}
       />
+      {/* Adding and editing an activity, over the itinerary section of the details. */}
+      <Stack.Screen
+        name="activities/new"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+      <Stack.Screen
+        name="activities/[activityId]"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
     </Stack>
   );
 }

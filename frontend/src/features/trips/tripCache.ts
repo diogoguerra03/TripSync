@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import type { TripDto } from '@/api/trips';
+import { dropItinerary } from '@/features/itinerary/itineraryCache';
 
 import { tripKeys } from './useTrips';
 
@@ -19,11 +20,15 @@ export function putTrip(client: QueryClient, owner: string | null, trip: TripDto
   );
 }
 
-/** Takes a trip out of the list (the detail entry is handled by the caller, see `useDeleteTrip`). */
+/**
+ * Takes a trip that is gone for this account (deleted, left, or not accessible) out of the list,
+ * and forgets its itinerary. The detail entry is handled by the caller, see `useDeleteTrip`.
+ */
 export function dropFromList(client: QueryClient, owner: string | null, id: string): void {
   client.setQueryData<TripDto[]>(tripKeys.list(owner), (old) =>
     old ? old.filter((t) => t.id !== id) : undefined,
   );
+  dropItinerary(client, owner, id);
 }
 
 /**

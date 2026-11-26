@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
 import { deleteTrip, getTrip } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { itineraryKeys } from '@/features/itinerary/itineraryCache';
 import { memberKeys } from '@/features/members/memberKeys';
 
 import { dropFromList, putTrip } from './tripCache';
@@ -260,6 +261,7 @@ export function useDeleteTrip(id: string) {
   /** Removes the trip's detail entry. Call after leaving the screen, so nothing refetches it. */
   const forget = useCallback(() => {
     queryClient.removeQueries({ queryKey: tripKeys.detail(userId, id) });
+    queryClient.removeQueries({ queryKey: itineraryKeys.trip(userId, id) });
   }, [id, queryClient, userId]);
 
   return { status, busy: isRunning(status), remove, check, dismiss, forget };

@@ -1,0 +1,290 @@
+import { useLayoutEffect, useRef, type ComponentRef } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+
+import { ACTIVITY_STATUSES, type ActivityDto, type ActivityStatus } from '@/api/activities';
+import { Icon } from '@/components/Icon';
+import { IconButton } from '@/components/IconButton';
+import { MenuList } from '@/components/MenuList';
+import { Text } from '@/components/Text';
+import { useWebBusy } from '@/components/useWebBusy';
+import { formatShortDate } from '@/features/trips/format';
+import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
+
+import { isOvernight } from './grouping';
+import { CATEGORY, STATUS_LABEL } from './labels';
+
+type ActivityCardProps = {
+  activity: ActivityDto;
+  /** Show the date too (activities outside the trip dates). */
+  showDate?: boolean;
+  /** A write of this activity is running: shown, and nothing else can be started on it. */
+  pending: boolean;
+  /** The trip itself is busy. */
+  disabled: boolean;
+  onStatus: (activity: ActivityDto, status: ActivityStatus) => void;
+  onEdit: (activity: ActivityDto) => void;
+  onDelete: (activity: ActivityDto) => void;
+  /** Web: the card is being removed with the focus inside it. Read once, when the card appears. */
+  onRemovedWithFocus: () => void;
+  /** Which of this card's menus is open. The section holds it: one menu at a time. */
+  menu: ActivityMenu | null;
+  onMenu: (menu: ActivityMenu | null) => void;
+};
+
+export type ActivityMenu = 'status' | 'actions';
+
+/**
+ * One activity on a compact row: its time first, then what and where, its status (a selector) and
+ * an overflow menu with Edit and Delete.
+ */
+export function ActivityCard({
+  activity,
+  showDate = false,
+  pending,
+  disabled,
+  onStatus,
+  onEdit,
+  onDelete,
+  onRemovedWithFocus,
+  menu,
+  onMenu,
+}: ActivityCardProps) {
+  const { title, startTime, endTime, locationName, status } = activity;
+  const category = CATEGORY[activity.category];
+  const overnight = isOvernight(startTime, endTime);
+  const cancelled = status === 'CANCELLED';
+  const settled = cancelled || status === 'COMPLETED';
+  const off = disabled || pending;
+  const statusButton = useRef<ComponentRef<typeof View>>(null);
+  const actionsButton = useRef<ComponentRef<typeof View>>(null);
+  const statusPill = useRef<ComponentRef<typeof View>>(null);
+  useWebBusy(statusButton, pending, disabled);
+  const card = useRef<ComponentRef<typeof View>>(null);
+  const removed = useRef(onRemovedWithFocus);
+  // An open menu holds the focus, though it is not inside the card in the page.
+  const menuOpen = useRef(false);
+  useLayoutEffect(() => {
+    menuOpen.current = menu !== null;
+  }, [menu]);
+  // Web: a card that goes (deleted, moved) while it holds the focus hands it on first. This runs
+  // before its elements leave the page, however the removal came about.
+  useLayoutEffect(() => {
+    const node = card.current as unknown as { contains?: (other: unknown) => boolean } | null;
+    const handOn = removed.current;
+    return () => {
+      if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+      if (menuOpen.current || node?.contains?.(document.activeElement)) handOn();
+    };
+  }, []);
+  const toggle = (which: ActivityMenu) => onMenu(menu === which ? null : which);
+
+  return (
+    <View
+      ref={card}
+      role="listitem"
+      accessibilityLabel={title}
+      aria-label={title}
+      style={[styles.card, settled && styles.settled]}
+    >
+      <View style={styles.row}>
+        {startTime ? (
+          <View
+            accessible
+            accessibilityLabel={`From ${startTime}${endTime ? ` to ${endTime}` : ''}${overnight ? ', ends next day' : ''}`}
+            style={styles.time}
+          >
+            <Text variant="heading" color={settled ? 'muted' : 'primary'}>
+              {startTime}
+            </Text>
+            {endTime ? (
+              <Text variant="caption" color="muted">
+                {`– ${endTime}`}
+              </Text>
+            ) : null}
+            {overnight ? (
+              <Text variant="caption" color="accentStrong">
+                next day
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        <View style={styles.icon}>
+          <Icon name={category.icon} size={18} color={colors.primary} />
+        </View>
+        <View style={styles.text}>
+          <Text
+            variant="label"
+            color={settled ? 'muted' : 'text'}
+            style={cancelled ? styles.struck : undefined}
+          >
+            {title}
+          </Text>
+          <View style={styles.details}>
+            <Text variant="caption" color="muted">
+              {category.label}
+            </Text>
+            {locationName ? (
+              <>
+                <Text variant="caption" color="muted" aria-hidden>
+                  ·
+                </Text>
+                <Text variant="caption" color="muted" style={styles.location}>
+                  {locationName}
+                </Text>
+              </>
+            ) : null}
+          </View>
+          {showDate && activity.date ? (
+            <Text variant="caption" color="accentStrong">
+              {formatShortDate(activity.date) ?? activity.date}
+            </Text>
+          ) : null}
+          <Pressable
+            ref={statusButton}
+            accessibilityRole="button"
+            accessibilityLabel={`Status of ${title}: ${STATUS_LABEL[status]}`}
+            accessibilityState={{ disabled: off, busy: pending, expanded: menu === 'status' }}
+            aria-busy={pending}
+            aria-expanded={menu === 'status'}
+            aria-haspopup="menu"
+            // Not disabled while saving, so the focus stays here (see IconButton).
+            disabled={disabled || undefined}
+            onPress={off ? undefined : () => toggle('status')}
+            style={[styles.statusTarget, off && styles.disabled]}
+          >
+            <View
+              ref={statusPill}
+              // Kept as a real view on Android, so the menu can be measured against it.
+              collapsable={false}
+              style={[styles.status, status === 'PLANNED' && styles.planned]}
+            >
+              <Text variant="caption" color={status === 'PLANNED' ? 'accentStrong' : 'muted'}>
+                {STATUS_LABEL[status]}
+              </Text>
+              <Icon
+                name="chevron-down"
+                size={14}
+                color={status === 'PLANNED' ? colors.accentStrong : colors.muted}
+              />
+            </View>
+          </Pressable>
+        </View>
+        {pending ? (
+          <View
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel={`Saving ${title}`}
+            style={styles.pending}
+          >
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        ) : null}
+        <IconButton
+          ref={actionsButton}
+          icon="ellipsis-horizontal"
+          label={`Actions for ${title}`}
+          expanded={menu === 'actions'}
+          disabled={disabled}
+          busy={pending}
+          onPress={() => toggle('actions')}
+        />
+      </View>
+
+      {menu === 'status' ? (
+        <MenuList
+          label={`Status of ${title}`}
+          trigger={statusButton}
+          anchor={statusPill}
+          align="start"
+          onClose={() => onMenu(null)}
+          options={ACTIVITY_STATUSES.map((value) => ({
+            key: value,
+            label: STATUS_LABEL[value],
+            accessibilityLabel: `${STATUS_LABEL[value]}: ${title}`,
+            checked: value === status,
+            onSelect: () => {
+              if (value !== status) onStatus(activity, value);
+            },
+          }))}
+        />
+      ) : null}
+      {menu === 'actions' ? (
+        <MenuList
+          label={`Actions for ${title}`}
+          trigger={actionsButton}
+          align="end"
+          onClose={() => onMenu(null)}
+          options={[
+            {
+              key: 'edit',
+              label: 'Edit',
+              accessibilityLabel: `Edit ${title}`,
+              icon: 'create-outline',
+              opensSurface: true,
+              onSelect: () => onEdit(activity),
+            },
+            {
+              key: 'delete',
+              label: 'Delete',
+              accessibilityLabel: `Delete ${title}`,
+              icon: 'trash-outline',
+              danger: true,
+              opensSurface: true,
+              onSelect: () => onDelete(activity),
+            },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+  },
+  settled: { backgroundColor: colors.surfaceMuted },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  time: { width: 60, paddingTop: 2 },
+  icon: {
+    width: 32,
+    height: 32,
+    marginTop: 4,
+    borderRadius: radii.pill,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  text: { flex: 1, minWidth: 0, paddingTop: 2 },
+  details: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xs },
+  location: { flexShrink: 1 },
+  struck: { textDecorationLine: 'line-through' },
+  // The pill is small; the pressable around it keeps the full touch height.
+  statusTarget: {
+    alignSelf: 'flex-start',
+    minHeight: MIN_TOUCH,
+    justifyContent: 'center',
+    cursor: 'pointer',
+  },
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  planned: { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft },
+  disabled: { opacity: 0.5, cursor: 'auto' },
+  pending: { height: MIN_TOUCH, justifyContent: 'center' },
+});

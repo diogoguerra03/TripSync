@@ -16,9 +16,8 @@ import {
 import { useSetUsername } from './useSetUsername';
 
 /**
- * Account completion, shown by `AccountSetupGate` on the `account-setup` route, which is the only
- * route a signed-in user has while no username exists (see RootNavigator): there is nothing to
- * navigate to, back out of or deep-link past.
+ * Account completion, shown by `AccountSetupGate` while no username exists. No navigator is mounted
+ * then (see RootNavigator): there is nothing to navigate to, back out of or deep-link past.
  * The only ways out are claiming a username or logging out. The server validates (trims, lowercases,
  * rules, reserved and taken names); the one local check is that something was entered.
  */

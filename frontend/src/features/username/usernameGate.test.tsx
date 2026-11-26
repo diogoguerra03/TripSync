@@ -16,7 +16,6 @@ import { getMe, setUsername, type Me } from '@/api/me';
 import { QueryProvider } from '@/api/QueryProvider';
 import { clearQueryClient } from '@/api/queryClient';
 import NotFound from '@/app/+not-found';
-import AccountSetupRoute from '@/app/account-setup';
 import { RootNavigator } from '@/features/auth/RootNavigator';
 import { completeMe } from '@/features/profile/seedCurrentUser';
 
@@ -89,7 +88,6 @@ const routes = {
     const { Slot } = jest.requireActual('expo-router');
     return <Slot />;
   },
-  'account-setup': AccountSetupRoute,
   '(auth)/login': stub('login'),
   '(tabs)/_layout': () => {
     const { Slot } = jest.requireActual('expo-router');
@@ -220,9 +218,9 @@ describe('username required', () => {
     await screen.findByText('Choose your username');
     const firstClient = client;
 
-    await act(async () => router.push('/profile'));
+    // What can happen from outside while gated: an incoming link (NAVIGATE) and Back.
+    await act(async () => router.navigate('/profile'));
     await act(async () => router.navigate('/trips/new'));
-    await act(async () => router.replace('/'));
     await act(async () => {
       if (router.canGoBack()) router.back();
     });
@@ -231,6 +229,13 @@ describe('username required', () => {
     // Navigating while gated neither rebuilds the providers nor asks the server again.
     expect(client).toBe(firstClient);
     expect(getMeMock).toHaveBeenCalledTimes(1);
+
+    // Nothing in the app can push or replace here (it shows no links). Expo Router would rebuild
+    // the root layout for them, so only this is promised: they open nothing.
+    await act(async () => router.push('/profile'));
+    await act(async () => router.replace('/'));
+    expect(await screen.findByText('Choose your username')).toBeTruthy();
+    expect(screen.queryByText(/^screen:/)).toBeNull();
   });
 
   it('an explicit usernameRequired=false opens the app', async () => {

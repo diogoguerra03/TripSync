@@ -69,19 +69,36 @@ describe('useTrip', () => {
 
   it('never reads another user list: it fetches instead', async () => {
     mockAuth = { user: { id: 'u2' }, status: 'signedIn' };
-    getMock.mockResolvedValue(dto('b', 'u2'));
-    const { result } = await renderHook(() => useTrip('b'), { wrapper });
+    // Held: an answer given at once can arrive before `renderHook` returns, and then there is no
+    // loading state left to look at.
+    let answer!: (trip: TripDto) => void;
+    getMock.mockReturnValue(new Promise<TripDto>((resolve) => (answer = resolve)));
+    const owners: (string | undefined)[] = [];
+    const { result } = await renderHook(
+      () => {
+        const trip = useTrip('b');
+        owners.push(trip.trip?.ownerId);
+        return trip;
+      },
+      { wrapper },
+    );
     expect(result.current.trip).toBeUndefined();
     expect(result.current.isLoading).toBe(true);
+    await act(async () => answer(dto('b', 'u2')));
     await waitFor(() => expect(result.current.trip?.ownerId).toBe('u2'));
+    // Not in any render, not even briefly, was there another user's copy.
+    expect(owners.filter((owner) => owner !== undefined && owner !== 'u2')).toEqual([]);
     expect(getMock).toHaveBeenCalledWith('b', expect.anything(), 'u2');
   });
 
   it('does not seed from a list that was marked invalid', async () => {
     await client.invalidateQueries({ queryKey: tripKeys.list('u1'), refetchType: 'none' });
-    getMock.mockResolvedValue(B);
+    let answer!: (trip: TripDto) => void;
+    getMock.mockReturnValue(new Promise<TripDto>((resolve) => (answer = resolve)));
     const { result } = await renderHook(() => useTrip('b'), { wrapper });
+    expect(result.current.trip).toBeUndefined();
     expect(result.current.isLoading).toBe(true);
+    await act(async () => answer(B));
     await waitFor(() => expect(result.current.trip).toEqual(B));
   });
 
@@ -448,9 +465,11 @@ describe('useTrip verification', () => {
   });
 
   it('a detail entry left by an earlier visit is not verified either: the screen asks again', async () => {
-    getMock.mockResolvedValue(A);
+    let answer!: (trip: TripDto) => void;
+    getMock.mockReturnValue(new Promise<TripDto>((resolve) => (answer = resolve)));
     const { result } = await renderHook(() => useTrip('a', { verify: true }), { wrapper });
     expect(result.current.verified).toBe(false);
+    await act(async () => answer(A));
     await waitFor(() => expect(result.current.verified).toBe(true));
     expect(getMock).toHaveBeenCalledTimes(1);
   });

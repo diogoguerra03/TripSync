@@ -11,6 +11,10 @@ import { useAuth } from './AuthProvider';
 
 jest.mock('./AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
+jest.mock(
+  'react-native-safe-area-context',
+  () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
+);
 jest.mock('expo-router', () => {
   const { Text: RNText, View } = jest.requireActual('react-native');
   function Stack({ children }: { children: React.ReactNode }) {
@@ -99,23 +103,23 @@ describe('RootNavigator', () => {
     expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
   });
 
-  it('signed in with an incomplete account (no username, or /me not known) exposes only account-setup', async () => {
+  it('signed in with an incomplete account shows the setup and mounts no route at all', async () => {
     setStatus('signedIn');
     client.setQueryData(['me', 'user-1'], { usernameRequired: true });
     await mount();
-    expect(screen.getByText('screen:account-setup')).toBeTruthy();
-    expect(screen.queryByText('screen:(tabs)')).toBeNull();
-    expect(screen.queryByText('screen:trips/new')).toBeNull();
-    expect(screen.queryByText('screen:(auth)')).toBeNull();
+    expect(screen.getByText('Choose your username')).toBeTruthy();
+    expect(screen.queryByTestId('stack')).toBeNull();
+    expect(screen.queryByText(/^screen:/)).toBeNull();
   });
 
-  it('signed in while /me has not loaded exposes only account-setup', async () => {
+  it('signed in while /me has not loaded shows a loader and mounts no route', async () => {
     setStatus('signedIn');
     client.removeQueries({ queryKey: ['me'] });
     (client as QueryClient).setQueryDefaults(['me'], { queryFn: () => new Promise(() => {}) });
     await mount();
-    expect(screen.getByText('screen:account-setup')).toBeTruthy();
-    expect(screen.queryByText('screen:(tabs)')).toBeNull();
+    expect(screen.getByLabelText('Loading')).toBeTruthy();
+    expect(screen.queryByTestId('stack')).toBeNull();
+    expect(screen.queryByText(/^screen:/)).toBeNull();
   });
 
   it('only exposes the auth screens when signed out, and hides the splash', async () => {

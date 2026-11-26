@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { CheckEmailScreen } from './CheckEmailScreen';
@@ -98,6 +98,17 @@ describe('RegisterScreen', () => {
     await submit();
     expect(signUp).toHaveBeenCalledWith('a@b.co', 'Password1', 'Ana');
     expect(router.replace).toHaveBeenCalledWith('/check-email');
+  });
+
+  it('does not navigate once the screen has gone (signed in elsewhere meanwhile)', async () => {
+    let finish!: (v: unknown) => void;
+    signUp.mockReturnValue(new Promise((r) => (finish = r)));
+    const view = await render(<RegisterScreen />);
+    await fill('Ana', 'a@b.co', 'Password1');
+    await submit();
+    await view.unmount();
+    await act(async () => finish({ ok: true, needsEmailConfirmation: true }));
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it('does not navigate itself when a session was created (auth guard takes over)', async () => {
