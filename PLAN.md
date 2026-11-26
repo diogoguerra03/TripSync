@@ -310,7 +310,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
 - **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
-### Fase 5 — Itinerário e atividades (arquitetura aprovada; só a 5.2 está implementada: ainda não há API nem ecrãs)
+### Fase 5 — Itinerário e atividades (arquitetura aprovada; implementadas 5.1–5.3, 5.5 e 5.6; a 5.4 e a reordenação manual foram adiadas)
 
 **Modelo**
 
@@ -327,7 +327,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Num dia: primeiro as atividades com hora (por início, `position`, `id`), depois as sem hora (`position`, `id`). Não agendadas: `position`, `id`. A reordenação manual só se aplica às sem hora e às não agendadas. Mudar de dia coloca no fim do destino.
 - **Alteração das datas da viagem:** nenhuma atividade é movida nem apagada e o dono não é bloqueado. As que ficam fora aparecem num grupo derivado "Fora das datas da viagem" até serem reagendadas; podem ser editadas sem mudar a data, mas não se pode escolher uma data nova fora da viagem.
 
-**Autorização e concorrência (fases seguintes)**
+**Autorização e concorrência**
 
 - Qualquer membro atual pode ver, criar, editar, agendar, reordenar, concluir, cancelar e apagar; não há `403` nas atividades. Não membro e viagem inexistente dão o mesmo `404`.
 - Escritas: verificação sem lock, lock da linha da viagem, releitura da associação e escrita. Leituras numa instrução ligada à associação do chamador.
@@ -355,21 +355,41 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | --- | --- | --- |
 | 5.1 | Arquitetura e domínio | Concluída |
 | 5.2 | **5.2A:** migração V9 e testes de base de dados. **5.2B:** fachada de associação no pacote `trip`, regras de texto partilhadas e persistência de `Activity` | Concluída |
-| 5.3 | Criar, listar, editar e apagar atividades (API), incluindo a verificação de `version` no `PATCH` | Por fazer |
-| 5.4 | Agendamento, reordenação e concorrência | Por fazer |
-| 5.5 | Navegação por secções e itinerário em leitura | Por fazer |
-| 5.6 | Criar, editar, estado e apagar na app | Por fazer |
+| 5.3 | Criar, listar, editar e apagar atividades (API), incluindo a verificação de `version` no `PATCH` | Concluída |
+| 5.4 | Agendamento, reordenação e concorrência | Adiada para depois da 5.6 |
+| 5.5 | Navegação por secções e itinerário em leitura | Concluída (por validar manualmente) |
+| 5.6 | Criar, editar, estado e apagar na app | Concluída (por validar manualmente) |
 | 5.7 | Reordenar e mover para dia na app | Por fazer |
 | 5.8 | Members em secção própria | Por fazer |
 | 5.9 | Endurecimento, documentação e QA manual | Por fazer |
+
+**Ordem de execução:** a 5.5 e a 5.6 foram feitas antes da 5.4, para haver um frontend com que validar a API manualmente. A **5.4 e a reordenação manual (5.4 no backend, 5.7 na app) continuam adiadas**: não há `PUT /activities/order`, botões de subir/descer nem arrastar. Mudar a data de uma atividade faz-se pelo `PATCH` existente.
+
+**App implementada (5.5 e 5.6)**
+
+- Secções **Overview** e **Itinerary** na página da viagem (`/trips/{id}` e `/trips/{id}?section=itinerary&day=AAAA-MM-DD`). Trocar de secção ou de dia não cria entradas no histórico. Membros e convites continuam em Overview (secção própria só na 5.8).
+- Um dia de cada vez (só alguns dias à volta do escolhido são desenhados, com calendário para saltar), atividades com hora por início e depois as sem hora, **Unscheduled** e, quando aplicável, **Outside trip dates**.
+- Criar e editar em diálogos (`/trips/{id}/activities/new` e `/trips/{id}/activities/{activityId}`); no cartão, um seletor de estado e um menu com editar e apagar. `OWNER` e `MEMBER` têm os mesmos controlos.
+- **Atualizar a página na web** mantém o endereço (viagem, secção e dia): o navegador da app só é montado depois de lida a sessão e de a conta estar completa; até lá mostra-se o carregamento ou o passo do nome de utilizador, sem nenhum ecrã protegido. Não se guarda o endereço de uma visita sem sessão: depois de entrar abre-se "As minhas viagens".
+- Cache `['itinerary', userId, 'trip', tripId]`: sem atualizações otimistas nem repetição automática de escritas; um resultado incerto é seguido de uma leitura. É apagada ao apagar ou sair da viagem, ao perder o acesso e ao voltar a entrar.
+- Conflito (`409 activity_changed`): os campos não mexidos tomam os valores novos, o texto escrito mantém-se, o formulário diz o que mudou e só grava com um novo clique.
+- `POST` sem chave de idempotência: após um resultado incerto o itinerário é relido, nada é repetido nem dado como criado, e voltar a adicionar pede confirmação.
 
 **Fundações implementadas (5.2B)**
 
 - `TripParticipation` (pacote `trip`): `requireMember(userId, tripId)` e `lockAsMember(userId, tripId)`. O segundo exige uma transação ativa, verifica a associação, obtém o lock da viagem, volta a verificar e devolve as datas da viagem lidas depois do lock; o lock dura até ao fim da transação do chamador. `OWNER` e `MEMBER` passam; não membro e viagem inexistente dão o mesmo `404`. Uma recusa de `lockAsMember` marca a transação para rollback: não apanhar a exceção para continuar.
 - `common.TextRules`: normalização e regras de caracteres partilhadas com as viagens (cada módulo escolhe os limites). Os nomes de utilizador mantêm regras próprias.
-- Pacote `itinerary`: `Activity`, `ActivityCategory`, `ActivityStatus` e `ActivityRepository` (só inserir e ler por viagem **e** id). Nenhuma coluna é atualizável por JPA (alterações só por instruções explícitas) e `version` é gerida explicitamente, sem `@Version`.
+- Pacote `itinerary`: `Activity`, `ActivityCategory`, `ActivityStatus` e `ActivityRepository` (na 5.2B, só inserir e ler por viagem **e** id; a 5.3 acrescentou as consultas da API). Nenhuma coluna é atualizável por JPA (alterações só por instruções explícitas) e `version` é gerida explicitamente, sem `@Version`.
 
-**Obrigações da camada de serviço (5.3 em diante)**
+**API implementada (5.3)**
+
+- `GET`, `POST`, `PATCH` e `DELETE` de atividades; `PUT /activities/order` continua por implementar (5.4).
+- Ordem da lista: dias por data (os que ficaram fora das datas da viagem ordenam pela data, como os outros); em cada dia primeiro as com hora (início, `position`, `id`), depois as sem hora (`position`, `id`); as não agendadas no fim. A app é que agrupa.
+- `position` é partilhada pelas atividades de um dia (com e sem hora) e, à parte, pelo backlog. Uma atividade nova vai para o fim; ao mudar de data, ou ao ganhar ou perder a hora de início, vai para o fim do destino; nos outros casos mantém-se.
+- `PATCH`: `version` obrigatória (inteiro) e pelo menos um campo (senão `400` "No fields to update."). Por esta ordem: a atividade existe na viagem (`404 activity_not_found`), a versão coincide (`409 activity_changed`, mesmo que nada mudasse), o resultado é válido (`400`). Sem alterações efetivas: `200` sem mudar `version` nem `updatedAt`. `title`, `category` e `status` não aceitam `null`.
+- Corpo: até 64 KiB, um único objeto JSON sem chaves repetidas; tipos estritos; propriedades desconhecidas (incluindo `id`, `createdBy`, `position`) são ignoradas. A associação é verificada antes de o corpo ser interpretado: com ids bem formados e um método suportado, um não membro recebe sempre `404` (um id mal formado é `400` para qualquer pessoa). O `Content-Type` não é verificado. A resposta de `POST` traz `Location`, mas não há `GET` de uma atividade.
+
+**Obrigações da camada de serviço (5.3: cumpridas; valem para a 5.4)**
 
 - Escritas: obter `lockAsMember` na mesma transação antes de qualquer leitura de atividades ou inserção (uma inserção antes do lock pode causar deadlock pela FK; uma entidade lida antes fica em cache e desatualizada), sem alterar o isolamento (READ COMMITTED); contar o limite de 500 sob esse lock (`409 activity_limit_reached`).
 - Validar `HH:mm` antes de gravar (sem segundos, frações nem `24:00`) e as datas (sem valores extremos ou `infinity`); uma data **nova** tem de estar dentro da viagem, e uma data já fora do intervalo é preservada quando o pedido não a muda.
@@ -407,10 +427,10 @@ GET    /invitations/{invitationId}
 POST   /invitations/{invitationId}/accept
 POST   /invitations/{invitationId}/decline
 
-GET    /trips/{tripId}/activities                (aprovada, por implementar: ver Fase 5)
-POST   /trips/{tripId}/activities                (aprovada, por implementar)
-PATCH  /trips/{tripId}/activities/{activityId}   (aprovada, por implementar)
-DELETE /trips/{tripId}/activities/{activityId}   (aprovada, por implementar)
+GET    /trips/{tripId}/activities
+POST   /trips/{tripId}/activities
+PATCH  /trips/{tripId}/activities/{activityId}
+DELETE /trips/{tripId}/activities/{activityId}
 PUT    /trips/{tripId}/activities/order          (aprovada, por implementar)
 ```
 
@@ -471,10 +491,10 @@ PUT    /trips/{tripId}/activities/order          (aprovada, por implementar)
 
 Detalhado nas Fases 5.2 a 5.9 (secção 6, "Fase 5").
 
-- [ ] CRUD de atividades e associação a dias.
-- [ ] Ordenação por hora e reordenação de atividades.
-- [ ] Ecrã de itinerário mobile e desktop.
-- [ ] Estados vazios, loading, erros e confirmação de ações.
+- [x] CRUD de atividades e associação a dias.
+- [ ] Ordenação por hora (feita) e reordenação de atividades (adiada).
+- [x] Ecrã de itinerário mobile e desktop (por validar manualmente).
+- [x] Estados vazios, loading, erros e confirmação de ações.
 
 **Entrega:** viagem com itinerário utilizável de ponta a ponta.
 
