@@ -14,8 +14,8 @@ import org.springframework.http.MediaType;
 
 /**
  * Phase 5.2A against the migrated application database: leaving, removal and ownership transfer (the real
- * endpoints) leave activities exactly as they were; deleting the trip takes them. There is no activity API yet,
- * so rows are inserted with SQL.
+ * endpoints) leave activities exactly as they were; deleting the trip takes them. Rows are inserted with SQL, so
+ * this stays about the database and the membership operations (the activity API has its own tests).
  */
 @TripDbTest
 @Import(ControllableEmailVerification.Config.class)

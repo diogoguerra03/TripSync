@@ -11,6 +11,7 @@ import com.tripsync.trip.TripAccess;
 import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripParticipation;
+import com.tripsync.itinerary.ActivityService;
 import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
@@ -64,6 +65,9 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private TripParticipation tripParticipation;
+
+    @MockitoBean
+    private ActivityService activityService; // needs ActivityRepository (JPA)
 
     @MockitoBean
     private InvitationService invitationService;

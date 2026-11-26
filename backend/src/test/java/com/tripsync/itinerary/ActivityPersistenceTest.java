@@ -294,6 +294,63 @@ class ActivityPersistenceTest {
                 .noneMatch(field -> field.isAnnotationPresent(Version.class));
     }
 
+    // ---- the write statements guard themselves
+
+    private int update(UUID inTrip, UUID id, int version) {
+        return tx.execute(s -> activities.updateIfUnchanged(inTrip, id, version, "changed", null, "NATURE", null, null,
+                null, null, null, "COMPLETED", 9));
+    }
+
+    @Test
+    void theUpdateStatementItselfRequiresTheTripAndTheVersion() {
+        UUID id = save(activity("original", null, null, null));
+        Map<String, Object> before = raw(id);
+
+        assertThat(update(trip, id, 1)).isZero();
+        assertThat(update(UUID.randomUUID(), id, 0)).isZero();
+        assertThat(raw(id)).isEqualTo(before);
+
+        assertThat(update(trip, id, 0)).isOne();
+        assertThat(update(trip, id, 0)).isZero();
+        assertThat(raw(id)).containsEntry("version", 1).containsEntry("position", 9)
+                .containsEntry("category", "NATURE").containsEntry("status", "COMPLETED");
+    }
+
+    @Test
+    void theUpdateClearsThePersistenceContextAndTheDeleteStatementRequiresTheTrip() {
+        UUID id = save(activity("original", null, null, null));
+
+        tx.executeWithoutResult(s -> {
+            assertThat(activities.findByTripIdAndId(trip, id).orElseThrow().getTitle()).isEqualTo("original");
+            activities.updateIfUnchanged(trip, id, 0, "newer", null, "OTHER", null, null, null, null, null,
+                    "PLANNED", 0);
+            Activity again = activities.findByTripIdAndId(trip, id).orElseThrow();
+            assertThat(again.getTitle()).isEqualTo("newer");
+            assertThat(again.getVersion()).isOne();
+        });
+
+        int elsewhere = tx.execute(s -> activities.deleteFromTrip(UUID.randomUUID(), id));
+        assertThat(elsewhere).isZero();
+        int here = tx.execute(s -> activities.deleteFromTrip(trip, id));
+        assertThat(here).isOne();
+    }
+
+    @Test
+    void thePositionStatementRequiresTheTripAndWritesOnlyThePosition() {
+        UUID id = save(activity("original", null, null, null));
+        Map<String, Object> before = raw(id);
+
+        int elsewhere = tx.execute(s -> activities.setPosition(UUID.randomUUID(), id, 9));
+        assertThat(elsewhere).isZero();
+        assertThat(raw(id)).isEqualTo(before);
+
+        int here = tx.execute(s -> activities.setPosition(trip, id, 9));
+        assertThat(here).isOne();
+        Map<String, Object> expected = new java.util.HashMap<>(before);
+        expected.put("position", 9);
+        assertThat(raw(id)).isEqualTo(expected);
+    }
+
     // ---- scope and references
 
     @Test
@@ -340,8 +397,10 @@ class ActivityPersistenceTest {
     }
 
     @Test
-    void theRepositoryOffersOnlyTheInsertAndTheTripScopedRead() {
+    void theRepositoryOffersOnlyTripScopedOperations() {
         assertThat(Arrays.stream(ActivityRepository.class.getMethods()).map(Method::getName))
-                .containsExactlyInAnyOrder("save", "findByTripIdAndId");
+                .containsExactlyInAnyOrder("save", "findItinerary", "findByTripIdAndId", "findRow", "countByTrip",
+                        "nextPositionOn", "nextUnscheduledPosition", "updateIfUnchanged", "deleteFromTrip",
+                        "findUntimedIdsOn", "findUnscheduledIds", "setPosition");
     }
 }

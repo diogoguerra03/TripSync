@@ -4,6 +4,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.ErrorResponseException;
 
 /**
  * The public face of the trip feature for features whose rule is simply "any current member", OWNER or MEMBER
@@ -32,6 +33,14 @@ public class TripParticipation {
     TripParticipation(TripAccess access, TripRepository trips) {
         this.access = access;
         this.trips = trips;
+    }
+
+    /**
+     * The one "no such trip for you" answer, for a caller whose own membership-bound query found nothing: it has
+     * to be indistinguishable from what the checks here throw.
+     */
+    public static ErrorResponseException tripNotFound() {
+        return new TripNotFoundException();
     }
 
     /**

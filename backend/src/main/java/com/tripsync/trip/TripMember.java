@@ -16,6 +16,7 @@ import java.util.UUID;
  * statement in {@link TripMemberRepository} (joined_at comes from the database clock). Both ids are plain
  * values, not associations.
  */
+// Also read by name, with tripId and userId, in the itinerary's list query (ActivityRepository.findItinerary).
 @Entity
 @Table(name = "trip_members")
 @IdClass(TripMemberId.class)

@@ -99,11 +99,13 @@ class TripParticipationTest {
     }
 
     @Test
-    void theFacadeExposesNoEntityAndOnlyTheTwoOperations() {
+    void theFacadeExposesNoEntityAndOnlyItsThreeOperations() {
         assertThat(Arrays.stream(TripParticipation.class.getDeclaredMethods())
                 .filter(m -> !m.isSynthetic())
                 .map(m -> m.getName() + ":" + m.getReturnType().getSimpleName()))
-                .containsExactlyInAnyOrder("requireMember:void", "lockAsMember:TripDates");
+                .containsExactlyInAnyOrder("requireMember:void", "lockAsMember:TripDates",
+                        "tripNotFound:ErrorResponseException");
+        assertThat(TripParticipation.tripNotFound().getBody()).isEqualTo(new TripNotFoundException().getBody());
         assertThat(TripDates.class.isRecord()).isTrue();
     }
 

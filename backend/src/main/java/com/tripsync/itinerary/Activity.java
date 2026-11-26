@@ -36,8 +36,8 @@ import org.hibernate.generator.EventType;
  * bumps it, and a version set by hand is ignored). Writes of one trip are serialised by the trip row lock, so
  * nothing else is needed against concurrent writers.
  *
- * <p>This class validates nothing: the database refuses what V9 forbids, and the service that will accept input is
- * to validate it first (see PLAN.md).
+ * <p>This class validates nothing: the database refuses what V9 forbids, and {@link ActivityService} validates
+ * input first.
  */
 @Entity
 @Table(name = "activities")
