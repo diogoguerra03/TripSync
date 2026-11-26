@@ -206,6 +206,7 @@ tripsync/
 | `trips` | `id`, `owner_id`, `title`, `destination`, `start_date`, `end_date`, `description`, `status`, `created_at` | Datas válidas; owner obrigatório |
 | `trip_members` | `trip_id`, `user_id`, `role`, `joined_at` | Unique `(trip_id, user_id)` |
 | `trip_invitations` | `id`, `trip_id`, `invitee_email`, `invitee_user_id`, `invited_by`, `status` (`PENDING`/`ACCEPTED`/`DECLINED`/`REVOKED`/`EXPIRED`), `created_at`, `last_sent_at`, `expires_at`, `responded_at`, `accepted_by` | Convite associado a um email **ou** a um utilizador (exatamente um, V7), sem token secreto; um evento por envio em `trip_invitation_sends` (V5) |
+| `trip_departures` | `trip_id`, `user_id`, `departed_at` | Última saída ou remoção por conta e viagem (V8); apagada com a viagem ou a conta |
 | `activities` | `id`, `trip_id`, `title`, `description`, `starts_at`, `ends_at`, `latitude`, `longitude`, `sort_order`, `version` | Tempo com timezone/instante bem definido; `version` prepara controlo de concorrência |
 
 ### Regras importantes
@@ -235,7 +236,7 @@ tripsync/
 - **Reenvio não envia email.** `POST /trips/{tripId}/invitations/{invitationId}/resend` (só `OWNER`) regista o envio lógico (evento `RESEND` em `trip_invitation_sends`, novo `last_sent_at`) e chama `InvitationNotifier.onInvitationResent` depois do commit, mas nenhum fornecedor de email está instalado (`NoopInvitationNotifier`): nada é entregue. Só convites `PENDING` e não expirados; qualquer outro estado (revogado, aceite, recusado, expirado, ou `PENDING` já passado de `expires_at`) devolve `409 invitation_not_pending` (convenção do lado do dono, igual a revogar; `410` fica reservado ao lado do convidado) e não escreve nada. Convites ligados a um utilizador (4.3D) não são reenviáveis: `409 invitation_not_resendable`. O reenvio **não** prolonga `expires_at` (decisão que substitui a nota da V4).
 - **Cooldown de 60 s** desde `last_sent_at`: `429 resend_cooldown` + `Retry-After` (segundos inteiros, mínimo 1, relógio da BD). Exatamente 60 s já é permitido.
 - **Limite horário (30 envios por viagem, janela deslizante) conta eventos de envio**, não linhas de convite. Contar linhas por `last_sent_at` subcontava reenvios (um convite criado em t0 e reenviado em t0+30 min contava uma vez), por isso a V5 cria `trip_invitation_sends` (um evento `CREATE` por criação e um `RESEND` por reenvio aceite; backfill de um `CREATE` com `sent_at = created_at` por convite existente, a janela fica equivalente). `429 hourly_limit_reached` traz `Retry-After` = instante em que o envio mais antigo que bloqueia sai da janela. Contagem e inserção ocorrem sob o lock da linha da viagem (ordem: viagem, convite, eventos), pelo que criar/reenviar em paralelo nunca excede o limite.
-- **Throttle local da verificação Supabase** (`tripsync.auth.email-verification.throttle.*`): por utilizador (30/min, chave = `sub` do JWT validado), global (120/min e 20 em simultâneo), estado por utilizador limitado (10 000, LRU). Aplica-se antes da chamada externa e de qualquer trabalho na BD, nos quatro endpoints do convidado e em `PUT /me/username`; excesso devolve `429 verification_throttled` + `Retry-After`. Falha fechada (nunca salta a verificação). **Contadores por instância**: com N instâncias os limites efetivos são N vezes maiores (sem armazenamento partilhado); rever com um limitador partilhado se houver scale-out. Um atacante com várias contas válidas pode esgotar o limite global (negação de serviço dos endpoints do convidado), aceite como compromisso.
+- **Throttle local da verificação Supabase** (`tripsync.auth.email-verification.throttle.*`): por utilizador (30/min, chave = `sub` do JWT validado), global (120/min e 20 em simultâneo), estado por utilizador limitado (10 000, LRU). Aplica-se antes da chamada externa e de qualquer trabalho na BD, nos quatro endpoints do convidado e em `PUT /me/username` (e ao sair de uma viagem, onde a falha é ignorada); excesso devolve `429 verification_throttled` + `Retry-After`. Falha fechada (nunca salta a verificação). **Contadores por instância**: com N instâncias os limites efetivos são N vezes maiores (sem armazenamento partilhado); rever com um limitador partilhado se houver scale-out. Um atacante com várias contas válidas pode esgotar o limite global (negação de serviço dos endpoints do convidado), aceite como compromisso.
 - **Erros de commit do convidado**: só `40001`, `40P01`, `55P03`, `23503` e `23505` viram `409 invitation_state_changed`; `23514` (CHECK), `23502` (NOT NULL) e desconhecidos propagam como 500 com log de classe/SQLState.
 - **`users.email` vs email verificado (não alterado).** Sincronizar `users.email` com o email verificado no accept não resolve na prática: `UserService.getOrProvision` volta a copiar o claim `email` do JWT em qualquer pedido normal (ex.: `GET /me`) com o token antigo, desfazendo a sincronização (ping-pong) até o token ser renovado. Uma solução fiável precisa de um marcador persistente (`iat` do token ou coluna de origem do email), ou seja, schema/redesenho do provisioning, fora do âmbito. Continua: `users.email` nunca autoriza o convidado; só a verificação `already_member` do dono pode errar brevemente.
 
@@ -258,7 +259,7 @@ tripsync/
 
 **Convites por email ou por username**
 
-- O dono escolhe explicitamente Email ou Username. Os convites por email continuam como antes (incluindo para pessoas ainda não registadas e o reenvio).
+- O dono escreve um email ou um username num único campo; a app distingue-os ao submeter. Os convites por email continuam como antes (incluindo para pessoas ainda não registadas e o reenvio).
 - O username é resolvido uma única vez, na criação, para o `userId` imutável; o username não é guardado no convite, que continua válido se a pessoa mudar de nome.
 - Cada convite tem exatamente uma identidade: por email (`invitee_email` preenchido, `invitee_user_id` nulo) ou por utilizador (`invitee_email` nulo, `invitee_user_id` preenchido).
 - Listar, pré-visualizar, aceitar e recusar funcionam com as duas ligações (email verificado ou `userId`).
@@ -271,7 +272,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 ### Limitações conhecidas (Fase 4.3D)
 
 - **Sem deduplicação entre identidades na criação:** a mesma pessoa pode ter um convite por email e outro por username pendentes, porque `users.email` pode estar desatualizado e não é usado para adivinhar. Só a aceitação limpa as alternativas.
-- **A reentrada de um membro removido não está totalmente resolvida:** (a) um convite para um email que não era o email verificado no momento da aceitação continua utilizável; (b) com `users.email` desatualizado, o dono ainda pode criar um convite para o email real de quem já é membro; (c) remover ou sair da viagem não revoga convites; (d) se um membro for removido enquanto aceita um convite, a aceitação é anulada e uma nova tentativa volta a adicioná-lo.
+- A reentrada de um membro que saiu ou foi removido é tratada na Fase 4.3E (abaixo).
 - **Enumeração:** convidar por um username exato revela se ele não existe (`404 user_not_found`). Exige sessão, ser dono da viagem (qualquer utilizador pode criar uma) e está sujeito a throttle. Não há consulta pública, pesquisa por prefixo, autocomplete nem pesquisa aproximada.
 - **Throttle de username** (`tripsync.username.throttle.*`): 20 por utilizador por minuto e 300 globais, partilhados entre registo/mudança de username e convites por username, pelo que o abuso de um afeta o outro. **Contadores por instância**, sem limite distribuído.
 - Um username libertado por uma mudança pode ser registado de imediato por outra pessoa: um @nome antigo pode passar a identificar outra conta (os convites já criados não mudam).
@@ -279,7 +280,24 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 
 **Deploy:** a V6 e a V7 acompanham o backend, que é publicado antes do frontend que depende dele. O backend com o formato de resposta B3 (V7) tem de estar publicado antes do frontend F4, e o B4 antes do F5. O B4 não pode coexistir com instâncias B3 (aceitariam sem a limpeza acima): atualizar todas em conjunto. Depois de existirem convites ligados a utilizadores, não reverter para código anterior ao B3 (não sabe lê-los); reverter para B3 perde a limpeza ao aceitar.
 
-**Adiado (por fazer):** correção duradoura de `users.email` desatualizado; fornecedor real de email; return-to/deep link depois da escolha do username; throttle distribuído; pesquisa/autocomplete de usernames; deduplicação entre identidades através de uma fonte de confiança; revogação de convites ao remover/sair de uma viagem; eliminação de contas e ciclo de vida da conta.
+**Adiado (por fazer):** correção duradoura de `users.email` desatualizado; fornecedor real de email; return-to/deep link depois da escolha do username; throttle distribuído; pesquisa/autocomplete de usernames; deduplicação entre identidades através de uma fonte de confiança; eliminação de contas e ciclo de vida da conta.
+
+---
+
+### Fase 4.3E — Ciclo de vida dos membros (implementada)
+
+- Um `MEMBER` pode sair da viagem (`POST /trips/{tripId}/leave`) e o `OWNER` pode remover um `MEMBER` (`DELETE /trips/{tripId}/members/{userId}`), com confirmação na app. O acesso termina de imediato.
+- O `OWNER` não pode sair nem ser removido: continua dono até apagar a viagem (a transferência de propriedade é futura).
+- Remover/sair é uma única transação sob o lock da linha da viagem (a mesma ordem de criar e aceitar convites): apaga a linha do membro, regista a saída em `trip_departures` e revoga os convites pendentes que são certamente dessa conta (ligados ao `userId` e, ao **sair**, ao email verificado ao vivo). `users.email` nunca é usado; ao remover não existe email fiável do removido e nenhum é adivinhado. A verificação ao sair é de melhor esforço: se estiver indisponível, a saída acontece na mesma.
+- **Um convite que já existia no momento da saída não volta a servir a essa conta**, seja qual for o email: para ela conta como revogado (não aparece na caixa e, se estava pendente, aceitar/recusar responde `410 invitation_revoked`); a pré-visualização de qualquer convite anterior à saída, em qualquer estado, deixa de mostrar dados da viagem. Voltar exige um convite **novo**; não é um bloqueio permanente.
+- A libertação do lugar conta de imediato para o limite de 50 membros. Não há eventos de envio nem notificações.
+
+### Limitações conhecidas (Fase 4.3E)
+
+- Um convite por email que nada liga à conta que saiu continua `PENDING` na lista do dono, embora já não sirva a essa conta. Convidar o mesmo email dá `already_pending` e reenviar não ajuda (o convite é o mesmo): o dono tem de revogar e convidar de novo.
+- A regra é por conta: a mesma pessoa com outra conta pode usar um convite pendente para o email dessa outra conta.
+- Saídas anteriores à V8 não são conhecidas.
+- **Deploy da V8:** aditiva, mas atualizar todas as instâncias em conjunto; uma instância antiga remove sem lock nem registo e aceita sem os respeitar. Reverter perde a proteção. O backend é publicado antes do frontend.
 
 ---
 

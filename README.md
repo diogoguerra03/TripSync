@@ -3,7 +3,8 @@
 Collaborative group trip planning for Android, iOS and Web. See [PLAN.md](PLAN.md) for the full
 product plan and roadmap (written in Portuguese).
 
-> Status: early frontend prototype. Trips are mock data only; there is no authentication or trips API yet.
+> Status: in development. Accounts (Supabase authentication), trips, usernames and trip collaboration work end to
+> end between the app and the API. Itineraries, maps and real invitation email delivery are not implemented.
 
 ## Stack
 
@@ -29,14 +30,15 @@ tripsync/
 - [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2
 - JDK 21 (`JAVA_HOME` set). Maven is not needed: use the included `./mvnw`
 - Node.js 20+ and [pnpm](https://pnpm.io/installation) 10 (`corepack enable` works)
+- A [Supabase](https://supabase.com) project (authentication): its URL and publishable key
 - Optional: Android Studio emulator / Xcode simulator / Expo Go on a phone
 
 ## Run locally
 
 ```bash
 # 1. Configure environment
-cp .env.example .env                         # then set POSTGRES_PASSWORD
-cp frontend/.env.example frontend/.env
+cp .env.example .env                         # then set POSTGRES_PASSWORD, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
+cp frontend/.env.example frontend/.env       # then set EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY
 
 # 2. Database
 docker compose up -d db
@@ -56,14 +58,25 @@ On a physical device or Android emulator, `localhost` is not your computer: set
 `EXPO_PUBLIC_API_URL` in `frontend/.env` to your LAN IP (or `http://10.0.2.2:8080` on the Android
 emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 
-## Current screens
+## What works today
 
-- **My Trips** (`/`): trips split into Upcoming and Past, as responsive cards (1 to 3 columns). Data
-  is typed **mock data** (`frontend/src/features/trips/mockTrips.ts`); status is derived from the
-  dates. The "New trip" button is disabled for now. There is no authentication yet.
-- **Profile** (`/profile`): placeholder. Shows the API status badge on phones.
-- **Navigation**: left sidebar (brand, links, API status badge) from 768px wide, bottom tab bar on
-  phones.
+- **Accounts:** registration and sign-in through Supabase; the API accepts Supabase JWTs.
+- **Usernames:** the app asks a signed-in user to choose one before showing anything else, and the profile can
+  change it (30-day wait between changes). This gate is in the **frontend**: the API does not reject every request
+  from a user without a username.
+- **Trips:** My Trips (Upcoming and Past), create, view, edit and delete.
+- **Collaboration:** members (leave and remove) and owner-managed invitations, which the invitee can preview, accept
+  or decline in the app.
+- **Invitations by email or username:** a username is resolved once, to the immutable user ID the invitation is
+  bound to. It is a mutable public identifier; authorization uses the user ID (or, for email invitations, the
+  Supabase-verified email), never the username. There is no username search or autocomplete.
+- **No invitation email is sent.** Email invitations can be resent (the send is only recorded); user-bound
+  invitations cannot.
+- **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
+
+A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
+owner cannot leave (there is no ownership transfer yet). Known limitations and what is deferred are listed in
+[PLAN.md](PLAN.md), section 6.
 
 ## Makefile shortcuts
 
@@ -93,9 +106,9 @@ Windows: install Make with `choco install make` or `scoop install make`.
 | frontend | `pnpm test` (Jest, `jest-expo` preset)                                   |
 | database | `docker compose down` (keeps data) / `down -v` (wipes data)              |
 
-Frontend unit tests are pure-function tests: date parsing and trip status (`dates`), date and
-participant formatting (`format`), upcoming/past partition and sorting (`partitionTrips`) and the
-grid column breakpoints (`columnsFor`). There are no component or end-to-end tests yet.
+Frontend tests cover pure functions, the API client and screens/navigation; there are no end-to-end tests. Backend
+database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
+`_USER` and `_PASSWORD`; without either they are skipped.
 
 ## Icons
 
@@ -122,9 +135,21 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   must not exceed 1000000 (startup validation fails otherwise).
   Applied before every Supabase verification call; excess requests get `429 verification_throttled` with
   `Retry-After`. Counters are per backend instance (N instances allow N times the limits; there is no shared store).
-- Invitation resend records the send (and applies a 60 s cooldown and the 30-per-hour limit) but sends no email until
-  a real `InvitationNotifier` is installed.
+- Username throttle (`tripsync.username.throttle.*` in the same file): `per-user-per-minute` (20),
+  `max-tracked-users` (10000), `global-per-minute` (300). Allowed ranges: 1..300, 100..100000, 1..10000; global must be
+  at least per-user, and `per-user-per-minute` x `max-tracked-users` at most 1000000. One budget is shared by username
+  claim/change and invitation by username; excess requests get `429 username_throttled` with `Retry-After`. Counters
+  are per backend instance, not distributed.
+- Email invitation resend records the send (and applies a 60 s cooldown and the 30-per-hour limit) but sends no email
+  until a real `InvitationNotifier` is installed. A user-bound invitation answers `409 invitation_not_resendable`.
 - Database schema changes go in `backend/src/main/resources/db/migration` (`V1__name.sql`, ...).
   Hibernate only validates the schema (`ddl-auto: validate`).
 - Migration V5 (invitation send events) needs a stop-and-migrate deploy: stop all pre-V5 backend instances before applying
   it, and only resume invitation create/resend once every instance runs V5-compatible code (no rolling deploy).
+- Migrations V6 (usernames) and V7 (invitations bound to a user ID): deploy a V7-compatible backend before a frontend
+  that expects the new invitation fields (`inviteeType`, `inviteeUsername`), and a backend that accepts invitation by
+  username before a frontend that offers it. Do not run instances that create username invitations alongside older
+  ones. Once user-bound invitations exist, do not roll back to code from before V7 support; rolling back to a version
+  without username invitations also loses the cleanup of duplicate invitations on accept.
+- Migration V8 (membership departures) is additive. Update all backend instances together: older ones remove members
+  without recording the departure and accept invitations without checking it.
