@@ -5,6 +5,7 @@ import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
 import { getTrip, updateTrip, type TripDto, type UpdateTripInput } from '@/api/trips';
 import { ApiError } from '@/api/client';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { memberKeys } from '@/features/members/memberKeys';
 
 import { dropFromList, putTrip } from './tripCache';
 import { tripKeys } from './useTrips';
@@ -27,6 +28,8 @@ const noUser = () => new ApiError('session_expired', 0, 'No signed-in user to ac
  *   predate the change); the screens refetch when they next need it.
  * - 404: the trip is not available to this account any more. It leaves the list, and its detail
  *   entry is invalidated, so the details screen finds out by itself.
+ * - 403: this account is not the owner any more. The trip (which carries the role), the list and
+ *   the members are read again, so owner controls do not stay on screen.
  *
  * The user id travels in the variables, not read from the closure when the request ends: a
  * running mutation gets the callbacks of the latest render, which may belong to another account.
@@ -50,6 +53,16 @@ export function useUpdateTrip(id: string) {
         dropFromList(queryClient, owner, tripId);
         void queryClient.invalidateQueries({ queryKey: tripKeys.detail(owner, tripId) });
         void queryClient.invalidateQueries({ queryKey: tripKeys.list(owner) });
+        return;
+      }
+      if (error instanceof ApiError && error.kind === 'http' && error.status === 403) {
+        void queryClient.invalidateQueries({ queryKey: tripKeys.detail(owner, tripId) });
+        void queryClient.invalidateQueries({ queryKey: tripKeys.list(owner) });
+        // The role badges too. `exact`: the key is also the prefix of the owner-only lists.
+        void queryClient.invalidateQueries({
+          queryKey: memberKeys.list(owner, tripId),
+          exact: true,
+        });
         return;
       }
       if (!isUncertainOutcome(error)) return;

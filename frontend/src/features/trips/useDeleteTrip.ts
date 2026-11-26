@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
 import { deleteTrip, getTrip } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { memberKeys } from '@/features/members/memberKeys';
 
 import { dropFromList, putTrip } from './tripCache';
 import { tripKeys } from './useTrips';
@@ -224,12 +225,26 @@ export function useDeleteTrip(id: string) {
           // Anything that is not a definitive answer of the server (including an unexpected
           // exception from the request layer) may have come after the DELETE went out: look.
           if (isUncertainOutcome(error) || !(error instanceof ApiError)) return verify(owner);
+          if (error.kind === 'http' && error.status === 403) {
+            // Not the owner any more: read the role again so the owner controls go.
+            bestEffort(() =>
+              queryClient.invalidateQueries({ queryKey: tripKeys.detail(owner, id) }),
+            );
+            bestEffort(() => queryClient.invalidateQueries({ queryKey: tripKeys.list(owner) }));
+            // The role badges too. `exact`: the key is also the prefix of the owner-only lists.
+            bestEffort(() =>
+              queryClient.invalidateQueries({
+                queryKey: memberKeys.list(owner, id),
+                exact: true,
+              }),
+            );
+          }
           return { kind: 'failed', error };
         }
         afterGone(owner);
         return { kind: 'deleted' };
       }),
-    [afterGone, id, run, verify],
+    [afterGone, id, queryClient, run, verify],
   );
 
   /** Only the GET, never a DELETE. */

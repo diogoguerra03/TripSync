@@ -235,6 +235,14 @@ describe('no false claim of email delivery', () => {
     removeMemberLabel: () => [messages.removeMemberLabel('Bo')],
     describeRemoveError: () => STATUSES.map((st) => messages.describeRemoveError(apiError(st))),
     describeLeaveError: () => STATUSES.map((st) => messages.describeLeaveError(apiError(st))),
+    transferConfirmDescription: () => [messages.transferConfirmDescription('Bo')],
+    transferOwnershipLabel: () => [messages.transferOwnershipLabel('Bo')],
+    describeTransferError: () =>
+      STATUSES.flatMap((st) =>
+        [undefined, 'member_not_found', 'target_already_owner'].map((c) =>
+          messages.describeTransferError(apiError(st, c)),
+        ),
+      ),
     revokeConfirmDescription: () => [messages.revokeConfirmDescription(EMAIL)],
     resendLabel: () => [messages.resendLabel(EMAIL)],
     revokeLabel: () => [messages.revokeLabel(EMAIL)],

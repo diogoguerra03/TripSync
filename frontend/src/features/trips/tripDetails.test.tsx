@@ -700,7 +700,8 @@ describe('deleting', () => {
     await deleteAndConfirm();
     expect(await screen.findByText('You do not have access to that.')).toBeTruthy();
     expect(screen).toHavePathname('/trips/old');
-    expect(getMock).toHaveBeenCalledTimes(1); // only the page's own load: no verification
+    // The page's own load, then the role read again after the refusal (it still says owner).
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
     expect(
       screen.getByRole('button', { name: 'Delete trip' }).props.accessibilityState.disabled,
     ).toBe(false);

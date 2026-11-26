@@ -4,6 +4,7 @@ import {
   createInvitation,
   leaveTrip,
   removeMember,
+  transferOwnership,
   listInvitations,
   listMembers,
   resendInvitation,
@@ -272,6 +273,14 @@ describe('removeMember and leaveTrip', () => {
     expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/leave$/);
     expect(call().init.method).toBe('POST');
     expect(call().init.body).toBeFalsy();
+  });
+
+  it('POSTs the transfer naming the member by user id only', async () => {
+    fetchMock.mockResolvedValue(ok(204));
+    await expect(transferOwnership('t1', 'u2', undefined, 'u1')).resolves.toBeUndefined();
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/ownership$/);
+    expect(call().init.method).toBe('POST');
+    expect(JSON.parse(call().init.body as string)).toEqual({ userId: 'u2' });
   });
 
   it('sends nothing for another user than the stored session', async () => {

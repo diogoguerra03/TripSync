@@ -22,6 +22,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { spacing } from '@/theme';
 
 import { buildUpdate, tripToFormInitial } from './buildUpdate';
+import { isTripOwner } from './mapTrip';
 import { TripForm, type TripFormNotice } from './TripForm';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useTrip, type TripResult } from './useTrip';
@@ -31,13 +32,16 @@ const DISCARD = {
   title: 'Discard changes?',
   description: 'Your unsaved changes to this trip will be lost.',
 };
-const ACCOUNT_CHANGED_MESSAGE = 'The signed-in account changed while saving. Reload the trip.';
+const OWNER_ONLY_TITLE = 'Only the owner can edit this trip';
+const OWNER_ONLY_DESCRIPTION = 'Your role on this trip may have changed.';
+const OWNER_LOST_MESSAGE =
+  "Only the owner can edit this trip, so these changes can't be saved. Your role may have changed.";
 const NOT_SAVED_MESSAGE = 'Those changes are not on the server. You can save again.';
+/** For someone who is not the owner any more: the banner above says why they cannot save. */
+const NOT_SAVED_NOT_OWNER_MESSAGE = 'Those changes are not on the server.';
 const RELOAD_FAILED_MESSAGE = "We couldn't reload the trip. Check your connection and try again.";
 const VERIFY_FAILED_MESSAGE =
   "We couldn't check for the latest version of this trip, so saving is off. Check your connection and retry.";
-
-class AccountChanged extends Error {}
 
 const detailsHref = (id: string) => `/trips/${encodeURIComponent(id)}` as const;
 const editHref = (id: string) => `/trips/${encodeURIComponent(id)}/edit` as const;
@@ -56,7 +60,6 @@ function matches(server: TripDto, sent: UpdateTripInput): boolean {
 }
 
 function noticeFor(error: unknown): TripFormNotice {
-  if (error instanceof AccountChanged) return { kind: 'error', message: ACCOUNT_CHANGED_MESSAGE };
   // The PATCH may have been applied even though no usable answer came back: keep the edits, say
   // so, and offer a way to look (a GET) before anything is sent again.
   if (isUncertainOutcome(error)) return { kind: 'lost', message: UPDATE_UNCERTAIN_MESSAGE };
@@ -79,6 +82,11 @@ function noticeFor(error: unknown): TripFormNotice {
  *
  * Once shown, the form stays whatever the query does afterwards (a failed refresh, a 404): losing
  * the user's typing would be worse than any stale value. A 404 turns Save off and says why.
+ *
+ * Only the owner edits (cosmetic: the server decides). The role is the one in `live`, never the one
+ * in `first`. If a read says this account is not the owner any more, a form nothing was typed in is
+ * replaced by the explanation; a typed one, or one that has sent a save (its outcome must stay
+ * readable), stays with Save off.
  */
 function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
   const [initial] = useState(() => tripToFormInitial(first));
@@ -95,10 +103,8 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
   const attempted = useRef<UpdateTripInput | null>(null);
   const inaccessible = useRef(false);
   const mounted = useRef(true);
-  const currentUserId = useRef(userId);
-  useEffect(() => {
-    currentUserId.current = userId;
-  }, [userId]);
+  const [sent, setSent] = useState(false);
+  const notOwner = live.trip !== undefined && !isTripOwner(live.trip, userId);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -116,7 +122,8 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
   }
 
   async function save(value: CreateTripInput) {
-    if (!verifiedTrip) return; // The form does not submit before the trip was verified.
+    // The form does not submit before the trip was verified, nor for anyone but its owner.
+    if (!verifiedTrip || notOwner) return;
     const update = buildUpdate(verifiedTrip, value);
     if (!update) {
       // Only whitespace or the like differed: nothing to send.
@@ -125,7 +132,7 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
       return;
     }
     attempted.current = update;
-    const startedFor = userId;
+    setSent(true);
     let saved: TripDto;
     try {
       saved = await mutateAsync(update);
@@ -136,10 +143,9 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
       throw error;
     }
     guard.setSaving(false);
-    // The request outlives this dialog if the user leaves; only a dialog still on screen, for the
-    // account that started the request, reports the result (and so navigates).
+    // The request outlives this dialog if the user leaves, or if the account changes (the dialog is
+    // rebuilt for the new one): only a dialog still on screen reports the result (and so navigates).
     if (!mounted.current) return;
-    if (currentUserId.current !== startedFor) throw new AccountChanged();
     finishSaved(saved.name);
   }
 
@@ -152,7 +158,8 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
         finishSaved(server.name);
         return;
       }
-      return { kind: 'error', message: NOT_SAVED_MESSAGE };
+      const message = isTripOwner(server, userId) ? NOT_SAVED_MESSAGE : NOT_SAVED_NOT_OWNER_MESSAGE;
+      return { kind: 'error', message };
     } catch (error) {
       if (isTripUnavailable(error)) {
         inaccessible.current = true;
@@ -176,6 +183,8 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
         <Button label="Back to My Trips" variant="secondary" onPress={close} />
       </>
     );
+  } else if (notOwner) {
+    status = <Banner tone="error" message={OWNER_LOST_MESSAGE} />;
   } else if (!live.verified && live.refreshFailed) {
     status = (
       <>
@@ -187,11 +196,19 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
     status = <Banner tone="info" message="Checking for the latest version of this trip..." />;
   }
 
+  if (notOwner && !live.unavailable && !sent && !guard.dirty && !guard.saving) {
+    return (
+      <ModalSheet title="Edit trip" onClose={close}>
+        <OwnerOnly onClose={close} />
+      </ModalSheet>
+    );
+  }
+
   return (
     <TripForm
       initial={initial}
       latest={latest}
-      submitBlocked={!verifiedTrip}
+      submitBlocked={!verifiedTrip || notOwner}
       submitLabel="Save changes"
       requireDirty
       onSubmit={save}
@@ -219,6 +236,16 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
   );
 }
 
+function OwnerOnly({ onClose }: { onClose: () => void }) {
+  return (
+    <EmptyState
+      title={OWNER_ONLY_TITLE}
+      description={OWNER_ONLY_DESCRIPTION}
+      action={<Button label="Close" onPress={onClose} />}
+    />
+  );
+}
+
 /** Closes a dialog that has nothing to edit: back to the page behind it, or home. */
 function closeEmpty(id: string, unavailable: boolean) {
   if (unavailable) router.navigate('/');
@@ -229,21 +256,27 @@ function closeEmpty(id: string, unavailable: boolean) {
  * The Edit trip dialog, shown over the trip's details (the route is a transparent modal in the
  * trip's own stack). While it is open the tab bar is locked: it is a blocking dialog, and a tab
  * switched behind it would hide a form that may hold unsaved input or a running save. It waits for
- * the trip, then shows `EditTripForm`.
+ * the trip, then shows its owner `EditTripForm`; anyone else is told so (also on a direct link).
  */
 export function EditTripScreen() {
   useLockTabBar();
   const params = useLocalSearchParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  return <EditTripLoader key={id} id={id} />;
+  const userId = useAuth().user?.id ?? null;
+  // Keyed by account too: nothing loaded or typed carries over to another user.
+  return <EditTripLoader key={`${userId}:${id}`} id={id} />;
 }
 
 function EditTripLoader({ id }: { id: string }) {
   const focused = useIsFocused();
   // `verify`: the cached trip may be shown at once, but is always read again from the server.
   const result = useTrip(id, { verify: true, enabled: focused });
-  const [shown, setShown] = useState<TripDto | undefined>(result.trip);
-  if (!shown && result.trip) setShown(result.trip);
+  const userId = useAuth().user?.id ?? null;
+  // A saved copy that says "owner" shows the form at once (Save waits for the server). One that says
+  // otherwise proves nothing either way: it is the server's answer that refuses.
+  const owned = result.trip && isTripOwner(result.trip, userId) ? result.trip : undefined;
+  const [shown, setShown] = useState<TripDto | undefined>(owned);
+  if (!shown && owned) setShown(owned);
 
   if (shown) return <EditTripForm first={shown} live={result} />;
 
@@ -256,7 +289,9 @@ function EditTripLoader({ id }: { id: string }) {
         action={<Button label="Back to My Trips" onPress={() => closeEmpty(id, true)} />}
       />
     );
-  } else if (result.error) {
+  } else if (result.verified && result.trip) {
+    content = <OwnerOnly onClose={() => closeEmpty(id, false)} />;
+  } else if (result.error || result.refreshFailed) {
     content = (
       <EmptyState
         title="Could not load this trip"

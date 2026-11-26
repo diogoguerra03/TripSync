@@ -152,6 +152,30 @@ export async function leaveTrip(
   );
 }
 
+/**
+ * POST /trips/{id}/ownership: 204. Owner only: the member becomes the owner and the caller a
+ * member. The target is named by the user id of their membership and nothing else.
+ */
+export async function transferOwnership(
+  tripId: string,
+  memberId: string,
+  signal?: AbortSignal,
+  expectUserId?: string,
+  deadlineMs: number = INVITATION_WRITE_DEADLINE_MS,
+): Promise<void> {
+  await withDeadline(
+    (s) =>
+      apiFetch<unknown>(`${tripPath(tripId)}/ownership`, {
+        method: 'POST',
+        json: { userId: memberId },
+        signal: s,
+        expectUserId,
+      }),
+    signal,
+    deadlineMs,
+  );
+}
+
 /** GET /trips/{id}/invitations?status=PENDING|ALL: owner only, newest first, ALL capped at 100. */
 export async function listInvitations(
   tripId: string,

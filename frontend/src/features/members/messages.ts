@@ -107,6 +107,22 @@ export const REMOVE_NOT_CONFIRMED_TITLE = 'Removal not confirmed';
 export const REMOVE_UNCERTAIN_MESSAGE =
   "We couldn't confirm the member was removed. The list was refreshed.";
 
+/** Handing the trip to a member (owner). Names are display names, never ids or addresses. */
+export const TRANSFER_LABEL = 'Transfer ownership';
+export const TRANSFER_CONFIRM_TITLE = 'Transfer ownership?';
+export const TRANSFER_CANCEL_LABEL = 'Cancel';
+export const transferConfirmDescription = (name: string) =>
+  `${name} will become the owner of this trip. You'll remain a member and will lose owner-only controls.`;
+export const transferOwnershipLabel = (name: string) => `Transfer ownership to ${name}`;
+export const OWNERSHIP_TRANSFERRED_MESSAGE = 'Ownership transferred.';
+export const TRANSFER_FAILED_TITLE = 'Ownership not transferred';
+export const TRANSFER_NOT_CONFIRMED_TITLE = 'Transfer not confirmed';
+/** A read that still shows the old owner does not prove the transfer failed: it may yet finish. */
+export const TRANSFER_STILL_OWNER_MESSAGE =
+  "We couldn't confirm the transfer. You're still the owner right now; you can try again.";
+export const TRANSFER_UNKNOWN_MESSAGE =
+  "We couldn't confirm the transfer. Check who owns the trip before trying again.";
+
 /** Leaving a trip (member). */
 export const LEAVE_CONFIRM_TITLE = 'Leave this trip?';
 export const LEAVE_CONFIRM_DESCRIPTION =
@@ -127,6 +143,24 @@ export function describeRemoveError(error: unknown): string {
   if (error.status === 403) return 'Your role on this trip has changed.';
   if (error.status === 404) return 'That person is no longer a member, or the trip has changed.';
   if (error.status === 409) return "The trip owner can't be removed.";
+  return describeError(error);
+}
+
+/** What to tell the owner about a refused transfer: only the status and machine `code` choose. */
+export function describeTransferError(error: unknown): string {
+  if (!isHttp(error)) return describeError(error);
+  const { status, code } = error;
+  if (status === 403) return 'Your role on this trip has changed.';
+  if (status === 404) {
+    return code === 'member_not_found'
+      ? 'That person is no longer a member of this trip.'
+      : 'This trip is no longer accessible to you. It may have been deleted, or your access may have changed.';
+  }
+  if (status === 409) {
+    return code === 'target_already_owner'
+      ? 'That person is already the trip owner.'
+      : 'The trip changed while you were working. It was refreshed; try again.';
+  }
   return describeError(error);
 }
 

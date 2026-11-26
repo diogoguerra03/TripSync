@@ -51,12 +51,24 @@ import {
   revokeLabel,
   REVOKED_MESSAGE,
   STILL_NO_ACCESS_MESSAGE,
+  describeTransferError,
+  OWNERSHIP_TRANSFERRED_MESSAGE,
+  TRANSFER_CANCEL_LABEL,
+  TRANSFER_CONFIRM_TITLE,
+  TRANSFER_FAILED_TITLE,
+  TRANSFER_LABEL,
+  TRANSFER_NOT_CONFIRMED_TITLE,
+  TRANSFER_STILL_OWNER_MESSAGE,
+  TRANSFER_UNKNOWN_MESSAGE,
+  transferConfirmDescription,
+  transferOwnershipLabel,
 } from './messages';
 import { INVITATION_STATUS_LABEL } from './invitationStatus';
 import { memberKeys } from './memberKeys';
 import { useInvitationActions, type ActionKind, type ActionOutcome } from './useInvitationWrites';
 import { useInvitations, useMembers } from './useMembers';
 import { useRemoveMember } from './useRemoveMember';
+import { useTransferOwnership } from './useTransferOwnership';
 
 type Props = {
   tripId: string;
@@ -66,6 +78,8 @@ type Props = {
   focused: boolean;
   /** Something else on the page is busy (a delete): nothing here may start. */
   disabled?: boolean;
+  /** Whether an ownership transfer is running: the page holds back its own owner actions then. */
+  onTransferring?: (running: boolean) => void;
 };
 
 /**
@@ -73,7 +87,13 @@ type Props = {
  * request is authorized by the server, and a 403 here (the role changed while the page was open)
  * hides them at once and reads the trip again.
  */
-export function CollaborationSection({ tripId, isOwner, focused, disabled = false }: Props) {
+export function CollaborationSection({
+  tripId,
+  isOwner,
+  focused,
+  disabled = false,
+  onTransferring,
+}: Props) {
   const userId = useAuth().user?.id ?? null;
   const toast = useToast();
   const { confirm } = useAlert();
@@ -100,12 +120,16 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
   const denied = denial === scope;
   const checking = rechecking === scope;
   const members = useMembers(tripId, { enabled: focused });
+  const handover = useTransferOwnership(tripId);
   // Never asked for by anyone who is not the owner (nor once the server has refused it). The
   // list's own 403 is reported by the query itself (`onDenied`), once per request.
   const invitations = useInvitations(tripId, filter, {
     enabled: focused && isOwner && !denied,
     onDenied: () => {
       setDenial(scope);
+      // While this account is handing the trip over, a refusal is expected, and the transfer
+      // reports what happened: no second message.
+      if (handover.isRunning()) return;
       if (checking) {
         // The user asked: the answer is shown inline, not as another toast.
         setStillDenied(scope);
@@ -135,7 +159,15 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
   const sawNotOwner = useRef(false);
   const actions = useInvitationActions(tripId);
   const removal = useRemoveMember(tripId);
-  const confirmingRemoval = useRef(false);
+  // One confirmation, and one membership write, at a time (removal or transfer).
+  const confirmingMember = useRef(false);
+  const memberBusy = removal.removing !== null || handover.transferring !== null;
+  const transferring = handover.transferring !== null;
+  useEffect(() => {
+    onTransferring?.(transferring);
+  }, [transferring, onTransferring]);
+  // While ownership is on its way, no other owner action starts: it could only be refused.
+  const held = disabled || transferring;
 
   const membersGone = isTripUnavailable(members.error);
   useEffect(() => {
@@ -170,6 +202,14 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
     // Forget the refusal (its error is still cached), then ask again.
     void queryClient.resetQueries({ queryKey: memberKeys.allInvitations(userId, tripId) });
   }, [denied, isOwner, queryClient, userId, tripId]);
+
+  // The invitation lists are the owner's: once the trip says this account is not (a transfer,
+  // here or elsewhere) they are forgotten, so owning it again never starts from old ones. Done
+  // after rendering as a non-owner, when nothing on screen can ask for them again.
+  useEffect(() => {
+    if (isOwner) return;
+    queryClient.removeQueries({ queryKey: memberKeys.allInvitations(userId, tripId) });
+  }, [isOwner, queryClient, userId, tripId]);
 
   function report(kind: ActionKind, outcome: ActionOutcome) {
     const id = `invite-action:${tripId}`;
@@ -213,8 +253,8 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
   }
 
   async function onRemove(member: MemberDto) {
-    if (confirmingRemoval.current || removal.removing !== null) return;
-    confirmingRemoval.current = true;
+    if (confirmingMember.current || memberBusy) return;
+    confirmingMember.current = true;
     let confirmed = false;
     try {
       confirmed = await confirm({
@@ -226,7 +266,7 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
         defaultFocus: 'cancel',
       });
     } finally {
-      confirmingRemoval.current = false;
+      confirmingMember.current = false;
     }
     if (!confirmed) return;
     const outcome = await removal.remove(member.userId);
@@ -250,6 +290,47 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
     }
   }
 
+  async function onTransfer(member: MemberDto) {
+    if (confirmingMember.current || memberBusy) return;
+    confirmingMember.current = true;
+    let confirmed = false;
+    try {
+      confirmed = await confirm({
+        variant: 'danger',
+        title: TRANSFER_CONFIRM_TITLE,
+        description: transferConfirmDescription(memberName(member)),
+        confirmLabel: TRANSFER_LABEL,
+        cancelLabel: TRANSFER_CANCEL_LABEL,
+        defaultFocus: 'cancel',
+      });
+    } finally {
+      confirmingMember.current = false;
+    }
+    if (!confirmed) return;
+    const outcome = await handover.transfer(member.userId);
+    const id = `ownership-transfer:${tripId}`;
+    switch (outcome.kind) {
+      case 'transferred':
+        toast.success(OWNERSHIP_TRANSFERRED_MESSAGE, { id });
+        return;
+      case 'uncertain':
+        toast.warning(TRANSFER_NOT_CONFIRMED_TITLE, {
+          description: outcome.stillOwner ? TRANSFER_STILL_OWNER_MESSAGE : TRANSFER_UNKNOWN_MESSAGE,
+          id,
+        });
+        return;
+      case 'failed':
+        if (isForbidden(outcome.error)) setDenial(scope);
+        toast.error(TRANSFER_FAILED_TITLE, {
+          description: describeTransferError(outcome.error),
+          id,
+        });
+        return;
+      case 'ignored':
+        return;
+    }
+  }
+
   async function onResend(invitation: InvitationDto) {
     report('resend', await actions.resend(invitation.id));
   }
@@ -260,10 +341,12 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
         members={members}
         userId={userId}
         isOwner={owner}
-        disabled={disabled}
+        disabled={held}
         onInvite={() => router.push(inviteHref(tripId))}
         removing={removal.removing}
         onRemove={(m) => void onRemove(m)}
+        transferring={handover.transferring}
+        onTransfer={(m) => void onTransfer(m)}
       />
       {isOwner ? (
         <>
@@ -277,7 +360,7 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
             stillDenied={stillDenied === scope}
             onCheckAgain={checkAgain}
             busy={actions.busy}
-            disabled={disabled}
+            disabled={held}
             onResend={(i) => void onResend(i)}
             onRevoke={(i) => void onRevoke(i)}
           />
@@ -297,6 +380,8 @@ function MembersPanel({
   onInvite,
   removing,
   onRemove,
+  transferring,
+  onTransfer,
 }: {
   members: MembersQuery;
   userId: string | null;
@@ -305,6 +390,8 @@ function MembersPanel({
   onInvite: () => void;
   removing: string | null;
   onRemove: (member: MemberDto) => void;
+  transferring: string | null;
+  onTransfer: (member: MemberDto) => void;
 }) {
   const { isWide } = useLayout();
   const items = members.data;
@@ -325,10 +412,12 @@ function MembersPanel({
               member={m}
               you={m.userId === userId}
               // Cosmetic, as every owner control: the server decides. Never beside the owner.
-              removable={isOwner && m.role === 'MEMBER' && m.userId !== userId}
+              manageable={isOwner && m.role === 'MEMBER' && m.userId !== userId}
               removing={removing === m.userId}
-              disabled={disabled || removing !== null}
+              transferring={transferring === m.userId}
+              disabled={disabled || removing !== null || transferring !== null}
               onRemove={() => onRemove(m)}
+              onTransfer={() => onTransfer(m)}
             />
           ))}
         </View>
@@ -385,44 +474,62 @@ const memberName = (member: MemberDto) => member.displayName.trim() || 'Unnamed 
 function MemberRow({
   member,
   you,
-  removable,
+  manageable,
   removing,
+  transferring,
   disabled,
   onRemove,
+  onTransfer,
 }: {
   member: MemberDto;
   you: boolean;
-  removable: boolean;
+  manageable: boolean;
   removing: boolean;
+  transferring: boolean;
   disabled: boolean;
   onRemove: () => void;
+  onTransfer: () => void;
 }) {
   const name = memberName(member);
   return (
-    <View style={styles.row} accessibilityRole="listitem">
-      <View style={styles.rowText}>
-        <Text variant="label" numberOfLines={1}>
-          {name}
-        </Text>
-        {you ? (
-          <Text variant="caption" color="muted">
-            You
+    // A row with buttons is boxed, so they are plainly that member's and nobody else's.
+    <View style={[styles.member, manageable && styles.manageable]} accessibilityRole="listitem">
+      <View style={styles.row}>
+        <View style={styles.rowText}>
+          <Text variant="label" numberOfLines={1}>
+            {name}
           </Text>
-        ) : null}
-      </View>
-      <Badge
-        label={member.role === 'OWNER' ? 'Owner' : 'Member'}
-        tone={member.role === 'OWNER' ? 'accent' : 'neutral'}
-      />
-      {removable ? (
-        <Button
-          label="Remove"
-          variant="secondary"
-          loading={removing}
-          disabled={disabled}
-          accessibilityLabel={removeMemberLabel(name)}
-          onPress={onRemove}
+          {you ? (
+            <Text variant="caption" color="muted">
+              You
+            </Text>
+          ) : null}
+        </View>
+        <Badge
+          label={member.role === 'OWNER' ? 'Owner' : 'Member'}
+          tone={member.role === 'OWNER' ? 'accent' : 'neutral'}
         />
+      </View>
+      {manageable ? (
+        // Their own wrapping line: two buttons do not fit beside a name on a phone.
+        <View style={styles.actions}>
+          <Button
+            label={TRANSFER_LABEL}
+            variant="secondary"
+            loading={transferring}
+            disabled={disabled}
+            accessibilityLabel={transferOwnershipLabel(name)}
+            onPress={onTransfer}
+          />
+          <Button
+            label="Remove"
+            variant="secondary"
+            loading={removing}
+            disabled={disabled}
+            accessibilityLabel={removeMemberLabel(name)}
+            onPress={onRemove}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -631,6 +738,13 @@ const styles = StyleSheet.create({
   fullWidth: { width: '100%' },
   stack: { gap: spacing.md },
   list: { gap: spacing.sm },
+  member: { gap: spacing.sm },
+  manageable: {
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+  },
   row: {
     minHeight: MIN_TOUCH,
     flexDirection: 'row',

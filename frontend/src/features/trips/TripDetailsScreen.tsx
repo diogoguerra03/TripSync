@@ -161,6 +161,8 @@ function TripDetailsPage({ id }: { id: string }) {
   const trip = result.trip ? mapTripDetails(result.trip) : null;
   const isOwner = trip !== null && isTripOwner(trip, userId);
   const busy = del.busy || leaving.busy;
+  // An ownership transfer (run by the members section): editing, deleting and leaving wait for it.
+  const [transferring, setTransferring] = useState(false);
 
   // The cached entry of a trip that is gone is removed once the page is left (not before: it would
   // be fetched again while still on screen), so coming back to it asks the server and shows the
@@ -420,7 +422,8 @@ function TripDetailsPage({ id }: { id: string }) {
           focused={focused && !quiet}
           isWide={isWide}
           isReady={isReady}
-          busy={busy}
+          busy={busy || transferring}
+          onTransferring={setTransferring}
           deleting={del.status === 'deleting'}
           onEdit={() => router.push(editHref(id))}
           onDelete={() => void onDelete()}
@@ -450,6 +453,7 @@ type TripBodyProps = {
   isWide: boolean;
   isReady: boolean;
   busy: boolean;
+  onTransferring: (running: boolean) => void;
   deleting: boolean;
   showDelete: boolean;
   leaving: boolean;
@@ -465,6 +469,7 @@ function TripBody({
   isWide,
   isReady,
   busy,
+  onTransferring,
   deleting,
   showDelete,
   leaving,
@@ -554,7 +559,13 @@ function TripBody({
         ) : null}
       </View>
 
-      <CollaborationSection tripId={trip.id} isOwner={isOwner} focused={focused} disabled={busy} />
+      <CollaborationSection
+        tripId={trip.id}
+        isOwner={isOwner}
+        focused={focused}
+        disabled={busy}
+        onTransferring={onTransferring}
+      />
 
       {isOwner ? null : (
         <Card style={styles.danger} accessibilityLabel="Danger zone">
