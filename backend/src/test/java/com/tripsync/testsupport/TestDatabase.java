@@ -31,9 +31,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  *       also return tripsync_test. You create that empty database yourself; tests never create or drop
  *       databases and never run Flyway clean. They run Flyway migrate (the app's own migrations) and clean up
  *       only the rows they inserted, so the database can be shared and re-used. The single exception is the
- *       migration tests (TripMembersMigrationTest, InvitationsMigrationTest, InvitationSendsMigrationTest, UsernamesMigrationTest, UsernamesSchemaTest), which create and drop (CASCADE)
- *       scratch schemas named v3_scratch_ / v4_scratch_ / v5_scratch_ / v6_scratch_ / v7_scratch_ + 12 random hex digits (see isScratchSchemaName), inside this same guarded
- *       database, to migrate legacy data.</li>
+ *       migration and schema tests (TripMembersMigrationTest, InvitationsMigrationTest, InvitationSendsMigrationTest,
+ *       UsernamesMigrationTest, UsernamesSchemaTest, InvitationUserBindingMigrationTest, ActivitiesMigrationTest,
+ *       ActivitiesSchemaTest), which create and drop (CASCADE) scratch schemas named v3_scratch_ .. v9_scratch_ +
+ *       12 random hex digits (see isScratchSchemaName), inside this same guarded database.</li>
  *   <li>Testcontainers postgres:17-alpine (same image as docker-compose.yml) when Docker is available.
  *       This is what CI uses.</li>
  *   <li>Otherwise the tests are skipped with a message. Set TRIPSYNC_TEST_DB_REQUIRED=true (env or -D)
@@ -120,9 +121,9 @@ public final class TestDatabase {
         registry.add("spring.flyway.password", s::password);
     }
 
-    private static final Pattern SCRATCH_SCHEMA = Pattern.compile("^v[3-7]_scratch_[0-9a-f]{12}$");
+    private static final Pattern SCRATCH_SCHEMA = Pattern.compile("^v[3-9]_scratch_[0-9a-f]{12}$");
 
-    /** The only schema names tests may create and drop (CASCADE): v3..v7_scratch_ + 12 lower-case hex digits. */
+    /** The only schema names tests may create and drop (CASCADE): v3..v9_scratch_ + 12 lower-case hex digits. */
     public static boolean isScratchSchemaName(String name) {
         return name != null && SCRATCH_SCHEMA.matcher(name).matches();
     }

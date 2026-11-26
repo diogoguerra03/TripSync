@@ -121,14 +121,14 @@ class TestDatabaseGuardTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"v3_scratch_0123456789ab", "v4_scratch_ffffffffffff", "v5_scratch_000000000000",
-        "v6_scratch_abcdef012345", "v7_scratch_abcdef012345"})
+        "v6_scratch_abcdef012345", "v7_scratch_abcdef012345", "v8_scratch_abcdef012345", "v9_scratch_abcdef012345"})
     void scratchSchemaNamesAreAcceptedOnlyWithTheKnownPrefixes(String name) {
         assertThat(TestDatabase.isScratchSchemaName(name)).isTrue();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"public", "v6_scratch_", "v6_scratch_0123456789a", "v6_scratch_0123456789abc",
-        "v6_scratch_0123456789AB", "v8_scratch_0123456789ab", "v2_scratch_0123456789ab", "V6_scratch_0123456789ab",
+        "v6_scratch_0123456789AB", "v10_scratch_0123456789ab", "v2_scratch_0123456789ab", "V6_scratch_0123456789ab",
         "v6_scratch_0123456789ab;drop", "v6_scratch_0123456789ab\n", " v6_scratch_0123456789ab",
         "x_v6_scratch_0123456789ab", ""})
     void otherSchemaNamesAreRefused(String name) {

@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Helpers shared by the membership and invitation tests. Every test uses random ids and deletes only what it
- * created: invitations first (they reference users), then member rows, then the trips of its users (their remaining member rows go by cascade), then the
+ * created: activities and invitations first (they reference users), then member rows, then the trips of its users (their remaining member rows go by cascade), then the
  * users (FK order).
  */
 abstract class TripDbTestSupport {
@@ -83,6 +83,11 @@ abstract class TripDbTestSupport {
 
     @AfterEach
     void deleteOnlyRowsCreatedByThisTest() {
+        // First, for every user: activities reference their author without cascade, and an author may be handled
+        // before the owner whose trip deletion would take them.
+        for (UUID id : users) {
+            jdbc.update("DELETE FROM activities WHERE created_by = ?", id);
+        }
         for (UUID id : users) {
             jdbc.update("DELETE FROM trip_invitations WHERE invited_by = ? OR accepted_by = ? OR invitee_user_id = ?", id, id, id);
             jdbc.update("DELETE FROM trip_members WHERE user_id = ? AND role = 'MEMBER'", id);
