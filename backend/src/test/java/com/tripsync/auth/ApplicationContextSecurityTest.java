@@ -10,6 +10,7 @@ import com.tripsync.invitation.InviteeInvitationService;
 import com.tripsync.trip.TripAccess;
 import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripOwnership;
+import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
@@ -60,6 +61,9 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private TripJoiner tripJoiner;
+
+    @MockitoBean
+    private TripParticipation tripParticipation;
 
     @MockitoBean
     private InvitationService invitationService;

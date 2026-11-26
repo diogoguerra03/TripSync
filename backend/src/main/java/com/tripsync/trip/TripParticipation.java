@@ -1,0 +1,63 @@
+package com.tripsync.trip;
+
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The public face of the trip feature for features whose rule is simply "any current member", OWNER or MEMBER
+ * alike (the itinerary). Same convention as {@link TripOwnership}: the caller's immutable user id first, taken
+ * from the JWT subject, never from the request. A trip that does not exist and a trip the user is not a member of
+ * are indistinguishable (the same {@link TripNotFoundException}: 404, identical bodies); no member is ever
+ * refused with a 403, because there is no role to check.
+ *
+ * <p>Writes follow the one pattern of the application: check without a lock (a non-member never takes or waits
+ * for a lock), lock the trip row, check again with a new statement, then write. The lock order is unchanged
+ * (see {@link TripRepository}: trip row first, then everything else), and it is the same row that removal,
+ * leaving, ownership transfer, date changes and deletion take, so a write of a member never commits after that
+ * member was removed. This relies on READ COMMITTED (the application default), where each statement after the
+ * lock sees what was committed while waiting: a caller must not raise the isolation level of its transaction, nor
+ * make it read-only.
+ *
+ * <p>A refusal is a runtime exception: inside {@link #lockAsMember} it marks the caller's transaction
+ * rollback-only, so a caller must let it propagate, not catch it and carry on.
+ */
+@Component
+public class TripParticipation {
+
+    private final TripAccess access;
+    private final TripRepository trips;
+
+    TripParticipation(TripAccess access, TripRepository trips) {
+        this.access = access;
+        this.trips = trips;
+    }
+
+    /**
+     * Cheap authorization check without a lock; no transaction needed. A point in time only: it does not keep
+     * the membership from ending, so it never authorizes a write on its own.
+     *
+     * @throws TripNotFoundException the user is not a member (or the trip does not exist)
+     */
+    public void requireMember(UUID userId, UUID tripId) {
+        access.requireMember(userId, tripId);
+    }
+
+    /**
+     * Locks the trip row for a member's write and returns the trip's dates as they are under the lock. Checks
+     * membership, locks (SELECT ... FOR UPDATE, waiting for any concurrent writer), checks membership again and
+     * only then reads the dates. The lock is held until the caller's transaction ends, so the membership and the
+     * dates cannot change before the caller's write commits.
+     *
+     * @throws org.springframework.transaction.IllegalTransactionStateException no active transaction
+     * @throws TripNotFoundException the trip is gone or the user is not (or no longer) a member
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TripDates lockAsMember(UUID userId, UUID tripId) {
+        access.requireMember(userId, tripId);
+        trips.lockById(tripId).orElseThrow(TripNotFoundException::new);
+        access.requireMember(userId, tripId);
+        return trips.findDatesAccessible(tripId, userId).orElseThrow(TripNotFoundException::new);
+    }
+}

@@ -41,6 +41,18 @@ public interface TripRepository extends Repository<Trip, UUID> {
     Optional<TripView> findAccessible(@Param("id") UUID id, @Param("userId") UUID userId);
 
     /**
+     * The trip's date range, if the caller is a member of it. A projection, so it is always what the database
+     * holds now, never a {@link Trip} already loaded in the persistence context (which, read before a lock,
+     * could be stale after it).
+     */
+    @Query("""
+            select new com.tripsync.trip.TripDates(t.startDate, t.endDate)
+            from Trip t join TripMember m on m.tripId = t.id
+            where t.id = :id and m.userId = :userId
+            """)
+    Optional<TripDates> findDatesAccessible(@Param("id") UUID id, @Param("userId") UUID userId);
+
+    /**
      * SELECT ... FOR UPDATE of the trip row, so concurrent PATCH/DELETE of the same trip are serialised.
      * Requires an active transaction (TripService.update's); the row stays locked until it ends. Returns
      * only the id: it is a lock primitive, to be called AFTER the caller's membership was established
