@@ -43,7 +43,7 @@ export const CLOSE_LABEL = 'Close';
 export const PENDING_INTRO = "You've been invited to join this trip.";
 export const EXPIRED_MESSAGE = 'This invitation has expired.';
 export const REVOKED_MESSAGE = 'This invitation was revoked.';
-// The backend does not say which account answered (an invitation belongs to a verified email), so
+// The backend does not say which account answered (an invitation belongs to a verified email or to a user id), so
 // a status read back from the server is described without claiming that this user did it. Only a
 // 200 to this user's own accept ("You joined the trip.") proves it.
 export const DECLINED_VIEW_MESSAGE = 'This invitation was declined.';

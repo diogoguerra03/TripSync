@@ -231,6 +231,10 @@ describe('no false claim of email delivery', () => {
   // Every exported function either produces text (with representative arguments here) or is a
   // predicate listed in NOT_TEXT. A new export in neither list fails the test below.
   const SAMPLES: Record<string, () => string[]> = {
+    removeConfirmDescription: () => [messages.removeConfirmDescription('Bo')],
+    removeMemberLabel: () => [messages.removeMemberLabel('Bo')],
+    describeRemoveError: () => STATUSES.map((st) => messages.describeRemoveError(apiError(st))),
+    describeLeaveError: () => STATUSES.map((st) => messages.describeLeaveError(apiError(st))),
     revokeConfirmDescription: () => [messages.revokeConfirmDescription(EMAIL)],
     resendLabel: () => [messages.resendLabel(EMAIL)],
     revokeLabel: () => [messages.revokeLabel(EMAIL)],

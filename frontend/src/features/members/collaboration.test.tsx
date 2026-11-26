@@ -40,8 +40,8 @@ import {
   CHECK_AGAIN_LABEL,
   INVITE_CREATED_MESSAGE,
   INVITE_HELP_TEXT,
+  INVITEE_HINT,
   INVITE_RESEND_RECORDED_MESSAGE,
-  INVITE_USERNAME_HELP_TEXT,
   INVITE_USERNAME_NOT_FOUND_MESSAGE,
   PERMISSION_CHANGED_MESSAGE,
   RESEND_FAILED_TITLE,
@@ -815,57 +815,76 @@ describe('Invite dialog', () => {
     await openDetails();
     await screen.findByText('cy@example.com');
     await fireEvent.press(btn('Invite'));
-    await screen.findByLabelText('Email address');
+    await screen.findByLabelText('Email or username');
     expect(screen).toHavePathname('/trips/t1/invite');
   }
-  const email = () => screen.getByLabelText('Email address');
+  const field = () => screen.getByLabelText('Email or username');
   const submit = () => btn('Create invitation');
-  const modeTab = (name: 'Email' | 'Username') => screen.getByRole('tab', { name });
-  const username = () => screen.getByLabelText('Username');
-  async function openByUsername(text?: string) {
-    await openInvite();
-    await fireEvent.press(modeTab('Username'));
-    if (text !== undefined) await fireEvent.changeText(username(), text);
-  }
   async function type(text: string) {
-    await fireEvent.changeText(email(), text);
+    await fireEvent.changeText(field(), text);
+  }
+  async function openWith(text: string) {
+    await openInvite();
+    await type(text);
   }
 
-  it('is a dialog over the details with a labelled email field and truthful help', async () => {
+  it('is a dialog over the details with one labelled field and truthful help', async () => {
     await openInvite();
     expect(screen.getByTestId('modal-dialog')).toBeTruthy();
     expect(screen.getByRole('header', { name: 'Invite' })).toBeTruthy();
-    expect(screen.getByText(INVITE_HELP_TEXT)).toBeTruthy();
-    expect(email().props.keyboardType).toBe('email-address');
-    expect(email().props.autoCapitalize).toBe('none');
-    expect(email().props.autoComplete).toBe('email');
+    expect(screen.getByText(INVITEE_HINT)).toBeTruthy();
+    expect(INVITEE_HINT).toContain(INVITE_HELP_TEXT);
+    expect(field().props).toMatchObject({
+      placeholder: 'name@example.com or @username',
+      keyboardType: 'email-address',
+      autoCapitalize: 'none',
+      autoComplete: 'off',
+      autoCorrect: false,
+      spellCheck: false,
+    });
     expect(screen.getAllByText('Spring in Lisbon', behind).length).toBeGreaterThan(0);
   });
 
-  it('starts in Email mode: nothing about the text chooses the mode', async () => {
+  it('has no Email or Username selector and no second field', async () => {
     await openInvite();
-    expect(modeTab('Email').props.accessibilityState.selected).toBe(true);
-    expect(modeTab('Username').props.accessibilityState.selected).toBe(false);
+    for (const name of ['Email', 'Username']) {
+      expect(screen.queryByRole('tab', { name })).toBeNull();
+    }
+    expect(screen.queryByLabelText('Email address')).toBeNull();
     expect(screen.queryByLabelText('Username')).toBeNull();
-    await type('@someone');
+    expect(screen.getAllByLabelText('Email or username')).toHaveLength(1);
+  });
+
+  it.each([
+    '',
+    '   ',
+    '@',
+    'person@',
+    'a@b',
+    'person@example',
+    'person@@example.com',
+    'a b',
+    `${'a'.repeat(250)}@example.com`,
+  ])('refuses %p without a request', async (text) => {
+    await openWith(text);
     await fireEvent.press(submit());
-    expect(await screen.findByText('Enter a valid email address.')).toBeTruthy();
-    expect(screen.queryByLabelText('Username')).toBeNull();
+    expect(await screen.findByText('Enter a valid email address or username.')).toBeTruthy();
     expect(createMock).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['', 'Enter your email address.'],
-    ['   ', 'Enter your email address.'],
-    ['nobody', 'Enter a valid email address.'],
-    ['a@b', 'Enter a valid email address.'],
-    [`${'a'.repeat(250)}@example.com`, 'Enter a valid email address.'],
-  ])('refuses %p without a request', async (text, message) => {
-    await openInvite();
-    await type(text);
+    ['guerra22', { username: 'guerra22' }],
+    ['@guerra22', { username: '@guerra22' }],
+    ['guerra.22', { username: 'guerra.22' }],
+    ['  @Guerra22  ', { username: '@Guerra22' }],
+    ['  person@example.com ', { email: 'person@example.com' }],
+  ])('%p is submitted as %j and nothing else', async (text, body) => {
+    createMock.mockRejectedValue(http(409, 'trip_full'));
+    await openWith(text);
     await fireEvent.press(submit());
-    expect(await screen.findByText(message)).toBeTruthy();
-    expect(createMock).not.toHaveBeenCalled();
+    await screen.findByText('This trip has reached its member limit.');
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock.mock.calls[0][1]).toStrictEqual(body);
   });
 
   it('trims whitespace, sends one request, then closes with an honest toast', async () => {
@@ -878,7 +897,7 @@ describe('Invite dialog', () => {
     await fireEvent.press(submit());
     // Busy: a second press and a second Enter send nothing more.
     await fireEvent.press(submit());
-    await fireEvent(email(), 'submitEditing');
+    await fireEvent(field(), 'submitEditing');
     expect(createMock).toHaveBeenCalledTimes(1);
     expect(createMock).toHaveBeenCalledWith(
       't1',
@@ -932,7 +951,7 @@ describe('Invite dialog', () => {
     },
   );
 
-  it('editing the email clears the field error', async () => {
+  it('editing the field clears its error', async () => {
     createMock.mockRejectedValue(http(409, 'already_member'));
     await openInvite();
     await type('bo@example.com');
@@ -948,54 +967,24 @@ describe('Invite dialog', () => {
     await type('bo@example.com');
     await fireEvent.press(submit());
     expect(await screen.findByText('Only the owner can invite people')).toBeTruthy();
-    expect(screen.queryByLabelText('Email address')).toBeNull();
+    expect(screen.queryByLabelText('Email or username')).toBeNull();
   });
 
   describe('by username', () => {
     const created = () => userInv('u9', 'dee.d', 'PENDING');
-
-    it('has its own labelled field, without autofill or suggestions', async () => {
-      await openByUsername();
-      expect(modeTab('Username').props.accessibilityState.selected).toBe(true);
-      expect(screen.queryByLabelText('Email address')).toBeNull();
-      expect(screen.getByText(INVITE_USERNAME_HELP_TEXT)).toBeTruthy();
-      expect(username().props).toMatchObject({
-        placeholder: '@username',
-        autoCapitalize: 'none',
-        autoComplete: 'off',
-        autoCorrect: false,
-        spellCheck: false,
-      });
-    });
-
-    it.each(['', '   ', '@', ' @ '])('refuses %p without a request', async (text) => {
-      await openByUsername(text);
-      await fireEvent.press(submit());
-      expect(await screen.findByText('Enter a username.')).toBeTruthy();
-      expect(createMock).not.toHaveBeenCalled();
-    });
 
     it('sends only the username, once, and shows the answer as @username', async () => {
       let finish!: (i: InvitationDto) => void;
       createMock.mockImplementation(
         () => new Promise<InvitationDto>((resolve) => (finish = resolve)),
       );
-      await openByUsername();
-      // An email left in the other mode is not submitted.
-      await fireEvent.press(modeTab('Email'));
-      await type('left@example.com');
-      await fireEvent.press(modeTab('Username'));
-      await fireEvent.changeText(username(), '  @Dee.D  ');
+      await openWith('  @Dee.D  ');
       await fireEvent.press(submit());
       await fireEvent.press(submit());
-      await fireEvent(username(), 'submitEditing');
+      await fireEvent(field(), 'submitEditing');
       expect(createMock).toHaveBeenCalledTimes(1);
       expect(createMock.mock.calls[0][1]).toStrictEqual({ username: '@Dee.D' });
-      // While it runs the mode is locked and stays clear.
-      expect(modeTab('Email').props.accessibilityState.disabled).toBe(true);
-      await fireEvent.press(modeTab('Email'));
-      expect(modeTab('Username').props.accessibilityState.selected).toBe(true);
-      expect(username().props.editable).toBe(false);
+      expect(field().props.editable).toBe(false);
 
       invitations = [created(), ...invitations];
       await act(async () => finish(created()));
@@ -1004,16 +993,6 @@ describe('Invite dialog', () => {
       expect(await screen.findByText('@dee.d')).toBeTruthy();
       expect(btn(revokeLabel('@dee.d'))).toBeTruthy();
       expect(screen.queryByRole('button', { name: resendLabel('@dee.d') })).toBeNull();
-    });
-
-    it('sends only the email after a username was typed in the other mode', async () => {
-      createMock.mockResolvedValue(inv('i9', 'bo@example.com', 'PENDING'));
-      await openByUsername('dee.d');
-      await fireEvent.press(modeTab('Email'));
-      expect(email().props.value).toBe('');
-      await type('bo@example.com');
-      await fireEvent.press(submit());
-      expect(createMock.mock.calls[0][1]).toStrictEqual({ email: 'bo@example.com' });
     });
 
     it('typing looks nothing up and the username is never logged', async () => {
@@ -1029,10 +1008,10 @@ describe('Invite dialog', () => {
       globalThis.fetch = fetchSpy;
       try {
         createMock.mockRejectedValue(http(404, 'user_not_found'));
-        await openByUsername();
+        await openInvite();
         const reads = [membersMock, invitationsMock, getTripMock].map((m) => m.mock.calls.length);
-        for (const text of ['s', 'se', 'secretname']) {
-          await fireEvent.changeText(username(), text);
+        for (const text of ['s', 'se', 'secretname@', 'secretname']) {
+          await type(text);
         }
         expect(createMock).not.toHaveBeenCalled();
         await fireEvent.press(submit());
@@ -1054,13 +1033,13 @@ describe('Invite dialog', () => {
 
     it('an unknown username stays on the form: the trip is not treated as lost', async () => {
       createMock.mockRejectedValue(http(404, 'user_not_found'));
-      await openByUsername('nobody');
+      await openWith('nobody');
       const tripReads = getTripMock.mock.calls.length;
       await fireEvent.press(submit());
       expect(await screen.findByText(INVITE_USERNAME_NOT_FOUND_MESSAGE)).toBeTruthy();
       expect(screen).toHavePathname('/trips/t1/invite');
       expect(screen.queryByText('Trip not found')).toBeNull();
-      expect(username().props.value).toBe('nobody');
+      expect(field().props.value).toBe('nobody');
       expect(client.getQueryData(tripKeys.detail('user-1', 't1'))).toBeTruthy();
       expect(getTripMock.mock.calls.length).toBe(tripReads);
       expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
@@ -1068,7 +1047,7 @@ describe('Invite dialog', () => {
 
     it('a 404 about the trip is still a lost trip', async () => {
       createMock.mockRejectedValue(http(404));
-      await openByUsername('dee.d');
+      await openWith('dee.d');
       await fireEvent.press(submit());
       expect(await screen.findByText('Trip not found')).toBeTruthy();
     });
@@ -1086,7 +1065,7 @@ describe('Invite dialog', () => {
       [500, undefined, 'The invitation was not created. You can try again.'],
     ] as const)('%i %s is explained and can be retried', async (status, code, message) => {
       createMock.mockRejectedValue(http(status, code, status === 429 ? 170 : undefined));
-      await openByUsername('dee.d');
+      await openWith('dee.d');
       await fireEvent.press(submit());
       expect(await screen.findByText(message)).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
@@ -1094,27 +1073,12 @@ describe('Invite dialog', () => {
       await waitFor(() => expect(submit().props.accessibilityState.disabled).toBe(false));
     });
 
-    it.each([
-      ['a field error', http(404, 'user_not_found'), INVITE_USERNAME_NOT_FOUND_MESSAGE],
-      ['a banner', http(429, 'username_throttled'), 'Too many username attempts. Try again later.'],
-    ])('switching modes drops %s of the other mode', async (_name, error, message) => {
-      createMock.mockRejectedValue(error);
-      await openByUsername('dee.d');
-      await fireEvent.press(submit());
-      await screen.findByText(message);
-      await fireEvent.press(modeTab('Email'));
-      expect(screen.queryByText(message)).toBeNull();
-      await fireEvent.press(modeTab('Username'));
-      expect(screen.queryByText(message)).toBeNull();
-      expect(username().props.value).toBe('dee.d');
-    });
-
     it('a lost answer is settled by finding the @username in the list (one POST)', async () => {
       createMock.mockImplementation(async () => {
         invitations = [created(), ...invitations];
         throw net();
       });
-      await openByUsername(' @Dee.D');
+      await openWith(' @Dee.D');
       await fireEvent.press(submit());
       expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
@@ -1125,7 +1089,7 @@ describe('Invite dialog', () => {
         invitations = [userInv('u1', 'dee', 'PENDING'), userInv('u2', null, 'PENDING')];
         throw net();
       });
-      await openByUsername('dee.d');
+      await openWith('dee.d');
       await fireEvent.press(submit());
       expect(
         await screen.findByText('The invitation was not created. You can try again.'),
@@ -1134,14 +1098,14 @@ describe('Invite dialog', () => {
 
     it('when the list cannot be read either, Check again settles it without a second POST', async () => {
       createMock.mockRejectedValue(net());
-      await openByUsername('@Dee.D');
+      await openWith('@Dee.D');
       invitationsMock.mockRejectedValue(net());
       await fireEvent.press(submit());
       expect(
         await screen.findByText(/couldn't confirm whether the invitation was created/),
       ).toBeTruthy();
       expect(submit().props.accessibilityState.disabled).toBe(true);
-      expect(modeTab('Email').props.accessibilityState.disabled).toBe(true);
+      expect(field().props.editable).toBe(false);
 
       invitationsMock.mockImplementation(async () => [created()]);
       await fireEvent.press(btn('Check again'));
@@ -1149,9 +1113,34 @@ describe('Invite dialog', () => {
       expect(createMock).toHaveBeenCalledTimes(1);
     });
 
+    it('a later submit of the other kind replaces what is checked and clears old errors', async () => {
+      createMock.mockRejectedValueOnce(http(429, 'username_throttled'));
+      await openWith('dee.d');
+      await fireEvent.press(submit());
+      const banner = 'Too many username attempts. Try again later.';
+      await screen.findByText(banner);
+      await type('a b');
+      await fireEvent.press(submit());
+      expect(screen.getByText('Enter a valid email address or username.')).toBeTruthy();
+      expect(screen.queryByText(banner)).toBeNull();
+
+      createMock.mockRejectedValue(net());
+      await type('bo@example.com');
+      invitationsMock.mockRejectedValue(net());
+      await fireEvent.press(submit());
+      await screen.findByText(/couldn't confirm whether the invitation was created/);
+      // Only the email counts now: the username of the first submit must not.
+      invitationsMock.mockImplementation(async () => [
+        created(),
+        inv('i9', 'bo@example.com', 'PENDING'),
+      ]);
+      await fireEvent.press(btn('Check again'));
+      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(createMock).toHaveBeenCalledTimes(2);
+    });
+
     it('a half-typed username is guarded like a half-typed email', async () => {
-      await openByUsername('dee');
-      await fireEvent.press(modeTab('Email'));
+      await openWith('dee');
       await fireEvent.press(btn('Close'));
       expect(await screen.findByText('What you typed will be lost.')).toBeTruthy();
     });
@@ -1161,20 +1150,17 @@ describe('Invite dialog', () => {
       createMock.mockImplementation(
         () => new Promise<InvitationDto>((resolve) => (finish = resolve)),
       );
-      await openByUsername('dee.d');
+      await openWith('dee.d');
       await fireEvent.press(submit());
       client.setQueryData(tripKeys.detail('user-2', 't1'), trip);
       client.setQueryData(memberKeys.invitations('user-2', 't1', 'PENDING'), []);
       await switchUser('user-2');
 
-      expect(modeTab('Email').props.accessibilityState.selected).toBe(true);
-      expect(email().props.value).toBe('');
+      expect(field().props.value).toBe('');
       await act(async () => finish(created()));
       expect(screen.queryByText(INVITE_CREATED_MESSAGE)).toBeNull();
       expect(screen).toHavePathname('/trips/t1/invite');
       expect(client.getQueryData(memberKeys.invitations('user-2', 't1', 'PENDING'))).toEqual([]);
-      await fireEvent.press(modeTab('Username'));
-      expect(username().props.value).toBe('');
     });
   });
 
@@ -1317,14 +1303,14 @@ describe('Invite dialog', () => {
     await openInvite();
     await fireEvent.press(btn('Close'));
     expect(screen).toHavePathname('/trips/t1');
-    expect(screen.queryByLabelText('Email address')).toBeNull();
+    expect(screen.queryByLabelText('Email or username')).toBeNull();
   });
 
   it('a member who opens the dialog directly gets no form and no request', async () => {
     getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER' }));
     await renderRouter(routes, { initialUrl: '/trips/t1/invite' });
     expect(await screen.findByText('Only the owner can invite people')).toBeTruthy();
-    expect(screen.queryByLabelText('Email address')).toBeNull();
+    expect(screen.queryByLabelText('Email or username')).toBeNull();
     expect(createMock).not.toHaveBeenCalled();
     expect(invitationsMock).not.toHaveBeenCalled();
   });

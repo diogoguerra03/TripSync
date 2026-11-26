@@ -2,6 +2,8 @@ import { supabase } from '@/lib/supabase';
 
 import {
   createInvitation,
+  leaveTrip,
+  removeMember,
   listInvitations,
   listMembers,
   resendInvitation,
@@ -253,5 +255,32 @@ describe('resendInvitation', () => {
       code: 'resend_cooldown',
       retryAfterSeconds: 30,
     });
+  });
+});
+
+describe('removeMember and leaveTrip', () => {
+  it('DELETEs the member, bound to the signed-in user', async () => {
+    fetchMock.mockResolvedValue(ok(204));
+    await expect(removeMember('t1', 'u 2', undefined, 'u1')).resolves.toBeUndefined();
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/members\/u%202$/);
+    expect(call().init.method).toBe('DELETE');
+  });
+
+  it('POSTs leave with no body: the server knows who is leaving', async () => {
+    fetchMock.mockResolvedValue(ok(204));
+    await expect(leaveTrip('t1', undefined, 'u1')).resolves.toBeUndefined();
+    expect(call().url).toMatch(/\/api\/v1\/trips\/t1\/leave$/);
+    expect(call().init.method).toBe('POST');
+    expect(call().init.body).toBeFalsy();
+  });
+
+  it('sends nothing for another user than the stored session', async () => {
+    await expect(removeMember('t1', 'u2', undefined, 'u9')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    await expect(leaveTrip('t1', undefined, 'u9')).rejects.toMatchObject({
+      kind: 'session_changed',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

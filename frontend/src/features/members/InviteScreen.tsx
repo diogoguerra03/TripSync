@@ -1,6 +1,6 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import type { InviteeInput } from '@/api/collaboration';
@@ -11,33 +11,30 @@ import { EmptyState } from '@/components/EmptyState';
 import { useToast } from '@/components/feedback';
 import { ModalSheet } from '@/components/ModalSheet';
 import { useLockTabBar } from '@/components/tabBarLock';
-import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { normalizeEmail, validateEmail } from '@/features/auth/validation';
 import { isTripOwner } from '@/features/trips/mapTrip';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { useTrip } from '@/features/trips/useTrip';
-import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
+import { classifyInvitee } from './classifyInvitee';
 import { inviteHref } from './hrefs';
 import {
   describeInvitationError,
-  EMPTY_INVITE_USERNAME_MESSAGE,
   INVITE_CHECKING_MESSAGE,
   INVITE_CREATED_MESSAGE,
   INVITE_DISCARD_DESCRIPTION,
   INVITE_DISCARD_TITLE,
-  INVITE_HELP_TEXT,
   INVITE_NOT_CREATED_MESSAGE,
   INVITE_UNCERTAIN_MESSAGE,
-  INVITE_USERNAME_HELP_TEXT,
+  INVITEE_HINT,
+  INVALID_INVITEE_MESSAGE,
   isForbidden,
   isInviteeFieldError,
   isUserNotFound,
   OWNER_ONLY_TITLE,
   PERMISSION_CHANGED_MESSAGE,
-  type InviteBy,
 } from './messages';
 import { useCreateInvitation, type Reconciliation } from './useInvitationWrites';
 
@@ -47,12 +44,6 @@ const isTripGone = (error: unknown) =>
   error.kind === 'http' &&
   error.status === 404 &&
   !isUserNotFound(error);
-
-/** Chosen explicitly, never guessed from the text. */
-const MODES: { value: InviteBy; label: string }[] = [
-  { value: 'email', label: 'Email' },
-  { value: 'username', label: 'Username' },
-];
 
 const DISCARD = {
   title: INVITE_DISCARD_TITLE,
@@ -79,10 +70,10 @@ function InviteForm({ id }: { id: string }) {
   const { create, reconcile, markStale } = useCreateInvitation(id);
   const guard = useDiscardGuard(DISCARD, { returnTo: inviteHref(id) });
   const { setSaving, setDirty } = guard;
-  const [mode, setMode] = useState<InviteBy>('email');
-  // One value per mode: switching never loses typing, and only the active one is ever submitted.
-  const [email, setEmail] = useState('');
-  const [username, setUsername] = useState('');
+  // An email or a username: which one is decided when it is submitted, never while typing.
+  const [value, setValue] = useState('');
+  /** What the last POST was for, so that "Check again" looks for exactly that. */
+  const submitted = useRef<InviteeInput | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -106,8 +97,8 @@ function InviteForm({ id }: { id: string }) {
     phaseRef.current = phase;
   });
   useEffect(() => {
-    setDirty(email.trim().length > 0 || username.trim().length > 0);
-  }, [email, username, setDirty]);
+    setDirty(value.trim().length > 0);
+  }, [value, setDirty]);
 
   const busy = phase === 'sending' || phase === 'checking';
   useEffect(() => {
@@ -124,19 +115,6 @@ function InviteForm({ id }: { id: string }) {
     } catch {
       // A toast is a courtesy.
     }
-  }
-
-  /** What the active mode would submit. The server normalizes and validates it. */
-  function invitee(): InviteeInput {
-    return mode === 'email' ? { email: normalizeEmail(email) } : { username: username.trim() };
-  }
-
-  function choose(next: InviteBy) {
-    if (next === mode || phase !== 'idle' || submitting.current) return;
-    setMode(next);
-    // Errors belong to what was submitted in the other mode.
-    setFieldError(null);
-    setNotice(null);
   }
 
   // After each await: a form that is gone (closed, or replaced because the account changed, see the
@@ -159,18 +137,14 @@ function InviteForm({ id }: { id: string }) {
 
   async function submit() {
     if (submitting.current || phase !== 'idle') return;
-    const problem =
-      mode === 'email'
-        ? validateEmail(email)
-        : username.trim().replace(/^@/, '')
-          ? null
-          : EMPTY_INVITE_USERNAME_MESSAGE;
-    if (problem) {
-      setFieldError(problem);
+    const sent = classifyInvitee(value);
+    if (!sent) {
+      setFieldError(INVALID_INVITEE_MESSAGE);
+      setNotice(null); // a banner about the previous submit would contradict it
       return;
     }
     submitting.current = true;
-    const sent = invitee();
+    submitted.current = sent;
     setFieldError(null);
     setNotice(null);
     setPhase('sending');
@@ -186,7 +160,8 @@ function InviteForm({ id }: { id: string }) {
           return;
         case 'failed': {
           setPhase('idle');
-          const message = describeInvitationError(outcome.error, 'create', mode);
+          const by = sent.username !== undefined ? 'username' : 'email';
+          const message = describeInvitationError(outcome.error, 'create', by);
           if (isForbidden(outcome.error)) setRefused('role');
           else if (isTripGone(outcome.error)) setRefused('gone');
           else if (isInviteeFieldError(outcome.error)) setFieldError(message);
@@ -242,73 +217,35 @@ function InviteForm({ id }: { id: string }) {
         {phase === 'checking' ? <Banner tone="info" message={INVITE_CHECKING_MESSAGE} /> : null}
         {notice ? <Banner tone="error" message={notice} /> : null}
         {phase === 'unconfirmed' ? (
-          <Button label="Check again" variant="secondary" onPress={() => void check(invitee())} />
+          <Button
+            label="Check again"
+            variant="secondary"
+            onPress={() => {
+              if (submitted.current) void check(submitted.current);
+            }}
+          />
         ) : null}
-        <View role="tablist" aria-label="Invite by" style={styles.modes}>
-          {MODES.map(({ value, label }) => {
-            const selected = value === mode;
-            return (
-              <Pressable
-                key={value}
-                role="tab"
-                accessibilityRole="tab"
-                accessibilityState={{ selected, disabled: phase !== 'idle' }}
-                aria-selected={selected}
-                aria-disabled={phase !== 'idle'}
-                disabled={phase !== 'idle'}
-                onPress={() => choose(value)}
-                style={[styles.chip, selected && styles.chipSelected]}
-              >
-                <Text variant="label" color={selected ? 'onPrimary' : 'primary'}>
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        {mode === 'email' ? (
-          <TextField
-            key="email"
-            label="Email address"
-            value={email}
-            onChangeText={(text) => {
-              setEmail(text);
-              setFieldError(null);
-            }}
-            error={fieldError}
-            hint={INVITE_HELP_TEXT}
-            editable={phase === 'idle'}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            autoCorrect={false}
-            textContentType="emailAddress"
-            returnKeyType="go"
-            onSubmitEditing={() => void submit()}
-          />
-        ) : (
-          // Someone else's username: no autofill, no suggestions, and nothing is looked up while typing.
-          <TextField
-            key="username"
-            label="Username"
-            placeholder="@username"
-            value={username}
-            onChangeText={(text) => {
-              setUsername(text);
-              setFieldError(null);
-            }}
-            error={fieldError}
-            hint={INVITE_USERNAME_HELP_TEXT}
-            editable={phase === 'idle'}
-            autoCapitalize="none"
-            autoComplete="off"
-            autoCorrect={false}
-            spellCheck={false}
-            textContentType="none"
-            returnKeyType="go"
-            onSubmitEditing={() => void submit()}
-          />
-        )}
+        {/* No autofill (it would offer the owner's own email), no suggestions, no lookup. */}
+        <TextField
+          label="Email or username"
+          placeholder="name@example.com or @username"
+          value={value}
+          onChangeText={(text) => {
+            setValue(text);
+            setFieldError(null);
+          }}
+          error={fieldError}
+          hint={INVITEE_HINT}
+          editable={phase === 'idle'}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoComplete="off"
+          autoCorrect={false}
+          spellCheck={false}
+          textContentType="none"
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
+        />
       </View>
     </ModalSheet>
   );
@@ -385,18 +322,5 @@ function InviteLoader({ id }: { id: string }) {
 const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
   footer: { gap: spacing.sm },
-  modes: { flexDirection: 'row', gap: spacing.sm },
-  chip: {
-    minHeight: MIN_TOUCH,
-    minWidth: 96,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  chipSelected: { backgroundColor: colors.primary },
   actions: { gap: spacing.md, alignSelf: 'stretch' },
 });

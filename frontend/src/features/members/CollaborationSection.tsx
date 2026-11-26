@@ -22,6 +22,16 @@ import {
   CHECK_AGAIN_ACCESSIBILITY_LABEL,
   CHECK_AGAIN_LABEL,
   describeInvitationError,
+  describeRemoveError,
+  MEMBER_REMOVED_MESSAGE,
+  REMOVE_CANCEL_LABEL,
+  REMOVE_CONFIRM_LABEL,
+  REMOVE_CONFIRM_TITLE,
+  REMOVE_FAILED_TITLE,
+  REMOVE_NOT_CONFIRMED_TITLE,
+  REMOVE_UNCERTAIN_MESSAGE,
+  removeConfirmDescription,
+  removeMemberLabel,
   describeWriteError,
   INVITE_RESEND_RECORDED_MESSAGE,
   isForbidden,
@@ -46,6 +56,7 @@ import { INVITATION_STATUS_LABEL } from './invitationStatus';
 import { memberKeys } from './memberKeys';
 import { useInvitationActions, type ActionKind, type ActionOutcome } from './useInvitationWrites';
 import { useInvitations, useMembers } from './useMembers';
+import { useRemoveMember } from './useRemoveMember';
 
 type Props = {
   tripId: string;
@@ -123,6 +134,8 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
   }
   const sawNotOwner = useRef(false);
   const actions = useInvitationActions(tripId);
+  const removal = useRemoveMember(tripId);
+  const confirmingRemoval = useRef(false);
 
   const membersGone = isTripUnavailable(members.error);
   useEffect(() => {
@@ -199,6 +212,44 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
     report('revoke', await actions.revoke(invitation.id));
   }
 
+  async function onRemove(member: MemberDto) {
+    if (confirmingRemoval.current || removal.removing !== null) return;
+    confirmingRemoval.current = true;
+    let confirmed = false;
+    try {
+      confirmed = await confirm({
+        variant: 'danger',
+        title: REMOVE_CONFIRM_TITLE,
+        description: removeConfirmDescription(memberName(member)),
+        confirmLabel: REMOVE_CONFIRM_LABEL,
+        cancelLabel: REMOVE_CANCEL_LABEL,
+        defaultFocus: 'cancel',
+      });
+    } finally {
+      confirmingRemoval.current = false;
+    }
+    if (!confirmed) return;
+    const outcome = await removal.remove(member.userId);
+    const id = `member-remove:${tripId}`;
+    switch (outcome.kind) {
+      case 'removed':
+        toast.success(MEMBER_REMOVED_MESSAGE, { id });
+        return;
+      case 'uncertain':
+        toast.warning(REMOVE_NOT_CONFIRMED_TITLE, { description: REMOVE_UNCERTAIN_MESSAGE, id });
+        return;
+      case 'failed':
+        if (isForbidden(outcome.error)) setDenial(scope);
+        toast.error(REMOVE_FAILED_TITLE, {
+          description: describeRemoveError(outcome.error),
+          id,
+        });
+        return;
+      case 'ignored':
+        return;
+    }
+  }
+
   async function onResend(invitation: InvitationDto) {
     report('resend', await actions.resend(invitation.id));
   }
@@ -211,6 +262,8 @@ export function CollaborationSection({ tripId, isOwner, focused, disabled = fals
         isOwner={owner}
         disabled={disabled}
         onInvite={() => router.push(inviteHref(tripId))}
+        removing={removal.removing}
+        onRemove={(m) => void onRemove(m)}
       />
       {isOwner ? (
         <>
@@ -242,12 +295,16 @@ function MembersPanel({
   isOwner,
   disabled,
   onInvite,
+  removing,
+  onRemove,
 }: {
   members: MembersQuery;
   userId: string | null;
   isOwner: boolean;
   disabled: boolean;
   onInvite: () => void;
+  removing: string | null;
+  onRemove: (member: MemberDto) => void;
 }) {
   const { isWide } = useLayout();
   const items = members.data;
@@ -263,7 +320,16 @@ function MembersPanel({
         ) : null}
         <View style={styles.list} accessibilityRole="list">
           {items.map((m) => (
-            <MemberRow key={m.userId} member={m} you={m.userId === userId} />
+            <MemberRow
+              key={m.userId}
+              member={m}
+              you={m.userId === userId}
+              // Cosmetic, as every owner control: the server decides. Never beside the owner.
+              removable={isOwner && m.role === 'MEMBER' && m.userId !== userId}
+              removing={removing === m.userId}
+              disabled={disabled || removing !== null}
+              onRemove={() => onRemove(m)}
+            />
           ))}
         </View>
         {items.length <= 1 ? (
@@ -314,8 +380,24 @@ function MembersPanel({
   );
 }
 
-function MemberRow({ member, you }: { member: MemberDto; you: boolean }) {
-  const name = member.displayName.trim() || 'Unnamed member';
+const memberName = (member: MemberDto) => member.displayName.trim() || 'Unnamed member';
+
+function MemberRow({
+  member,
+  you,
+  removable,
+  removing,
+  disabled,
+  onRemove,
+}: {
+  member: MemberDto;
+  you: boolean;
+  removable: boolean;
+  removing: boolean;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  const name = memberName(member);
   return (
     <View style={styles.row} accessibilityRole="listitem">
       <View style={styles.rowText}>
@@ -332,6 +414,16 @@ function MemberRow({ member, you }: { member: MemberDto; you: boolean }) {
         label={member.role === 'OWNER' ? 'Owner' : 'Member'}
         tone={member.role === 'OWNER' ? 'accent' : 'neutral'}
       />
+      {removable ? (
+        <Button
+          label="Remove"
+          variant="secondary"
+          loading={removing}
+          disabled={disabled}
+          accessibilityLabel={removeMemberLabel(name)}
+          onPress={onRemove}
+        />
+      ) : null}
     </View>
   );
 }

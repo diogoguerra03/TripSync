@@ -27,6 +27,17 @@ import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { CollaborationSection } from '@/features/members/CollaborationSection';
+import {
+  describeLeaveError,
+  LEAVE_CANCEL_LABEL,
+  LEAVE_CONFIRM_DESCRIPTION,
+  LEAVE_CONFIRM_TITLE,
+  LEAVE_FAILED_TITLE,
+  LEAVE_LABEL,
+  LEAVE_STILL_MEMBER_MESSAGE,
+  LEAVE_UNKNOWN_MESSAGE,
+  LEFT_MESSAGE,
+} from '@/features/members/messages';
 import { colors, MIN_TOUCH, radii, spacing, useIsReady, useLayout } from '@/theme';
 
 import { getTripStatus } from './dates';
@@ -34,6 +45,7 @@ import { formatDateRange, formatDuration, TRIP_STATUS_LABEL } from './format';
 import { isTripOwner, mapTripDetails } from './mapTrip';
 import type { TripDetails } from './types';
 import { useDeleteTrip, type DeleteOutcome } from './useDeleteTrip';
+import { useLeaveTrip } from './useLeaveTrip';
 import { useTrip } from './useTrip';
 
 const editHref = (id: string) => `/trips/${encodeURIComponent(id)}/edit` as const;
@@ -115,13 +127,24 @@ function TripDetailsPage({ id }: { id: string }) {
   // on top, a trip that was just deleted) stays quiet and asks again when it is shown again: so it
   // can never stay stuck on a state that was true when it was left, and a trip that is gone for
   // this account is simply found to be gone (404) the next time.
-  const result = useTrip(id, { enabled: focused });
+  const leaving = useLeaveTrip(id);
+  const { forget: forgetLeft } = leaving;
+  // Set once this account is out of the trip, until the page is left: nothing about it is asked
+  // for again meanwhile, so leaving does not also announce a lost access.
+  const [departed, setDeparted] = useState<string | null>(null);
+  const [leaveProblem, setLeaveProblem] = useState<{ user: string | null; message: string } | null>(
+    null,
+  );
+  const gone = departed === `${userId}:${id}`;
+  const quiet = leaving.busy || gone;
+  const result = useTrip(id, { enabled: focused && !quiet });
   const del = useDeleteTrip(id);
   const { forget } = del;
   // A refusal (the only outcome kept here): everything uncertain is in `del.status`.
   const [refusal, setRefusal] = useState<string | null>(null);
   const confirming = useRef(false);
   const goneOnBlur = useRef(false);
+  const leftOnBlur = useRef(false);
   // Whether the user is looking at THIS trip's page right now: it is the focused screen and still
   // mounted (opening another trip replaces this page, whose screen stays focused). A request that
   // outlives the page reads it when it finishes, so it knows whether to navigate or to speak up.
@@ -137,7 +160,7 @@ function TripDetailsPage({ id }: { id: string }) {
   const checkToastId = `trip-delete-check:${id}`;
   const trip = result.trip ? mapTripDetails(result.trip) : null;
   const isOwner = trip !== null && isTripOwner(trip, userId);
-  const busy = del.busy;
+  const busy = del.busy || leaving.busy;
 
   // The cached entry of a trip that is gone is removed once the page is left (not before: it would
   // be fetched again while still on screen), so coming back to it asks the server and shows the
@@ -145,12 +168,19 @@ function TripDetailsPage({ id }: { id: string }) {
   useFocusEffect(
     useCallback(
       () => () => {
+        // A problem with leaving belongs to this visit, not to the next one.
+        setLeaveProblem(null);
         if (goneOnBlur.current) {
           goneOnBlur.current = false;
           forget();
         }
+        if (leftOnBlur.current) {
+          leftOnBlur.current = false;
+          forgetLeft();
+          setDeparted(null);
+        }
       },
-      [forget],
+      [forget, forgetLeft],
     ),
   );
 
@@ -227,6 +257,67 @@ function TripDetailsPage({ id }: { id: string }) {
         setRefusal(message);
         if (!looking.current) {
           safely(() => toast.error('Trip not deleted', { description: message }));
+        }
+        return;
+      }
+      case 'ignored':
+        return;
+    }
+  }
+
+  async function onLeave() {
+    if (!trip || confirming.current || busy) return;
+    confirming.current = true;
+    setLeaveProblem(null);
+    let confirmed = false;
+    try {
+      confirmed = await confirm({
+        variant: 'danger',
+        title: LEAVE_CONFIRM_TITLE,
+        description: LEAVE_CONFIRM_DESCRIPTION,
+        confirmLabel: LEAVE_LABEL,
+        cancelLabel: LEAVE_CANCEL_LABEL,
+        defaultFocus: 'cancel',
+      });
+    } finally {
+      confirming.current = false;
+    }
+    if (!confirmed) return;
+    const outcome = await leaving.leave();
+    switch (outcome.kind) {
+      case 'left':
+      case 'unavailable':
+        safely(() => {
+          if (outcome.kind === 'left') {
+            toast.success(LEFT_MESSAGE, { description: trip.name, id: `trip-left:${id}` });
+          } else {
+            toast.info('Trip no longer accessible', {
+              description: TRIP_INACCESSIBLE_MESSAGE,
+              id: `trip-gone:${id}`,
+            });
+          }
+        });
+        // Only take the user somewhere if they are still looking at this page.
+        if (looking.current) {
+          setDeparted(`${userId}:${id}`);
+          leftOnBlur.current = true;
+          router.navigate('/');
+        } else {
+          forgetLeft();
+        }
+        return;
+      case 'stillMember':
+      case 'unknown':
+      case 'failed': {
+        const message =
+          outcome.kind === 'failed'
+            ? describeLeaveError(outcome.error)
+            : outcome.kind === 'stillMember'
+              ? LEAVE_STILL_MEMBER_MESSAGE
+              : LEAVE_UNKNOWN_MESSAGE;
+        setLeaveProblem({ user: userId, message });
+        if (!looking.current) {
+          safely(() => toast.error(LEAVE_FAILED_TITLE, { description: message }));
         }
         return;
       }
@@ -319,10 +410,14 @@ function TripDetailsPage({ id }: { id: string }) {
           </View>
         ) : null}
         {refusal ? <Banner tone="error" message={refusal} /> : null}
+        {leaving.busy ? <Banner tone="info" message="Leaving this trip..." /> : null}
+        {leaveProblem && leaveProblem.user === userId ? (
+          <Banner tone="error" message={leaveProblem.message} />
+        ) : null}
         <TripBody
           trip={trip}
           isOwner={isOwner}
-          focused={focused}
+          focused={focused && !quiet}
           isWide={isWide}
           isReady={isReady}
           busy={busy}
@@ -330,6 +425,8 @@ function TripDetailsPage({ id }: { id: string }) {
           onEdit={() => router.push(editHref(id))}
           onDelete={() => void onDelete()}
           showDelete={!pending}
+          leaving={leaving.busy}
+          onLeave={() => void onLeave()}
         />
       </>
     );
@@ -355,6 +452,8 @@ type TripBodyProps = {
   busy: boolean;
   deleting: boolean;
   showDelete: boolean;
+  leaving: boolean;
+  onLeave: () => void;
   onEdit: () => void;
   onDelete: () => void;
 };
@@ -368,6 +467,8 @@ function TripBody({
   busy,
   deleting,
   showDelete,
+  leaving,
+  onLeave,
   onEdit,
   onDelete,
 }: TripBodyProps) {
@@ -454,6 +555,26 @@ function TripBody({
       </View>
 
       <CollaborationSection tripId={trip.id} isOwner={isOwner} focused={focused} disabled={busy} />
+
+      {isOwner ? null : (
+        <Card style={styles.danger} accessibilityLabel="Danger zone">
+          <Text variant="heading" color="error" accessibilityRole="header" aria-level={2}>
+            Leave trip
+          </Text>
+          <Text color="muted">
+            Removes you from this trip. You can only come back with a new invitation.
+          </Text>
+          <View style={isWide ? styles.dangerActionWide : styles.fullWidth}>
+            <Button
+              label={LEAVE_LABEL}
+              tone="danger"
+              onPress={onLeave}
+              loading={leaving}
+              disabled={busy}
+            />
+          </View>
+        </Card>
+      )}
 
       {isOwner && showDelete ? (
         <Card style={styles.danger} accessibilityLabel="Danger zone">

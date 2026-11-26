@@ -117,6 +117,41 @@ export async function listMembers(
   });
 }
 
+/** DELETE /trips/{id}/members/{userId}: 204. Owner only; the owner's own row is refused (409). */
+export async function removeMember(
+  tripId: string,
+  memberId: string,
+  signal?: AbortSignal,
+  expectUserId?: string,
+  deadlineMs: number = INVITATION_WRITE_DEADLINE_MS,
+): Promise<void> {
+  await withDeadline(
+    (s) =>
+      apiFetch<unknown>(`${tripPath(tripId)}/members/${encodeURIComponent(memberId)}`, {
+        method: 'DELETE',
+        signal: s,
+        expectUserId,
+      }),
+    signal,
+    deadlineMs,
+  );
+}
+
+/** POST /trips/{id}/leave: 204. The server takes who leaves from the session, never from us. */
+export async function leaveTrip(
+  tripId: string,
+  signal?: AbortSignal,
+  expectUserId?: string,
+  deadlineMs: number = INVITATION_WRITE_DEADLINE_MS,
+): Promise<void> {
+  await withDeadline(
+    (s) =>
+      apiFetch<unknown>(`${tripPath(tripId)}/leave`, { method: 'POST', signal: s, expectUserId }),
+    signal,
+    deadlineMs,
+  );
+}
+
 /** GET /trips/{id}/invitations?status=PENDING|ALL: owner only, newest first, ALL capped at 100. */
 export async function listInvitations(
   tripId: string,

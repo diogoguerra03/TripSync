@@ -13,9 +13,9 @@ export const INVITE_RESEND_RECORDED_MESSAGE = 'Send recorded. Email delivery is 
 export const INVITE_HELP_TEXT =
   'The invitation is recorded in TripSync. Email delivery is not available yet, so the invitee will not be notified.';
 
-export const INVITE_USERNAME_HELP_TEXT =
-  'Enter their TripSync username. They will not be notified.';
-export const EMPTY_INVITE_USERNAME_MESSAGE = 'Enter a username.';
+/** Under the single invitee field: what to type, then the truth about notifications. */
+export const INVITEE_HINT = `Enter an email address or TripSync username. ${INVITE_HELP_TEXT}`;
+export const INVALID_INVITEE_MESSAGE = 'Enter a valid email address or username.';
 export const INVITE_USERNAME_NOT_FOUND_MESSAGE = 'No TripSync user was found with that username.';
 
 export const INVITE_UNCERTAIN_MESSAGE =
@@ -93,6 +93,47 @@ const isHttp = (error: unknown, status?: number): error is ApiError =>
 
 /** 403: the account is not (or no longer) the owner of this trip. */
 export const isForbidden = (error: unknown) => isHttp(error, 403);
+
+/** Removing a member (owner). Names are display names, never ids or addresses. */
+export const REMOVE_CONFIRM_TITLE = 'Remove member?';
+export const REMOVE_CONFIRM_LABEL = 'Remove member';
+export const REMOVE_CANCEL_LABEL = 'Cancel';
+export const removeConfirmDescription = (name: string) =>
+  `${name} will lose access to the trip. They can only rejoin through a new invitation.`;
+export const removeMemberLabel = (name: string) => `Remove ${name} from the trip`;
+export const MEMBER_REMOVED_MESSAGE = 'Member removed.';
+export const REMOVE_FAILED_TITLE = 'Member not removed';
+export const REMOVE_NOT_CONFIRMED_TITLE = 'Removal not confirmed';
+export const REMOVE_UNCERTAIN_MESSAGE =
+  "We couldn't confirm the member was removed. The list was refreshed.";
+
+/** Leaving a trip (member). */
+export const LEAVE_CONFIRM_TITLE = 'Leave this trip?';
+export const LEAVE_CONFIRM_DESCRIPTION =
+  "You'll lose access to this trip. To join again, you'll need a new invitation.";
+export const LEAVE_LABEL = 'Leave trip';
+export const LEAVE_CANCEL_LABEL = 'Cancel';
+export const LEFT_MESSAGE = 'You left the trip';
+export const LEAVE_FAILED_TITLE = 'You have not left the trip';
+/** A read that still works does not prove the leave failed: the server may yet finish it. */
+export const LEAVE_STILL_MEMBER_MESSAGE =
+  "We couldn't confirm that you left. You still have access right now; you can try again.";
+export const LEAVE_UNKNOWN_MESSAGE =
+  "We couldn't confirm that you left. Check your connection and try again.";
+
+/** What to tell the owner about a refused removal. Never the server's own text. */
+export function describeRemoveError(error: unknown): string {
+  if (!isHttp(error)) return describeError(error);
+  if (error.status === 403) return 'Your role on this trip has changed.';
+  if (error.status === 404) return 'That person is no longer a member, or the trip has changed.';
+  if (error.status === 409) return "The trip owner can't be removed.";
+  return describeError(error);
+}
+
+export function describeLeaveError(error: unknown): string {
+  if (isHttp(error, 409)) return "The trip owner can't leave the trip.";
+  return describeError(error);
+}
 
 /** Which identity a new invitation was submitted with. */
 export type InviteBy = 'email' | 'username';

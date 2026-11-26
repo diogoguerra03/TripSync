@@ -31,6 +31,9 @@ export const tripKeys = {
   all: (userId: string | null) => ['trips', userId] as const,
   list: (userId: string | null) => ['trips', userId, 'list'] as const,
   detail: (userId: string | null, id: string) => ['trips', userId, 'detail', id] as const,
+  /** Whether leaving the trip is running (see `useLeaveTrip`). */
+  leaveStatus: (userId: string | null, id: string) =>
+    ['trips', userId, 'leave-status', id] as const,
   /** Where an uncertain delete stands (see `useDeleteTrip`). */
   deleteStatus: (userId: string | null, id: string) =>
     ['trips', userId, 'delete-status', id] as const,
