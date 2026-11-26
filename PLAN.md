@@ -207,23 +207,23 @@ tripsync/
 | `trip_members` | `trip_id`, `user_id`, `role`, `joined_at` | Unique `(trip_id, user_id)` |
 | `trip_invitations` | `id`, `trip_id`, `invitee_email`, `invitee_user_id`, `invited_by`, `status` (`PENDING`/`ACCEPTED`/`DECLINED`/`REVOKED`/`EXPIRED`), `created_at`, `last_sent_at`, `expires_at`, `responded_at`, `accepted_by` | Convite associado a um email **ou** a um utilizador (exatamente um, V7), sem token secreto; um evento por envio em `trip_invitation_sends` (V5) |
 | `trip_departures` | `trip_id`, `user_id`, `departed_at` | Última saída ou remoção por conta e viagem (V8); apagada com a viagem ou a conta |
-| `activities` | `id`, `trip_id`, `title`, `description`, `starts_at`, `ends_at`, `latitude`, `longitude`, `sort_order`, `version` | Tempo com timezone/instante bem definido; `version` prepara controlo de concorrência |
+| `activities` | `id`, `trip_id`, `title`, `description`, `category`, `activity_date`, `start_time`, `end_time`, `location_name`, `address`, `status`, `position`, `version`, `created_by`, `created_at`, `updated_at` | Data e hora **locais** do destino, sem fuso; sem data = não agendada; `version` para concorrência; apagada com a viagem (V9). Coordenadas só na fase de mapas |
 
 ### Regras importantes
 
 1. Uma atividade pertence sempre a uma viagem existente.
 2. Só os membros autorizados podem consultar/alterar uma viagem.
 3. `OWNER` gere membros/convites; `MEMBER` pode editar atividades no MVP.
-4. Datas de viagem e de atividade devem ser coerentes; definir comportamento para atividades fora do intervalo.
+4. Uma data nova de atividade tem de estar dentro da viagem; as que ficam fora quando as datas da viagem mudam são mantidas e mostradas à parte (ver Fase 5).
 5. Convites são associados a um email ou a um utilizador (ID imutável) e de uso único, com validade (7 dias) e revogação; aceitar convites deve ser transacional.
 6. Reordenação de atividades deve manter uma ordem determinística.
 7. Todas as consultas a recursos privados validam associação à viagem; nunca confiar apenas num `tripId` enviado pelo cliente.
-8. Datas e horas são persistidas sem perder informação de fuso horário; a apresentação usa o fuso da viagem.
+8. Instantes técnicos (criação, atualização, convites) são persistidos com fuso (`TIMESTAMPTZ`). A data e as horas de uma atividade são **hora local de parede no destino** (`DATE` e `TIME`), sem fuso e sem conversões: "jantar às 20:00" mostra 20:00 em qualquer dispositivo. A viagem não tem fuso horário.
 
 ### Limitações conhecidas (Fase 4.3A)
 
 - A linha `OWNER` em `trip_members` não pode ser removida e só muda numa transferência de propriedade (Fase 4.3F); a constraint diferida `trips_owner_member_fk` mantém-na coerente com `trips.owner_id`.
-- Apagar contas exige uma política futura de propriedade + chaves estrangeiras: `trips.owner_id`, `trip_members.user_id` e `trip_invitations.invitee_user_id` (tal como `invited_by` e `accepted_by`) referenciam `users` sem cascade.
+- Apagar contas exige uma política futura de propriedade + chaves estrangeiras: `trips.owner_id`, `trip_members.user_id` e `trip_invitations.invitee_user_id` (tal como `invited_by`, `accepted_by` e `activities.created_by`) referenciam `users` sem cascade.
 - Máximo de 50 membros por viagem, dono incluído. O limite é imposto de forma transacional ao aceitar (sob o lock da linha da viagem, dono incluído); o limite da listagem `GET /trips/{id}/members` é o mesmo valor (`MEMBER_LIMIT`), pelo que nunca trunca.
 - `GET /trips` devolve no máximo 200 viagens (sem paginação).
 - Do lado do convidado, todos os endpoints de convites exigem email verificado, mesmo para convites ligados a um utilizador (falha fechada; `user_metadata.email_verified` não é de confiança).
@@ -310,6 +310,61 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
 - **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
+### Fase 5 — Itinerário e atividades (arquitetura aprovada; só a 5.2A está implementada)
+
+**Modelo**
+
+- Uma única entidade `Activity`; não há `TripDay` (os dias derivam das datas da viagem).
+- Categorias: `TRANSPORT`, `ACCOMMODATION`, `FOOD_AND_DRINK`, `SIGHTSEEING`, `LEISURE`, `SHOPPING`, `NATURE`, `NIGHTLIFE`, `OTHER` (por omissão). Estados: `PLANNED` (por omissão), `COMPLETED`, `CANCELLED`; qualquer um pode passar a qualquer outro.
+- `title` até 100, `description` até 2000 (as "notas"), `location_name` até 100, `address` até 300. Coordenadas ficam para a fase de mapas.
+- `created_by` é informativo e não dá permissões. As atividades não dependem da associação do autor: sobrevivem à saída, remoção e transferência de propriedade, e são apagadas com a viagem. A FK para `users` não tem cascade (a futura eliminação de contas tem de as tratar).
+
+**Datas, horas e ordem**
+
+- Hora local do destino (regra 8). Sem data = não agendada (o "backlog" de ideias), e então sem horas. Uma data pode não ter horas; o fim exige início e é diferente dele.
+- Fim anterior ao início = termina no dia seguinte. Estadias de várias noites não são modeladas. Sobreposições são permitidas.
+- As horas são minutos inteiros entre `00:00` e `23:59` (a base de dados recusa segundos e `24:00`). O serviço tem de validar o valor recebido e responder `400`: o tipo `TIME(0)` arredonda frações de segundo em vez de as recusar. O serviço também grava texto opcional em branco como `null` (a base de dados só recusa o título em branco), limita as datas e atualiza `updated_at`.
+- Num dia: primeiro as atividades com hora (por início, `position`, `id`), depois as sem hora (`position`, `id`). Não agendadas: `position`, `id`. A reordenação manual só se aplica às sem hora e às não agendadas. Mudar de dia coloca no fim do destino.
+- **Alteração das datas da viagem:** nenhuma atividade é movida nem apagada e o dono não é bloqueado. As que ficam fora aparecem num grupo derivado "Fora das datas da viagem" até serem reagendadas; podem ser editadas sem mudar a data, mas não se pode escolher uma data nova fora da viagem.
+
+**Autorização e concorrência (fases seguintes)**
+
+- Qualquer membro atual pode ver, criar, editar, agendar, reordenar, concluir, cancelar e apagar; não há `403` nas atividades. Não membro e viagem inexistente dão o mesmo `404`.
+- Escritas: verificação sem lock, lock da linha da viagem, releitura da associação e escrita. Leituras numa instrução ligada à associação do chamador.
+- `version` no corpo do `PATCH`; versão antiga dá `409 activity_changed`. Reordenar não altera `version`. Apagar não exige versão.
+- Máximo de 500 atividades por viagem, imposto pelo serviço sob o lock (não pela base de dados). A validação da data contra a viagem também é do serviço.
+
+**API aprovada** (`/api/v1/trips/{tripId}`)
+
+| Pedido | Resposta | Notas |
+| --- | --- | --- |
+| `GET /activities` | `200 {items}` | Todas, na ordem de apresentação |
+| `POST /activities` | `201` | No fim do dia ou do backlog; sem chave de idempotência |
+| `PATCH /activities/{activityId}` | `200` | Exige `version`; chave ausente mantém, `null` limpa; também agenda e muda o estado |
+| `DELETE /activities/{activityId}` | `204` | |
+| `PUT /activities/order` | `204` | `{date (ou null), activityIds}`: a lista completa das atividades sem hora desse dia |
+
+- Resposta: `id`, `tripId`, `title`, `description`, `category`, `date`, `startTime`, `endTime` (`HH:mm`), `locationName`, `address`, `status`, `position`, `version`, `createdBy {userId, displayName}`, `createdAt`, `updatedAt`. Nunca um email.
+- Erros: `400` validação; `404` viagem; `404 activity_not_found` (carregar sempre por viagem **e** atividade); `409 activity_changed`; `409 itinerary_changed` (lista de reordenação desatualizada); `409 activity_limit_reached`.
+
+**Frontend** (fases seguintes): secções Overview e Itinerary dentro da viagem; Members passa para secção própria só depois. Reordenar com botões (subir, descer, mover para dia), sem biblioteca de arrastar.
+
+**Fases**
+
+| Fase | Conteúdo | Estado |
+| --- | --- | --- |
+| 5.1 | Arquitetura e domínio | Concluída |
+| 5.2 | **5.2A:** migração V9 e testes de base de dados. Depois: fachada de associação no pacote `trip` e regras de texto partilhadas | Só a 5.2A |
+| 5.3 | Criar, listar, editar e apagar atividades (API), incluindo a verificação de `version` no `PATCH` | Por fazer |
+| 5.4 | Agendamento, reordenação e concorrência | Por fazer |
+| 5.5 | Navegação por secções e itinerário em leitura | Por fazer |
+| 5.6 | Criar, editar, estado e apagar na app | Por fazer |
+| 5.7 | Reordenar e mover para dia na app | Por fazer |
+| 5.8 | Members em secção própria | Por fazer |
+| 5.9 | Endurecimento, documentação e QA manual | Por fazer |
+
+**Deploy da V9:** aditiva (tabela nova e vazia); instâncias anteriores ignoram-na e as viagens que apaguem levam as atividades. Criar as FKs bloqueia brevemente as escritas em `trips` e `users`.
+
 ---
 
 ## 7. API REST — primeira versão
@@ -339,27 +394,26 @@ GET    /invitations/{invitationId}
 POST   /invitations/{invitationId}/accept
 POST   /invitations/{invitationId}/decline
 
-GET    /trips/{tripId}/activities
-POST   /trips/{tripId}/activities
-PATCH  /trips/{tripId}/activities/{activityId}
-DELETE /trips/{tripId}/activities/{activityId}
-PATCH  /trips/{tripId}/activities/order
+GET    /trips/{tripId}/activities                (aprovada, por implementar: ver Fase 5)
+POST   /trips/{tripId}/activities                (aprovada, por implementar)
+PATCH  /trips/{tripId}/activities/{activityId}   (aprovada, por implementar)
+DELETE /trips/{tripId}/activities/{activityId}   (aprovada, por implementar)
+PUT    /trips/{tripId}/activities/order          (aprovada, por implementar)
 ```
 
 **Convenções:** DTOs separados de entidades JPA, erros consistentes (`application/problem+json` quando apropriado), validação no backend, paginação onde fizer sentido, documentação OpenAPI e testes de autorização entre viagens.
 
-**Exemplo de payload:**
+**Exemplo de payload de uma atividade** (Fase 5; data e hora locais do destino):
 
 ```json
 {
   "title": "Visitar o Coliseu",
-  "startsAt": "2027-04-13T09:30:00+02:00",
-  "endsAt": "2027-04-13T11:00:00+02:00",
-  "location": {
-    "name": "Coliseu, Roma",
-    "latitude": 41.8902,
-    "longitude": 12.4922
-  },
+  "category": "SIGHTSEEING",
+  "date": "2027-04-13",
+  "startTime": "09:30",
+  "endTime": "11:00",
+  "locationName": "Coliseu, Roma",
+  "address": "Piazza del Colosseo, 1",
   "description": "Bilhetes comprados antecipadamente"
 }
 ```
@@ -401,6 +455,8 @@ PATCH  /trips/{tripId}/activities/order
 **Entrega:** duas contas podem partilhar uma viagem.
 
 ### Semana 4 — Itinerário
+
+Detalhado nas Fases 5.2 a 5.9 (secção 6, "Fase 5").
 
 - [ ] CRUD de atividades e associação a dias.
 - [ ] Ordenação por hora e reordenação de atividades.
