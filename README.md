@@ -6,7 +6,7 @@ product plan and roadmap (written in Portuguese).
 > Status: in development. Accounts (Supabase authentication), trips, usernames, trip collaboration and the itinerary
 > work end to end between the app and the API. Phase 5, including the design system refinement (5.10), is closed, with
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
-> activity, but nothing in the app searches for places or shows a map yet. Drag and drop and real invitation email
+> activity and search places through the backend, but the app itself has no place search or map yet. Drag and drop and real invitation email
 > delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -91,6 +91,11 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
   `place` or `null`. In a `PATCH`, leaving `place` out keeps it, `null` removes it and an object replaces it whole.
   Changing the address without sending `place` removes it; renaming the location keeps it. The values are what the
   client sent; nothing checks them with a provider. The app does not send or show `place` yet.
+- **Place search (API only):** `POST /api/v1/trips/{tripId}/places/search` with `{"query": "...", "language": "en"}`
+  (query 3 to 100 characters) returns at most five `items` (`name`, `address`, `category`, `resultType`, `city`,
+  `country`, `place`) and the `attribution` links that must be shown with them. Any member of the trip may search.
+  Errors: `400`, `401`, `404`, `429 place_search_throttled`, `503 place_search_busy`,
+  `503 place_search_quota_exhausted`, `503 place_search_unavailable`. Manual locations never depend on it.
 - **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
@@ -113,7 +118,7 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
 and responsive, minimalist, and built for planning together, especially with friends. Phase 6 is **in progress**
-(architecture, a feasibility spike and location storage are done; search, maps and photos are not). The later phases
+(architecture, a feasibility spike, location storage and the search API are done; search UI, maps and photos are not). The later phases
 are **proposed and not implemented**:
 
 | Phase | Theme                     |
@@ -170,6 +175,8 @@ Baseline at the close of Phase 5:
 After Phase 6.2: backend 2690 offline and 3329 with PostgreSQL 18.1 (0 skipped); frontend 83 suites, 1990 tests
 (1960 React Native environment, 30 web DOM).
 
+After Phase 6.3: backend 2819 offline and 3462 with PostgreSQL 18.1 (0 skipped); frontend unchanged.
+
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
 
@@ -198,6 +205,12 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   must not exceed 1000000 (startup validation fails otherwise).
   Applied before every Supabase verification call; excess requests get `429 verification_throttled` with
   `Retry-After`. Counters are per backend instance (N instances allow N times the limits; there is no shared store).
+- Place search (`tripsync.places.*`): `GEOAPIFY_API_KEY` is a backend secret; never put it in the frontend. Without
+  it the application starts and search answers `503 place_search_unavailable`. Limits on requests to Geoapify (one
+  credit each): 30 per user per minute, 200 per user and 2500 in all per sliding 24 hours, 4 per second, 4 at once.
+  They are in memory per instance, reset on restart, and are not a spending cap. Tests never see the key
+  (`backend/src/test/resources/config/application.properties`). Before commercial use, get Geoapify's written
+  confirmation on storing results and review privacy: what is searched for is sent to Geoapify.
 - Username throttle (`tripsync.username.throttle.*` in the same file): `per-user-per-minute` (20),
   `max-tracked-users` (10000), `global-per-minute` (300). Allowed ranges: 1..300, 100..100000, 1..10000; global must be
   at least per-user, and `per-user-per-minute` x `max-tracked-users` at most 1000000. One budget is shared by username

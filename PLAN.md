@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1, 6.1B e 6.2 concluídas)
+### Fase 6 — Mapas e locais (em curso: 6.1, 6.1B, 6.2 e 6.3 concluídas)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -512,7 +512,34 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Para a 6.4:** o formulário terá de tratar nome, morada e local como um grupo no conflito de versões (hoje, quem guarda uma morada nova remove um local entretanto adicionado por outra pessoa, sem o aviso o mencionar). Acrescentar uma fonte nova exige atualizar primeiro os leitores (backend e frontend recusam valores desconhecidos).
 - **Validação:** backend 2690 offline e 3329 com PostgreSQL 18.1 (0 ignorados); frontend 83 suites, 1990 testes (1960 + 30 DOM).
 
-**Por fazer:** 6.3 (pesquisa no backend, limites e quota), 6.4 (UI de pesquisa), 6.5A (mapa Web), 6.5B (nativo), 6.6 (itinerário e mapa), 6.7 (capas), 6.8 (integração e QA).
+**6.3 — Pesquisa de locais no backend (concluída; sem UI)**
+
+- `POST /api/v1/trips/{tripId}/places/search` com `{"query": "...", "language": "en"}`. `query`: 3 a 100 caracteres depois de normalizada; `language`: opcional (`en`), ISO 639-1 em minúsculas. Corpo até 4 KiB; outras propriedades são ignoradas e nada mais chega ao fornecedor.
+- `200`: `items` (no máximo 5: `name`, `address`, `category`, `resultType`, `city`, `country`, `place`) e `attribution` (`[{text, url}]`). `name`, `address` e `place` podem ser enviados tal como estão para uma atividade. Sem resultados: lista vazia.
+- Qualquer membro atual (`OWNER` ou `MEMBER`); os outros recebem o `404` habitual antes de o corpo ser lido e sem gastar créditos. Nenhuma transação ou ligação à base de dados fica presa durante a chamada externa.
+- Geoapify Autocomplete: endereço fixo no código, sem redirecionamentos nem repetições, 2 s para ligar, 4 s no total (corpo incluído), resposta até 64 KiB. Enviado: texto, língua, limite 5, `bias=countrycode:xx` do país de destino (preferência, nunca filtro) e a chave. Nada sobre o utilizador ou a viagem. Sem cache e sem guardar pesquisas ou resultados.
+- Um resultado sem coordenadas válidas ou sem atribuição representável é descartado; os outros mantêm-se. Texto descritivo é limpo e cortado de forma determinista (nome 100, morada 300); a atribuição nunca é cortada; um `place_id` que não cabe é omitido, nunca truncado.
+- **Atribuição:** mostrar `attribution` com os links junto dos resultados (`Powered by Geoapify`, `© OpenStreetMap contributors` e, quando aplicável, `GeoNames (CC BY 4.0)`). Cada `place.attribution` guarda a fonte desse resultado (por exemplo `GeoNames (CC BY 4.0)`). **A 6.4 e os mapas têm de a mostrar também para locais guardados.**
+- **Configuração:** `GEOAPIFY_API_KEY` (só backend). Vazia ou com o antigo valor de exemplo: a aplicação arranca e a pesquisa responde `503`; tudo o resto funciona. Limites em `tripsync.places.*`.
+
+| Limite (pedidos ao fornecedor, 1 crédito cada) | Valor | Resposta |
+| --- | --- | --- |
+| Por utilizador, por minuto | 30 | `429 place_search_throttled` |
+| Por utilizador, em 24 h | 200 | `429 place_search_throttled` |
+| Aplicação, em 24 h | 2500 | `503 place_search_quota_exhausted` |
+| Aplicação, por segundo | 4 | `503 place_search_busy` |
+| Em simultâneo | 4 | `503 place_search_busy` |
+| Sem chave, erro ou timeout do fornecedor | | `503 place_search_unavailable` |
+
+- `429` e `503` de limites trazem `Retry-After`. Só contam as chamadas realmente iniciadas (falhadas incluídas); recusas e pedidos inválidos não contam.
+- "24 h" é uma **janela deslizante**: a Geoapify não documenta quando a quota diária reinicia. O orçamento é registado nos logs aos 50, 80 e 100 % (só números).
+- **Contadores em memória, por instância:** reiniciam com o processo e não se coordenam entre instâncias. Não são um limite de gastos garantido. Quem usar a mesma chave noutro lado (por exemplo o spike) consome a mesma quota sem ser contado.
+- **Não validado contra o fornecedor real:** nesta fase não houve pedidos reais. Os testes usam um servidor local e valores do spike na forma da documentação; `category`, `city` e `country` e o `Content-Type` são confirmados num teste manual aprovado à parte, na 6.4.
+- **Antes de uso comercial** mantêm-se: confirmação escrita da Geoapify sobre guardar resultados e sobre o plano gratuito, e análise de privacidade (o texto pesquisado e o IP do servidor vão para a Geoapify; falta GDPR/DPA e a nota de privacidade).
+- **Deploy:** backend antes de um frontend que use a pesquisa. Sem migração.
+- **Validação:** backend 2819 offline e 3462 com PostgreSQL 18.1 (0 ignorados). Frontend inalterado.
+
+**Por fazer:** 6.4 (UI de pesquisa), 6.5A (mapa Web), 6.5B (nativo), 6.6 (itinerário e mapa), 6.7 (capas), 6.8 (integração e QA).
 
 ---
 
@@ -548,6 +575,7 @@ POST   /trips/{tripId}/activities
 PATCH  /trips/{tripId}/activities/{activityId}
 DELETE /trips/{tripId}/activities/{activityId}
 PUT    /trips/{tripId}/activities/order
+POST   /trips/{tripId}/places/search
 ```
 
 **Convenções:** DTOs separados de entidades JPA, erros consistentes (`application/problem+json` quando apropriado), validação no backend, paginação onde fizer sentido, documentação OpenAPI e testes de autorização entre viagens.
