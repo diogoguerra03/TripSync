@@ -270,6 +270,16 @@ class GeoapifyPlaceProviderTest {
         assertThat(disconnected.await(5, TimeUnit.SECONDS)).isTrue();
     }
 
+    /** The HTTP client would otherwise send a GET again by itself: a second request, and credit, nobody counted. */
+    @Test
+    void aConnectionClosedBeforeAnyAnswerIsNotSentAgain() {
+        handler = HttpExchange::close;
+
+        assertThat(failure(provider())).isEqualTo(Category.NETWORK);
+
+        assertThat(requests).hasSize(1);
+    }
+
     @Test
     void anUnreachableProviderIsANetworkFailure() {
         GeoapifyPlaceProvider provider = provider();
