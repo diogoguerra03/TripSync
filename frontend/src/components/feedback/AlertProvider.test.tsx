@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { useEffect, useLayoutEffect } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
 
@@ -617,5 +625,35 @@ describe('exit animation', () => {
     await press('Keep editing');
     await flush();
     expect(screen.queryByTestId('alert-layer', { includeHiddenElements: true })).toBeNull();
+  });
+});
+
+describe('a message taller than the window', () => {
+  const body = () => screen.getByTestId('alert-body');
+  const size = async (room: number, needed: number) => {
+    await fireEvent(body(), 'layout', { nativeEvent: { layout: { width: 300, height: room } } });
+    await fireEvent(body(), 'contentSizeChange', 300, needed);
+  };
+
+  it('scrolls by itself, with the answers outside what scrolls', async () => {
+    await render(tree());
+    await ask('confirm', warn);
+
+    expect(body()).toHaveTextContent(/Discard changes\?Your unsaved trip details/);
+    expect(within(body()).queryByRole('button')).toBeNull();
+    for (const name of ['Keep editing', 'Discard changes']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    expect(screen.getByRole('header', { name: 'Discard changes?' }).props['aria-level']).toBe(2);
+  });
+
+  it('takes a tab stop only while there is something to scroll', async () => {
+    await render(tree());
+    await ask('confirm', warn);
+    expect(body().props.tabIndex).toBeUndefined();
+    await size(80, 240);
+    expect(body().props.tabIndex).toBe(0);
+    await size(300, 240);
+    expect(body().props.tabIndex).toBeUndefined();
   });
 });

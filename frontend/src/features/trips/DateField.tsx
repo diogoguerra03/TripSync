@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 
 import { Icon } from '@/components/Icon';
+import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
@@ -119,6 +120,7 @@ export function DateField({
           accessibilityRole="button"
           accessibilityLabel={`${calendarOpen ? 'Close' : 'Open'} calendar for ${label.toLowerCase()}`}
           accessibilityState={{ expanded: calendarOpen, disabled: !editable }}
+          aria-expanded={calendarOpen}
           disabled={!editable}
           onPress={onToggleCalendar}
           style={({ pressed }) => [styles.calendarButton, pressed && styles.pressed]}
@@ -145,14 +147,13 @@ type PanelProps = {
   openAt?: IsoParts | null;
   onSelect: (iso: string) => void;
   onClose: () => void;
-  /**
-   * Web: when the value cannot be selected (empty, or out of range), focus the first day that can
-   * be, so the keyboard is in the calendar all the same.
-   */
-  focusFirstDay?: boolean;
 };
 
 const WEEKDAY_HEADERS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+/** Below this panel width the month's name takes its own line, above the four arrows. */
+export const STACKED_HEADER_BELOW = 300;
+/** Below this panel width the panel gives its side padding to the day cells. */
+export const TIGHT_PANEL_BELOW = 260;
 const monthOf = ({ y, m }: IsoParts) => ({ y, m });
 
 function clamp(day: IsoParts, min: IsoParts, max: IsoParts): IsoParts {
@@ -173,19 +174,20 @@ function monthAllowed(y: number, m: number, min: IsoParts, max: IsoParts): boole
  * Days outside [min, max] are disabled. "Today" is read when the panel opens, which only happens
  * after a tap, so the static web export never contains a build-time date.
  *
- * Keyboard (web): Tab reaches every day, arrow keys move by day and week, Escape closes. Focus
- * starts on the selected day and returns to the field when the panel closes.
+ * Keyboard (web): Tab reaches every day, arrow keys move by day and week, Escape closes. When the
+ * panel opens, focus starts on the selected day, or on the first day that can be chosen when there
+ * is none. Giving it back on close is the parent's part.
+ *
+ * Size: the arrows and rows are 44 high. Seven day columns cannot all be 44 wide on a narrow phone:
+ * a cell is about 38 wide in a dialog at 320, and about 33 inside an activity card (still above the
+ * 24 of WCAG 2.2 AA).
  */
-export function DatePickerPanel({
-  label,
-  value,
-  min,
-  max,
-  openAt,
-  onSelect,
-  onClose,
-  focusFirstDay = false,
-}: PanelProps) {
+export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onClose }: PanelProps) {
+  // Unknown (0) until measured: drawn as on a wide screen.
+  const [width, setWidth] = useState(0);
+  const stacked = width > 0 && width < STACKED_HEADER_BELOW;
+  const tight = width > 0 && width < TIGHT_PANEL_BELOW;
+  const opened = useRef(false);
   const selected = parseIsoParts(value);
   const [today] = useState(() => todayParts(new Date()));
   const [view, setView] = useState(() => {
@@ -198,19 +200,18 @@ export function DatePickerPanel({
 
   const focusDay = (key: string) => dayRefs.current.get(key)?.focus?.();
 
-  // Focus the selected day (else the first selectable one) when the panel opens, and a day that a
-  // key press moved to once its month has rendered.
+  // On opening, focus the selected day, else the first selectable one. Afterwards focus moves only
+  // to a day that a key press moved to, once its month has rendered: changing month with the arrow
+  // buttons leaves the focus on the button.
   useEffect(() => {
     if (!isWeb) return;
-    const usable = selected && compareParts(selected, min) >= 0 && compareParts(selected, max) <= 0;
-    const firstShown = clamp({ ...view, d: 1 }, min, max);
-    const target =
-      pendingFocus.current ??
-      (focusFirstDay && !usable
-        ? formatIsoParts(firstShown)
-        : selected && monthAllowed(selected.y, selected.m, min, max)
-          ? formatIsoParts(selected)
-          : null);
+    let target = pendingFocus.current;
+    if (!opened.current) {
+      opened.current = true;
+      const usable =
+        selected && compareParts(selected, min) >= 0 && compareParts(selected, max) <= 0;
+      target = formatIsoParts(usable ? selected : clamp({ ...view, d: 1 }, min, max));
+    }
     pendingFocus.current = null;
     if (target) focusDay(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open and on month changes
@@ -252,12 +253,25 @@ export function DatePickerPanel({
     ...Array.from({ length: total }, (_, i) => i + 1),
   ];
 
+  const title = (
+    <Text
+      variant="label"
+      style={stacked ? styles.titleStacked : styles.title}
+      accessibilityRole="header"
+      aria-level={3}
+      accessibilityLiveRegion="polite"
+    >
+      {`${MONTH_NAMES[view.m - 1]} ${view.y}`}
+    </Text>
+  );
+
   return (
     <View
       role="group"
       accessibilityLabel={`Calendar for ${label}`}
       aria-label={`Calendar for ${label}`}
-      style={styles.panel}
+      style={[styles.panel, tight && styles.panelTight]}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       onKeyDown={(e) => {
         if (e.nativeEvent?.key === 'Escape') {
           e.stopPropagation?.();
@@ -267,29 +281,28 @@ export function DatePickerPanel({
         }
       }}
     >
+      {stacked ? title : null}
       <View style={styles.header}>
-        <NavButton
+        <IconButton
           label="Previous year"
           glyph="«"
-          disabled={!canShift(-12)}
+          inactive={!canShift(-12)}
           onPress={() => shift(-12)}
         />
-        <NavButton
+        <IconButton
           label="Previous month"
           glyph="‹"
-          disabled={!canShift(-1)}
+          inactive={!canShift(-1)}
           onPress={() => shift(-1)}
         />
-        <Text
-          variant="label"
-          style={styles.title}
-          accessibilityRole="header"
-          accessibilityLiveRegion="polite"
-        >
-          {`${MONTH_NAMES[view.m - 1]} ${view.y}`}
-        </Text>
-        <NavButton label="Next month" glyph="›" disabled={!canShift(1)} onPress={() => shift(1)} />
-        <NavButton label="Next year" glyph="»" disabled={!canShift(12)} onPress={() => shift(12)} />
+        {stacked ? <View style={styles.spacer} /> : title}
+        <IconButton label="Next month" glyph="›" inactive={!canShift(1)} onPress={() => shift(1)} />
+        <IconButton
+          label="Next year"
+          glyph="»"
+          inactive={!canShift(12)}
+          onPress={() => shift(12)}
+        />
       </View>
 
       <View style={styles.weekdays} aria-hidden importantForAccessibility="no-hide-descendants">
@@ -325,6 +338,9 @@ export function DatePickerPanel({
                 accessibilityRole="button"
                 accessibilityLabel={description}
                 accessibilityState={{ selected: isSelected, disabled }}
+                // A day is a button: "pressed" is how a button says it is the chosen one.
+                {...(isSelected ? { 'aria-pressed': true } : {})}
+                {...(isToday ? { 'aria-current': 'date' as const } : {})}
                 disabled={disabled}
                 onPress={() => onSelect(key)}
                 onKeyDown={(e) => onDayKey(e, day)}
@@ -363,37 +379,6 @@ export function DatePickerPanel({
   );
 }
 
-function NavButton({
-  label,
-  glyph,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  glyph: string;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.nav,
-        pressed && styles.pressed,
-        disabled && styles.navDisabled,
-      ]}
-    >
-      <Text variant="heading" color="primary" aria-hidden>
-        {glyph}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   calendarButton: {
     minHeight: MIN_TOUCH,
@@ -416,14 +401,9 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: 'row', alignItems: 'center' },
   title: { flex: 1, textAlign: 'center' },
-  nav: {
-    width: 40,
-    height: MIN_TOUCH,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  navDisabled: { opacity: 0.3, cursor: 'auto' },
+  titleStacked: { textAlign: 'center', paddingTop: spacing.xs },
+  spacer: { flex: 1 },
+  panelTight: { paddingHorizontal: spacing.xs },
   weekdays: { flexDirection: 'row' },
   weekday: { width: `${100 / 7}%`, textAlign: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },

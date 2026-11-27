@@ -36,7 +36,7 @@ export function AuthLayout({ title, subtitle, badge, children, footer }: AuthLay
   const keyboardVisible = useKeyboardVisible() && isReady;
 
   const form = (
-    <View style={styles.column}>
+    <View role="main" style={styles.column}>
       {badge}
       <View style={styles.header}>
         <Text variant={isWide ? 'display' : 'title'} accessibilityRole="header">

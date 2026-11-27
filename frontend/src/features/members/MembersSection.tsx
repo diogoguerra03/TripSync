@@ -1,18 +1,18 @@
 import { router } from 'expo-router';
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { InvitationDto, InvitationFilter, MemberDto } from '@/api/collaboration';
 import { Avatar } from '@/components/Avatar';
 import { Badge } from '@/components/Badge';
 import { Banner } from '@/components/Banner';
+import { ChipGroup } from '@/components/ChipGroup';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { MenuList, type MenuOption } from '@/components/MenuList';
-import { spaceSelects } from '@/components/spaceSelects';
 import { Text } from '@/components/Text';
 import { formatInstant } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
@@ -333,39 +333,6 @@ const FILTERS: { value: InvitationFilter; label: string }[] = [
   { value: 'ALL', label: 'All' },
 ];
 
-function FilterControl({
-  value,
-  onChange,
-}: {
-  value: InvitationFilter;
-  onChange: (value: InvitationFilter) => void;
-}) {
-  return (
-    <View role="tablist" aria-label="Invitation filter" style={styles.segments}>
-      {FILTERS.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            role="tab"
-            accessibilityRole="tab"
-            accessibilityLabel={option.label}
-            accessibilityState={{ selected }}
-            aria-selected={selected}
-            onPress={() => onChange(option.value)}
-            {...spaceSelects(() => onChange(option.value))}
-            style={[styles.segment, selected && styles.segmentSelected]}
-          >
-            <Text variant="label" color={selected ? 'primary' : 'muted'}>
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 function InvitationsPanel({
   collaboration,
   control,
@@ -441,7 +408,17 @@ function InvitationsPanel({
       <SectionHeader
         title="Invitations"
         detail={count}
-        action={denied ? null : <FilterControl value={filter} onChange={collaboration.setFilter} />}
+        action={
+          denied ? null : (
+            <ChipGroup
+              label="Invitation filter"
+              kind="segmented"
+              options={FILTERS}
+              value={filter}
+              onChange={collaboration.setFilter}
+            />
+          )
+        }
       />
       {body}
     </Card>
@@ -559,21 +536,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segments: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    padding: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: colors.surfaceMuted,
-  },
-  segment: {
-    minHeight: MIN_TOUCH,
-    minWidth: 72,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  segmentSelected: { backgroundColor: colors.surface },
 });

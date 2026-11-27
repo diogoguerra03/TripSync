@@ -132,7 +132,7 @@ function Details({
       />
       {trip ? (
         <View style={styles.trip}>
-          <Text variant="heading" accessibilityRole="header" aria-level={2}>
+          <Text variant="heading" accessibilityRole="header" aria-level={3}>
             {trip.name}
           </Text>
           <Text color="muted">{`${trip.destinationCity}, ${countryName(trip.destinationCountry)}`}</Text>

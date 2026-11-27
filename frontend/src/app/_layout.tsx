@@ -1,9 +1,11 @@
-import { SplashScreen } from 'expo-router';
+import { SplashScreen, useGlobalSearchParams, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { QueryProvider } from '@/api/QueryProvider';
 import { FeedbackProvider } from '@/components/feedback';
+import { useFocusRingStyles } from '@/components/web/focusRingCss';
+import { usePageTitle } from '@/components/web/pageTitle';
 import { trackFocus } from '@/components/webDialog';
 import { AuthProvider } from '@/features/auth/AuthProvider';
 import { RootNavigator } from '@/features/auth/RootNavigator';
@@ -18,6 +20,9 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 export default function RootLayout() {
   // Web: lets a dialog hand focus back to the button that opened it.
   useEffect(trackFocus, []);
+  useFocusRingStyles();
+  const { section } = useGlobalSearchParams<{ section?: string }>();
+  usePageTitle(usePathname(), section);
 
   return (
     <AuthProvider>

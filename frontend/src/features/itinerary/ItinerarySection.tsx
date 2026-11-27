@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useId, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { ActivityDto, ActivityStatus } from '@/api/activities';
@@ -17,7 +17,7 @@ import { formatShortDate } from '@/features/trips/format';
 import { spacing } from '@/theme';
 
 import { ActivityCard, type ActivityMenu } from './ActivityCard';
-import { DayPicker } from './DayPicker';
+import { DayPicker, dayTabId } from './DayPicker';
 import { countOf, dayOf, groupActivities, manualGroup, tripDays } from './grouping';
 import { editActivityHref, newActivityHref } from './hrefs';
 import { countLabel } from './labels';
@@ -73,6 +73,7 @@ export function ItinerarySection({
   const result = useActivities(tripId, { enabled: active });
   const writes = useActivityWrites(tripId);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const dayPanel = useId();
   const confirming = useRef(false);
   const reloadButton = useRef<ComponentRef<typeof View>>(null);
   const [menu, setMenu] = useState<{ id: string; which: ActivityMenu } | null>(null);
@@ -455,12 +456,18 @@ export function ItinerarySection({
       {day && selected ? (
         <>
           <DayPicker
+            panelId={dayPanel}
             days={days}
             selected={selected}
             countFor={(date) => countOf(dayOf(itinerary, date))}
             onSelect={(date) => router.setParams({ day: date })}
           />
-          <Card style={styles.panel}>
+          <Card
+            style={styles.panel}
+            role="tabpanel"
+            id={dayPanel}
+            aria-labelledby={dayTabId(dayPanel, selected)}
+          >
             {heading(
               `Day ${days.indexOf(selected) + 1} · ${formatShortDate(selected) ?? selected}`,
               countOf(day),

@@ -198,6 +198,29 @@ function handOver() {
 }
 
 describe('sections', () => {
+  it('ties each opened section tab to its panel, and no tab to a panel not yet there', async () => {
+    await open();
+    const named = (name: string) => screen.getByRole('tab', { name });
+    const panelOf = (name: string) =>
+      screen.container.queryAll((node) => node.props.id === named(name).props['aria-controls']);
+
+    expect(named('Members').props['aria-controls']).toBeUndefined();
+    expect(named('Overview').props['aria-controls']).toEqual(expect.any(String));
+    expect(panelOf('Overview')[0].props).toMatchObject({
+      role: 'tabpanel',
+      'aria-labelledby': named('Overview').props.id,
+    });
+
+    for (const name of ['Members', 'Itinerary']) {
+      await tab(name);
+      expect(panelOf(name)).toHaveLength(1);
+      expect(panelOf(name)[0].props).toMatchObject({
+        role: 'tabpanel',
+        'aria-labelledby': named(name).props.id,
+      });
+    }
+  });
+
   it('opens Members directly (and so after a refresh)', async () => {
     await open('?section=members');
     expect(screen.getByRole('tab', { name: 'Members', selected: true })).toBeTruthy();
@@ -323,7 +346,7 @@ describe('members section', () => {
   it('counts pending invitations only while the pending list is shown', async () => {
     await open('?section=members');
     expect(await screen.findByText('1 pending')).toBeTruthy();
-    await tab('All');
+    await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
     await screen.findByText('cy@example.com');
     expect(screen.queryByText('1 pending')).toBeNull();
   });
@@ -489,12 +512,12 @@ describe('requests under way while another section is shown', () => {
     (resendInvitation as jest.Mock).mockReturnValue(answer.promise);
     await open('?section=members');
     await screen.findByText('cy@example.com');
-    await tab('All');
+    await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
     await screen.findByText('cy@example.com');
     await chooseAction('Resend invitation to cy@example.com');
     await tab('Overview');
     await tab('Members');
-    expect(screen.getByRole('tab', { name: 'All', selected: true })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'All', checked: true })).toBeTruthy();
     const row = button('Invitation actions for cy@example.com');
     expect(row.props.accessibilityState.busy).toBe(true);
     await fireEvent.press(row);

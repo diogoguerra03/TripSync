@@ -7,7 +7,7 @@ import { Card } from '@/components/Card';
 import { Icon } from '@/components/Icon';
 import { Text } from '@/components/Text';
 import { useCachedActivityCount } from '@/features/itinerary/useCachedActivityCount';
-import { colors, MIN_TOUCH, radii, spacing, useIsReady, useLayout } from '@/theme';
+import { colors, focusRing, MIN_TOUCH, radii, spacing, useIsReady, useLayout } from '@/theme';
 
 import { getTripStatus } from './dates';
 import { formatDateRange, formatDuration, TRIP_STATUS_LABEL } from './format';
@@ -274,12 +274,7 @@ const styles = StyleSheet.create({
   },
   shortcutWide: { flex: 1 },
   shortcutPressed: { backgroundColor: colors.surfaceMuted },
-  focused: {
-    outlineColor: colors.primary,
-    outlineWidth: 3,
-    outlineStyle: 'solid',
-    outlineOffset: 2,
-  },
+  focused: focusRing,
   shortcutIcon: {
     width: 40,
     height: 40,

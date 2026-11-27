@@ -7,7 +7,7 @@ import { colors, radii } from '@/theme';
 export function Avatar({ initials }: { initials: string }) {
   return (
     <View aria-hidden style={styles.avatar}>
-      <Text variant="label" color="primary" numberOfLines={1}>
+      <Text variant="label" color="onPrimarySoft" numberOfLines={1}>
         {initials}
       </Text>
     </View>

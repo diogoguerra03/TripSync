@@ -1,5 +1,6 @@
-import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -49,11 +50,23 @@ export function TextField({
   const [revealed, setRevealed] = useState(false);
   const innerRef = useRef<TextInputInstance | null>(null);
   const description = error ?? hint;
+  const id = useId();
+  const labelId = `${id}-label`;
+  const messageId = `${id}-message`;
+  // The web ignores `accessibilityHint`: there the message under the input is tied to it by id.
+  // Native keeps the hint.
+  const webAssociations =
+    Platform.OS === 'web'
+      ? {
+          'aria-labelledby': labelId,
+          'aria-describedby': description ? messageId : undefined,
+        }
+      : {};
   const hidden = passwordToggle ? !revealed : secureTextEntry;
 
   return (
     <View style={styles.field}>
-      <Text variant="label" onPress={() => innerRef.current?.focus()}>
+      <Text variant="label" id={labelId} onPress={() => innerRef.current?.focus()}>
         {label}
       </Text>
       <View
@@ -75,6 +88,7 @@ export function TextField({
           accessibilityHint={description}
           aria-invalid={error ? true : undefined}
           aria-label={label}
+          {...webAssociations}
           secureTextEntry={hidden}
           multiline={multiline}
           editable={editable}
@@ -96,7 +110,7 @@ export function TextField({
             onPress={() => setRevealed((v) => !v)}
             style={styles.toggle}
           >
-            <Text variant="label" color="primary">
+            <Text variant="label" color={editable ? 'primary' : 'onPrimarySoft'}>
               {revealed ? 'Hide' : 'Show'}
             </Text>
           </Pressable>
@@ -104,11 +118,17 @@ export function TextField({
         {right}
       </View>
       {error ? (
-        <Text variant="caption" color="error" role="alert" accessibilityLiveRegion="assertive">
+        <Text
+          variant="caption"
+          color="error"
+          id={messageId}
+          role="alert"
+          accessibilityLiveRegion="assertive"
+        >
           {error}
         </Text>
       ) : hint ? (
-        <Text variant="caption" color="muted">
+        <Text variant="caption" color="muted" id={messageId}>
           {hint}
         </Text>
       ) : null}
@@ -129,7 +149,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     borderRadius: radii.md,
   },
   focused: { borderColor: colors.primary, borderWidth: 2 },

@@ -10,14 +10,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ToastViewport } from '@/components/feedback/ToastViewport';
-import { Icon } from '@/components/Icon';
+import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
 import { useWebDialog } from '@/components/webDialog';
-import { colors, MIN_TOUCH, radii, shadows, spacing, useLayout } from '@/theme';
+import { colors, radii, shadows, spacing, useLayout } from '@/theme';
 
 /** Widest the dialog gets on wide screens, in dp. */
 export const MODAL_MAX_WIDTH = 600;
-const BACKDROP = 'rgba(16, 34, 43, 0.55)';
 
 type ModalSheetProps = {
   title: string;
@@ -104,25 +103,20 @@ export function ModalSheet({
         >
           <View style={[styles.header, { paddingHorizontal: padding }]}>
             <View style={styles.headerText}>
-              <Text variant="title" id={titleId} accessibilityRole="header">
+              <Text variant="title" id={titleId} accessibilityRole="header" aria-level={2}>
                 {title}
               </Text>
               {subtitle ? <Text color="muted">{subtitle}</Text> : null}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              accessibilityState={{ disabled: closeDisabled }}
-              disabled={closeDisabled}
+            <IconButton
+              icon="close"
+              iconSize={24}
+              tone="neutral"
+              label="Close"
+              // Not disabled while a request runs: the focus may be on it.
+              inactive={closeDisabled}
               onPress={close}
-              style={({ pressed }) => [
-                styles.close,
-                pressed && styles.closePressed,
-                closeDisabled && styles.closeDisabled,
-              ]}
-            >
-              <Icon name="close" color={colors.text} size={24} />
-            </Pressable>
+            />
           </View>
 
           <ScrollView
@@ -157,7 +151,7 @@ export function ModalSheet({
 
 const styles = StyleSheet.create({
   overlay: { flex: 1 },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: BACKDROP, cursor: 'auto' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim, cursor: 'auto' },
   frame: { flex: 1, alignItems: 'center' },
   frameCentered: { justifyContent: 'center' },
   frameBottom: { justifyContent: 'flex-end' },
@@ -178,16 +172,6 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.md,
   },
   headerText: { flex: 1, gap: spacing.xs, paddingTop: spacing.xs },
-  close: {
-    width: MIN_TOUCH,
-    height: MIN_TOUCH,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  closePressed: { backgroundColor: colors.surfaceMuted },
-  closeDisabled: { opacity: 0.4, cursor: 'auto' },
   // Shrinks (and scrolls) when the card is taller than the screen; never grows beyond its content.
   body: { flexGrow: 0, flexShrink: 1 },
   bodyContent: { paddingVertical: spacing.sm },

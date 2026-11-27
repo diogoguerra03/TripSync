@@ -1,5 +1,13 @@
 import { useEffect, useId, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
@@ -13,7 +21,6 @@ import { initialFocusOf } from './alertTypes';
 import { useReducedMotion } from './useReducedMotion';
 import { variantStyles } from './variants';
 
-const BACKDROP = 'rgba(16, 34, 43, 0.55)';
 const FADE_MS = 150;
 /** The exit: a fade and a small shrink, short enough never to be in the way. */
 const EXIT_MS = 140;
@@ -59,6 +66,11 @@ export function AlertDialog({ entry, active, onSettle, onGone }: AlertDialogProp
   const dialogRef = useRef<ComponentRef<typeof View>>(null);
   const confirmRef = useRef<ComponentRef<typeof View>>(null);
   const cancelRef = useRef<ComponentRef<typeof View>>(null);
+  // A message too tall for the window scrolls, and then takes a tab stop so that a keyboard can
+  // scroll it.
+  const [room, setRoom] = useState(0);
+  const [needed, setNeeded] = useState(0);
+  const overflows = needed > room + 1;
 
   const dismiss = () => {
     if (active && dismissible) onSettle(key, false);
@@ -164,19 +176,35 @@ export function AlertDialog({ entry, active, onSettle, onGone }: AlertDialogProp
           tabIndex={-1}
           style={[styles.card, shadows.lg]}
         >
-          <View style={[styles.circle, { backgroundColor: look.tint }]}>
-            <Icon name={look.icon} size={32} color={look.color} />
-          </View>
-          <View style={styles.text}>
-            <Text variant="heading" id={titleId} accessibilityRole="header" style={styles.center}>
-              {title}
-            </Text>
-            {description ? (
-              <Text color="muted" id={descriptionId} style={styles.center}>
-                {description}
+          {/* Only the message scrolls: the answers below it are always on screen. */}
+          <ScrollView
+            testID="alert-body"
+            style={styles.body}
+            contentContainerStyle={styles.bodyContent}
+            tabIndex={overflows ? 0 : undefined}
+            onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
+            onContentSizeChange={(_, height) => setNeeded(height)}
+          >
+            <View style={[styles.circle, { backgroundColor: look.tint }]}>
+              <Icon name={look.icon} size={32} color={look.color} />
+            </View>
+            <View style={styles.text}>
+              <Text
+                variant="heading"
+                id={titleId}
+                accessibilityRole="header"
+                aria-level={2}
+                style={styles.center}
+              >
+                {title}
               </Text>
-            ) : null}
-          </View>
+              {description ? (
+                <Text color="muted" id={descriptionId} style={styles.center}>
+                  {description}
+                </Text>
+              ) : null}
+            </View>
+          </ScrollView>
           {/* On phones the answer sits on top, as the thumb expects it. */}
           <View style={[styles.actions, isWide ? styles.actionsWide : styles.actionsNarrow]}>
             {isConfirm ? (
@@ -206,17 +234,21 @@ export function AlertDialog({ entry, active, onSettle, onGone }: AlertDialogProp
 
 const styles = StyleSheet.create({
   layer: { ...StyleSheet.absoluteFill },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: BACKDROP, cursor: 'auto' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim, cursor: 'auto' },
   frame: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   card: {
     width: '100%',
     maxWidth: ALERT_MAX_WIDTH,
+    maxHeight: '100%',
     alignItems: 'center',
     gap: spacing.lg,
     padding: spacing.xl,
     backgroundColor: colors.surface,
     borderRadius: radii.lg,
   },
+  // As tall as the message, and no taller than what the answers leave.
+  body: { alignSelf: 'stretch', flexGrow: 0, flexShrink: 1 },
+  bodyContent: { alignItems: 'center', gap: spacing.lg },
   circle: {
     width: 64,
     height: 64,
@@ -226,7 +258,7 @@ const styles = StyleSheet.create({
   },
   text: { alignSelf: 'stretch', gap: spacing.sm },
   center: { textAlign: 'center' },
-  actions: { alignSelf: 'stretch', gap: spacing.md },
+  actions: { alignSelf: 'stretch', flexShrink: 0, gap: spacing.md },
   actionsWide: { flexDirection: 'row', justifyContent: 'center' },
   actionsNarrow: { flexDirection: 'column-reverse' },
   actionWide: { minWidth: 140 },

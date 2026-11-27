@@ -8,7 +8,7 @@ import {
   useNavigation,
   usePreventRemove,
 } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
@@ -42,7 +42,7 @@ import {
   LEFT_MESSAGE,
 } from '@/features/members/messages';
 import { useCollaboration } from '@/features/members/useCollaboration';
-import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
+import { colors, focusRing, MIN_TOUCH, radii, spacing } from '@/theme';
 
 import { isTripOwner, mapTripDetails } from './mapTrip';
 import { parseSection, SECTIONS, type Section } from './sections';
@@ -396,6 +396,15 @@ function TripDetailsPage({ id, section, day }: { id: string; section: Section; d
     finish(await del.check());
   }
 
+  const ids = useId();
+  const tabId = (value: Section) => `${ids}-tab-${value}`;
+  const panelId = (value: Section) => `${ids}-panel-${value}`;
+  const panelProps = (value: Section) => ({
+    role: 'tabpanel' as const,
+    id: panelId(value),
+    'aria-labelledby': tabId(value),
+  });
+
   let body: ReactNode;
   let name: string | undefined;
   /** The header's menu: only beside a trip that is shown. */
@@ -474,12 +483,20 @@ function TripDetailsPage({ id, section, day }: { id: string; section: Section; d
         <ChipGroup
           label="Trip sections"
           kind="tabs"
-          options={[...SECTIONS]}
+          options={SECTIONS.map((entry) => ({
+            ...entry,
+            id: tabId(entry.value),
+            // Only a section that has been opened has a panel to point at.
+            panelId: visited[entry.value] ? panelId(entry.value) : undefined,
+          }))}
           value={section}
           onChange={openSection}
         />
         {visited.overview ? (
-          <View style={section === 'overview' ? styles.section : styles.hidden}>
+          <View
+            {...panelProps('overview')}
+            style={section === 'overview' ? styles.section : styles.hidden}
+          >
             <TripOverview
               trip={trip}
               isOwner={isOwner}
@@ -490,7 +507,10 @@ function TripDetailsPage({ id, section, day }: { id: string; section: Section; d
           </View>
         ) : null}
         {visited.itinerary ? (
-          <View style={section === 'itinerary' ? styles.section : styles.hidden}>
+          <View
+            {...panelProps('itinerary')}
+            style={section === 'itinerary' ? styles.section : styles.hidden}
+          >
             <ItinerarySection
               tripId={trip.id}
               startDate={trip.startDate}
@@ -501,7 +521,10 @@ function TripDetailsPage({ id, section, day }: { id: string; section: Section; d
           </View>
         ) : null}
         {visited.members ? (
-          <View style={section === 'members' ? styles.section : styles.hidden}>
+          <View
+            {...panelProps('members')}
+            style={section === 'members' ? styles.section : styles.hidden}
+          >
             <MembersSection
               tripId={trip.id}
               isOwner={isOwner}
@@ -540,12 +563,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     cursor: 'pointer',
   },
-  crumbFocused: {
-    outlineColor: colors.primary,
-    outlineWidth: 3,
-    outlineStyle: 'solid',
-    outlineOffset: 2,
-  },
+  crumbFocused: focusRing,
   crumbCurrent: { flexShrink: 1 },
   stack: { gap: spacing.md },
   // The same gap as the page's own, so wrapping a section changes nothing in how it looks.

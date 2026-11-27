@@ -5,7 +5,16 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ApiStatus } from '@/components/ApiStatus';
 import { useTabBarLocked } from '@/components/tabBarLock';
 import { Text } from '@/components/Text';
-import { colors, MIN_TOUCH, radii, SIDEBAR_WIDTH, spacing, useLayout } from '@/theme';
+import { SkipLink } from '@/components/web/SkipLink';
+import {
+  colors,
+  DISABLED_OPACITY,
+  MIN_TOUCH,
+  radii,
+  SIDEBAR_WIDTH,
+  spacing,
+  useLayout,
+} from '@/theme';
 
 /**
  * Route name -> URL. Tab routes are top-level files of the `(tabs)` group, so `index` is the group
@@ -41,11 +50,13 @@ export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
     if (isHidden(route.key)) return [];
     const focused = hiddenOpen ? index === 0 : state.index === index;
     const label = options.title ?? route.name;
-    const color = focused ? colors.primary : colors.muted;
+    // The sidebar's current item sits on soft teal, where the brand teal reads too faintly.
+    const color = focused ? (isWide ? colors.onPrimarySoft : colors.primary) : colors.muted;
 
     const itemStyle = [
       isWide ? styles.sideItem : styles.bottomItem,
-      isWide && focused && styles.sideItemActive,
+      // Not by color alone: the sidebar fills the current item, the bottom bar draws a line on it.
+      focused && (isWide ? styles.sideItemActive : styles.bottomItemActive),
     ];
     const content = (
       <>
@@ -112,6 +123,7 @@ export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
           </View>
           <Text variant="heading">TripSync</Text>
         </View>
+        {locked ? null : <SkipLink />}
         <View
           role="navigation"
           aria-label="Main navigation"
@@ -156,8 +168,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     paddingVertical: spacing.sm,
+    // Always there, so that selecting an item moves nothing.
+    borderTopWidth: 3,
+    borderTopColor: 'transparent',
     cursor: 'pointer',
   },
+  bottomItemActive: { borderTopColor: colors.primary },
   sidebar: {
     backgroundColor: colors.surface,
     borderRightWidth: 1,
@@ -190,6 +206,6 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   },
   sideItemActive: { backgroundColor: colors.primarySoft },
-  locked: { opacity: 0.5, cursor: 'auto' },
+  locked: { opacity: DISABLED_OPACITY, cursor: 'auto' },
   sideFooter: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
 });

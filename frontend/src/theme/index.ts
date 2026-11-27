@@ -1,4 +1,5 @@
 export { colors, type ColorName } from './colors';
+export { DISABLED_OPACITY, focusRing, focusRingInset } from './interaction';
 export { radii, spacing, MIN_TOUCH } from './spacing';
 export { shadows } from './shadows';
 export { typography, type TextVariant } from './typography';

@@ -1,10 +1,11 @@
-import type { ComponentRef, Ref } from 'react';
+import { useImperativeHandle, useRef, type ComponentRef, type Ref } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, type View } from 'react-native';
 
 import { Text } from '@/components/Text';
+import { useWebBusy } from '@/components/useWebBusy';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
-type Variant = 'primary' | 'secondary';
+type Variant = 'primary' | 'secondary' | 'ghost';
 
 type ButtonProps = {
   label: string;
@@ -13,11 +14,14 @@ type ButtonProps = {
   /** The pressable itself, e.g. to move focus to it. */
   ref?: Ref<ComponentRef<typeof View>>;
   onPress?: () => void;
+  /** `ghost` has no fill and no outline, for the least prominent action. */
   variant?: Variant;
   /** Muted, not pressable, and announced as disabled to screen readers. */
   disabled?: boolean;
   /** Shows a spinner, announces a busy state and ignores presses while an action is running. */
   loading?: boolean;
+  /** For a button that shows or hides something: whether it is showing. */
+  expanded?: boolean;
   accessibilityHint?: string;
   /** Overrides the spoken name when the visible label alone is ambiguous (e.g. rows of a list). */
   accessibilityLabel?: string;
@@ -31,41 +35,55 @@ export function Button({
   variant = 'primary',
   disabled: disabledProp = false,
   loading = false,
+  expanded,
   accessibilityHint,
   accessibilityLabel,
 }: ButtonProps) {
   const primary = variant === 'primary';
-  const disabled = disabledProp || loading;
+  const ghost = variant === 'ghost';
+  const off = disabledProp || loading;
   const danger = primary && tone === 'danger';
+  // While loading the element is NOT disabled, even if the caller says it is: on the web that
+  // would throw the keyboard focus (often on this very button) back to the top of the page. It
+  // only ignores presses, and `useWebBusy` says so to assistive technology.
+  const blocked = disabledProp && !loading;
+  const node = useRef<ComponentRef<typeof View>>(null);
+  useImperativeHandle(ref, () => node.current as ComponentRef<typeof View>, []);
+  useWebBusy(node, loading, blocked);
   return (
     <Pressable
-      ref={ref}
+      ref={node}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled, busy: loading }}
-      disabled={disabled}
-      onPress={disabled ? undefined : onPress}
+      accessibilityState={{ disabled: off, busy: loading, expanded }}
+      aria-busy={loading}
+      aria-expanded={expanded}
+      disabled={blocked || undefined}
+      onPress={off ? undefined : onPress}
       style={({ pressed }) => [
         styles.base,
-        primary ? styles.primary : styles.secondary,
+        primary ? styles.primary : ghost ? styles.ghost : styles.secondary,
         danger && styles.danger,
         pressed &&
-          !disabled &&
-          (primary
-            ? danger
-              ? styles.dangerPressed
-              : styles.primaryPressed
-            : styles.secondaryPressed),
-        disabled && styles.disabled,
+          !off &&
+          (primary ? (danger ? styles.dangerPressed : styles.primaryPressed) : styles.softPressed),
+        off && (ghost ? styles.ghostOff : styles.off),
       ]}
     >
-      {loading ? (
-        <ActivityIndicator color={colors.muted} style={styles.spinner} aria-hidden />
-      ) : null}
-      <Text variant="label" color={disabled ? 'muted' : primary ? 'onPrimary' : 'primary'}>
-        {label}
-      </Text>
+      {({ pressed }) => (
+        <>
+          {loading ? (
+            <ActivityIndicator color={colors.muted} style={styles.spinner} aria-hidden />
+          ) : null}
+          <Text
+            variant="label"
+            color={off ? 'muted' : primary ? 'onPrimary' : pressed ? 'onPrimarySoft' : 'primary'}
+          >
+            {label}
+          </Text>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -84,13 +102,15 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: colors.primary },
   primaryPressed: { backgroundColor: colors.primaryPressed },
   danger: { backgroundColor: colors.error },
-  dangerPressed: { backgroundColor: '#991B1B' },
+  dangerPressed: { backgroundColor: colors.errorPressed },
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.primary },
-  secondaryPressed: { backgroundColor: colors.primarySoft },
-  disabled: {
+  ghost: { backgroundColor: 'transparent' },
+  softPressed: { backgroundColor: colors.primarySoft },
+  off: {
     backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.border,
     cursor: 'auto',
   },
+  ghostOff: { cursor: 'auto' },
 });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ComponentRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -17,7 +17,7 @@ import { useWebBusy } from '@/components/useWebBusy';
 import type { IsoParts } from '@/features/trips/dates';
 import { DatePickerPanel } from '@/features/trips/DateField';
 import { formatShortDate } from '@/features/trips/format';
-import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
+import { colors, DISABLED_OPACITY, MIN_TOUCH, radii, spacing } from '@/theme';
 
 import { isOvernight } from './grouping';
 import { CATEGORY, STATUS_LABEL } from './labels';
@@ -55,6 +55,16 @@ type ActivityCardProps = {
 export type ActivityMenu = 'status' | 'actions';
 
 /**
+ * Below this card width a timed activity puts its time above the title. Side by side, the time,
+ * icon and menu take about 180: under 340 the title would be left with less than 160. That is the
+ * case on phones narrower than about 400.
+ */
+export const STACKED_CARD_BELOW = 340;
+
+/** Whether the card is too narrow for the time beside the title. Unmeasured (0) is not. */
+export const isNarrowCard = (width: number) => width > 0 && width < STACKED_CARD_BELOW;
+
+/**
  * One activity on a compact row: its time first, then what and where, its status (a selector) and
  * an overflow menu: edit, schedule, manual order and delete.
  */
@@ -89,6 +99,9 @@ export function ActivityCard({
   const statusPill = useRef<ComponentRef<typeof View>>(null);
   useWebBusy(statusButton, pending, disabled);
   const card = useRef<ComponentRef<typeof View>>(null);
+  // The card's own width, not the window's: a sidebar or a future split view narrows it too.
+  const [width, setWidth] = useState(0);
+  const stacked = Boolean(startTime) && isNarrowCard(width);
   const removed = useRef(onRemovedWithFocus);
   // An open menu holds the focus, though it is not inside the card in the page.
   const menuOpen = useRef(false);
@@ -186,14 +199,15 @@ export function ActivityCard({
       role="listitem"
       accessibilityLabel={title}
       aria-label={title}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       style={[styles.card, settled && styles.settled]}
     >
-      <View style={styles.row}>
+      <View style={[styles.row, stacked && styles.rowStacked]}>
         {startTime ? (
           <View
             accessible
             accessibilityLabel={`From ${startTime}${endTime ? ` to ${endTime}` : ''}${overnight ? ', ends next day' : ''}`}
-            style={styles.time}
+            style={stacked ? styles.timeStacked : styles.time}
           >
             <Text variant="heading" color={settled ? 'muted' : 'primary'}>
               {startTime}
@@ -347,7 +361,6 @@ export function ActivityCard({
             min={picker.min}
             max={picker.max}
             openAt={picker.min}
-            focusFirstDay
             onSelect={(date) => {
               backToActions();
               onPickDate(activity, date);
@@ -376,7 +389,16 @@ const styles = StyleSheet.create({
   },
   settled: { backgroundColor: colors.surfaceMuted },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  rowStacked: { flexWrap: 'wrap', rowGap: spacing.xs },
   time: { width: 60, paddingTop: 2 },
+  // A full line of its own, so the icon, title and menu start on the next one.
+  timeStacked: {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    columnGap: spacing.sm,
+  },
   icon: {
     width: 32,
     height: 32,
@@ -409,7 +431,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   planned: { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft },
-  disabled: { opacity: 0.5, cursor: 'auto' },
+  disabled: { opacity: DISABLED_OPACITY, cursor: 'auto' },
   pending: { height: MIN_TOUCH, justifyContent: 'center' },
   picker: { gap: spacing.sm },
 });

@@ -9,7 +9,7 @@ import {
 } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import { act } from 'react';
-import { Platform, Text } from 'react-native';
+import { Platform, Text, TextInput } from 'react-native';
 
 import {
   createActivity,
@@ -394,6 +394,43 @@ describe('itinerary screen', () => {
       await screen.findByText("Showing the saved itinerary. We couldn't refresh it."),
     ).toBeTruthy();
     expect(screen.getByText('Old town walk')).toBeTruthy();
+  });
+});
+
+describe('accessibility of the itinerary and its form', () => {
+  it('names the day panel after the selected day tab', async () => {
+    await open();
+    const tab = screen.getByRole('tab', { selected: true, name: /^Day 1,/ });
+    const panel = screen.container.queryAll((node) => node.props.id === tab.props['aria-controls']);
+    expect(tab.props['aria-controls']).toEqual(expect.any(String));
+    expect(panel).toHaveLength(1);
+    expect(panel[0].props.role).toBe('tabpanel');
+    expect(panel[0].props['aria-labelledby']).toBe(tab.props.id);
+  });
+
+  it.each([
+    ['choosing a day', () => press(/^Friday 13 March 2099/)],
+    ['closing it', () => press('Close calendar')],
+  ])('returns the focus to the date field after %s in the calendar', async (_, close) => {
+    const os = Platform.OS;
+    await openNew();
+    Platform.OS = 'web';
+    try {
+      await press('Open calendar for date');
+      const focus = jest.spyOn(TextInput.prototype as unknown as { focus: () => void }, 'focus');
+      focus.mockClear();
+      await close();
+      expect(screen.queryByLabelText('Calendar for date')).toBeNull();
+      expect(
+        focus.mock.contexts.map(
+          (node) =>
+            (node as unknown as { props: { accessibilityLabel: string } }).props.accessibilityLabel,
+        ),
+      ).toEqual(['Date']);
+    } finally {
+      jest.restoreAllMocks();
+      Platform.OS = os;
+    }
   });
 });
 

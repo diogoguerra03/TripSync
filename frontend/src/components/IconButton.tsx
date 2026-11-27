@@ -8,15 +8,23 @@ import {
 import { ActivityIndicator, Pressable, StyleSheet, type View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
+import { Text } from '@/components/Text';
 import { useWebBusy } from '@/components/useWebBusy';
-import { colors, MIN_TOUCH, radii } from '@/theme';
+import { colors, DISABLED_OPACITY, MIN_TOUCH, radii } from '@/theme';
 
 type IconButtonProps = {
-  icon: ComponentProps<typeof Icon>['name'];
   /** The spoken name: an icon alone says nothing. */
   label: string;
   onPress: () => void;
+  iconSize?: number;
+  /** `neutral` is drawn in the text color (a dialog's Close). */
+  tone?: 'primary' | 'neutral';
   disabled?: boolean;
+  /**
+   * Cannot be used right now, but keeps the keyboard focus: for a control that stops being usable
+   * while it is the one being pressed (the last day, the last month, Close during a request).
+   */
+  inactive?: boolean;
   /** A spinner instead of the icon; presses are ignored and it is announced as busy. */
   loading?: boolean;
   /** Busy without a spinner of its own (one is shown nearby). */
@@ -24,14 +32,22 @@ type IconButtonProps = {
   /** For a button that opens a menu: whether it is open. */
   expanded?: boolean;
   ref?: Ref<ComponentRef<typeof View>>;
-};
+} & (
+  | { icon: ComponentProps<typeof Icon>['name']; glyph?: never }
+  /** A text character in place of an icon (the calendar's arrows). */
+  | { glyph: string; icon?: never }
+);
 
 /** A round button with only an icon, at the minimum touch size. */
 export function IconButton({
   icon,
+  glyph,
   label,
   onPress,
+  iconSize = 20,
+  tone = 'primary',
   disabled = false,
+  inactive = false,
   loading = false,
   busy = false,
   expanded,
@@ -40,10 +56,11 @@ export function IconButton({
   // While busy the button is NOT disabled: on the web that would throw the keyboard focus (which
   // is often on this very button) back to the top of the page. It only ignores presses.
   const waiting = loading || busy;
-  const off = disabled || waiting;
+  const off = disabled || inactive || waiting;
+  const neutral = tone === 'neutral';
   const node = useRef<ComponentRef<typeof View>>(null);
   useImperativeHandle(ref, () => node.current as ComponentRef<typeof View>, []);
-  useWebBusy(node, waiting, disabled);
+  useWebBusy(node, waiting || inactive, disabled);
   return (
     <Pressable
       ref={node}
@@ -57,14 +74,18 @@ export function IconButton({
       onPress={off ? undefined : onPress}
       style={({ pressed }) => [
         styles.button,
-        (pressed || expanded) && !off && styles.active,
-        (disabled || busy) && styles.disabled,
+        (pressed || expanded) && !off && (neutral ? styles.neutralActive : styles.active),
+        (disabled || inactive || busy) && styles.disabled,
       ]}
     >
       {loading ? (
         <ActivityIndicator color={colors.primary} aria-hidden />
+      ) : glyph !== undefined ? (
+        <Text variant="heading" color={neutral ? 'text' : 'primary'} aria-hidden>
+          {glyph}
+        </Text>
       ) : (
-        <Icon name={icon} size={20} color={colors.primary} />
+        <Icon name={icon!} size={iconSize} color={neutral ? colors.text : colors.primary} />
       )}
     </Pressable>
   );
@@ -80,5 +101,6 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   },
   active: { backgroundColor: colors.primarySoft },
-  disabled: { opacity: 0.4, cursor: 'auto' },
+  neutralActive: { backgroundColor: colors.surfaceMuted },
+  disabled: { opacity: DISABLED_OPACITY, cursor: 'auto' },
 });

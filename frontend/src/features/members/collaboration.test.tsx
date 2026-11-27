@@ -297,7 +297,7 @@ describe('invitation filter', () => {
     expect(await screen.findByText('cy@example.com')).toBeTruthy();
     expect(screen.queryByText('di@example.com')).toBeNull();
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
     expect(await screen.findByText('di@example.com')).toBeTruthy();
     expect(invitationsMock).toHaveBeenCalledWith('t1', 'ALL', expect.anything(), 'user-1');
     for (const label of ['Expired', 'Revoked', 'Accepted']) {
@@ -313,7 +313,7 @@ describe('invitation filter', () => {
     await openActionMenu(resendLabel('gu@example.com'));
     expect(screen.getByText('Resend')).toBeTruthy();
     expect(screen.getByText('Revoke')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'All' }).props.accessibilityState.selected).toBe(true);
+    expect(screen.getByRole('radio', { name: 'All' }).props.accessibilityState.checked).toBe(true);
   });
 
   it('the device clock is not consulted: PENDING past its expiresAt keeps its actions', async () => {
@@ -329,7 +329,7 @@ describe('invitation filter', () => {
   it('a server status of EXPIRED hides the actions', async () => {
     invitations = [inv('i2', 'di@example.com', 'EXPIRED', { expiresAt: '2099-01-01T00:00:00Z' })];
     await openDetails();
-    await fireEvent.press(await screen.findByRole('tab', { name: 'All' }));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'All' }));
     await screen.findByText('di@example.com');
     expect(screen.getAllByText('Expired').length).toBeGreaterThan(0);
     expect(rowMenus()).toHaveLength(0);
@@ -369,7 +369,7 @@ describe('empty invitation lists', () => {
     invitations = [];
     await openDetails();
     expect(await screen.findByText('No pending invitations')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
     expect(await screen.findByText('No invitations yet')).toBeTruthy();
   });
 
@@ -565,7 +565,7 @@ describe('user-bound invitations', () => {
     expect(screen.getByText('cy@example.com')).toBeTruthy();
     expect(screen.queryByText('@eli')).toBeNull();
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
     expect(await screen.findByText('@eli')).toBeTruthy();
     expect(screen.getByText('@dee.d')).toBeTruthy();
     expect(screen.getByText('cy@example.com')).toBeTruthy();
@@ -650,7 +650,7 @@ describe('losing access while the page is open', () => {
     await openDetails();
     expect(await screen.findByText('Permissions changed')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
-    expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'All' })).toBeNull();
     expect(screen.getByText('Ana')).toBeTruthy();
   });
 
@@ -680,7 +680,7 @@ describe('losing access while the page is open', () => {
       await openDetails();
       expect(await screen.findByText('Permissions changed')).toBeTruthy();
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
-      expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'All' })).toBeNull();
       expect(screen.getByText(CHECK_AGAIN_LABEL)).toBeTruthy();
       // Let the trip read triggered by the refusal settle.
       for (let i = 0; i < 5; i++) await act(async () => {});
@@ -714,7 +714,7 @@ describe('losing access while the page is open', () => {
       expect(checkAgain().props.accessibilityState.busy).toBe(false);
       expect(invitationsMock.mock.calls.length).toBe(reads + 1);
       expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
-      expect(screen.queryByRole('tab', { name: 'All' })).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'All' })).toBeNull();
       expect(screen.getAllByText('Permissions changed')).toHaveLength(1);
 
       // Waiting and focusing the page again ask nothing more.

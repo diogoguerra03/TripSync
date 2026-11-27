@@ -9,7 +9,7 @@ import { Card } from '@/components/Card';
 import { Text } from '@/components/Text';
 import { countryName } from '@/features/trips/countries';
 import { formatDateRange, formatInstant } from '@/features/trips/format';
-import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
+import { colors, focusRingInset, MIN_TOUCH, radii, spacing } from '@/theme';
 
 import { invitationHref } from './hrefs';
 import {
@@ -171,11 +171,5 @@ const styles = StyleSheet.create({
   },
   rowPressed: { backgroundColor: colors.surfaceMuted },
   divided: { borderTopWidth: 1, borderTopColor: colors.border },
-  focused: {
-    outlineColor: colors.primary,
-    outlineWidth: 3,
-    outlineStyle: 'solid',
-    outlineOffset: -3,
-    borderRadius: radii.md,
-  },
+  focused: { ...focusRingInset, borderRadius: radii.md },
 });

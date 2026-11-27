@@ -21,9 +21,9 @@ export type VariantStyle = {
  * every variant has its own icon. The tints of success and error are the ones the inline Banner uses.
  */
 export const variantStyles: Record<FeedbackVariant, VariantStyle> = {
-  success: { icon: 'checkmark-circle', color: colors.ok, tint: '#F0FDF4' },
-  error: { icon: 'close-circle', color: colors.error, tint: '#FEF2F2' },
+  success: { icon: 'checkmark-circle', color: colors.ok, tint: colors.successSoft },
+  error: { icon: 'close-circle', color: colors.error, tint: colors.errorSoft },
   warning: { icon: 'warning', color: colors.accentStrong, tint: colors.accentSoft },
   info: { icon: 'information-circle', color: colors.primary, tint: colors.primarySoft },
-  danger: { icon: 'alert-circle', color: colors.error, tint: '#FEF2F2' },
+  danger: { icon: 'alert-circle', color: colors.error, tint: colors.errorSoft },
 };

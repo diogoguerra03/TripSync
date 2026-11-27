@@ -35,7 +35,7 @@ export function Screen({ eyebrow, title, subtitle, action, children }: ScreenPro
         },
       ]}
     >
-      <View style={styles.column}>
+      <View role="main" style={styles.column}>
         {eyebrow}
         <View style={styles.header}>
           <View style={styles.headerText}>

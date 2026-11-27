@@ -226,6 +226,13 @@ export function ActivityForm({
     }
   }
 
+  /** The calendar is about to go: keyboard users continue in the date field. */
+  function closeCalendar() {
+    setCalendar(false);
+    // On phones this would only raise the keyboard.
+    if (Platform.OS === 'web') inputs.current.date?.focus();
+  }
+
   function setScheduled(scheduled: boolean) {
     setCalendar(false);
     if (scheduled) {
@@ -615,9 +622,9 @@ export function ActivityForm({
                 max={parseIsoParts(trip.endDate) ?? MAX_DATE}
                 onSelect={(date) => {
                   edit('date', date);
-                  setCalendar(false);
+                  closeCalendar();
                 }}
-                onClose={() => setCalendar(false)}
+                onClose={closeCalendar}
               />
             ) : null}
             {outsideKept ? (

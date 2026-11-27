@@ -827,7 +827,7 @@ describe('transferring ownership', () => {
         throw refusal(403);
       });
       const asked = invitationsMock.mock.calls.length;
-      await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+      await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
       await waitFor(() => expect(invitationsMock.mock.calls.length).toBeGreaterThan(asked));
       expect(screen.queryByText('Permissions changed')).toBeNull();
 
@@ -923,7 +923,7 @@ describe('transferring ownership', () => {
       await openTrip();
       await transferToBo();
       invitationsMock.mockImplementationOnce(() => new Promise(() => {}));
-      await fireEvent.press(screen.getByRole('tab', { name: 'All' }));
+      await fireEvent.press(screen.getByRole('radio', { name: 'All' }));
       expect(screen.getByText('Loading invitations')).toBeTruthy();
       if (offline) getMock.mockRejectedValue(net());
 

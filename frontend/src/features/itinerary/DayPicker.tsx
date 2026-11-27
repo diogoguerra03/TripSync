@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/Button';
-import { Icon } from '@/components/Icon';
-import { spaceSelects } from '@/components/spaceSelects';
+import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
+import { useRovingFocus } from '@/components/useRovingFocus';
 import { parseIsoParts } from '@/features/trips/dates';
 import { DatePickerPanel } from '@/features/trips/DateField';
 import { formatLongDate, formatShortDate } from '@/features/trips/format';
@@ -18,13 +18,18 @@ type DayPickerProps = {
   selected: string;
   countFor: (date: string) => number;
   onSelect: (date: string) => void;
+  /** The element showing the selected day: the tabs' panel. */
+  panelId: string;
 };
+
+/** The element id of a day's tab, which names the panel while that day is selected. */
+export const dayTabId = (panelId: string, date: string) => `${panelId}-${date}`;
 
 /**
  * Moves between the days of a trip. Only a few days around the selected one are drawn (a trip can
  * last a year), with arrows for the neighbours and a calendar to jump anywhere in the trip.
  */
-export function DayPicker({ days, selected, countFor, onSelect }: DayPickerProps) {
+export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPickerProps) {
   const { isWide } = useLayout();
   const [calendar, setCalendar] = useState(false);
   const index = Math.max(days.indexOf(selected), 0);
@@ -33,14 +38,23 @@ export function DayPicker({ days, selected, countFor, onSelect }: DayPickerProps
   const shown = days.slice(first, first + size);
   const min = parseIsoParts(days[0]);
   const max = parseIsoParts(days[days.length - 1]);
+  const roving = useRovingFocus({ values: shown, selected, onSelect, kind: 'tab' });
+  const jump = useRef<ComponentRef<typeof View>>(null);
+
+  /** The calendar is about to go: on the web the focus returns to the button that opened it. */
+  function closeCalendar() {
+    setCalendar(false);
+    if (Platform.OS === 'web') jump.current?.focus();
+  }
 
   return (
     <View style={styles.picker}>
       <View style={styles.row}>
-        <Arrow
+        <IconButton
           label="Previous day"
           icon="chevron-back"
-          disabled={index === 0}
+          iconSize={22}
+          inactive={index === 0}
           onPress={() => onSelect(days[index - 1])}
         />
         <View role="tablist" aria-label="Trip days" style={styles.days}>
@@ -58,8 +72,10 @@ export function DayPicker({ days, selected, countFor, onSelect }: DayPickerProps
                 accessibilityLabel={`Day ${number}, ${parts ? formatLongDate(parts) : date}, ${countLabel(count)}`}
                 accessibilityState={{ selected: isSelected }}
                 aria-selected={isSelected}
+                id={dayTabId(panelId, date)}
+                {...(isSelected ? { 'aria-controls': panelId } : {})}
                 onPress={() => onSelect(date)}
-                {...spaceSelects(() => onSelect(date))}
+                {...roving(date)}
                 style={[styles.day, isSelected && styles.selected]}
               >
                 <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
@@ -75,16 +91,19 @@ export function DayPicker({ days, selected, countFor, onSelect }: DayPickerProps
             );
           })}
         </View>
-        <Arrow
+        <IconButton
           label="Next day"
           icon="chevron-forward"
-          disabled={index >= days.length - 1}
+          iconSize={22}
+          inactive={index >= days.length - 1}
           onPress={() => onSelect(days[index + 1])}
         />
       </View>
       {days.length > size ? (
         <View style={styles.jump}>
           <Button
+            ref={jump}
+            expanded={calendar}
             label={calendar ? 'Close calendar view' : 'Jump to a date'}
             variant="secondary"
             onPress={() => setCalendar((open) => !open)}
@@ -98,38 +117,13 @@ export function DayPicker({ days, selected, countFor, onSelect }: DayPickerProps
           min={min}
           max={max}
           onSelect={(date) => {
-            setCalendar(false);
+            closeCalendar();
             onSelect(date);
           }}
-          onClose={() => setCalendar(false)}
+          onClose={closeCalendar}
         />
       ) : null}
     </View>
-  );
-}
-
-function Arrow({
-  label,
-  icon,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  icon: 'chevron-back' | 'chevron-forward';
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.arrow, disabled && styles.disabled]}
-    >
-      <Icon name={icon} size={22} color={colors.primary} />
-    </Pressable>
   );
 }
 
@@ -150,14 +144,5 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   },
   selected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  arrow: {
-    width: MIN_TOUCH,
-    height: MIN_TOUCH,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  disabled: { opacity: 0.4, cursor: 'auto' },
   jump: { alignSelf: 'flex-start' },
 });

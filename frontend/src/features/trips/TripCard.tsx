@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
 import { Text } from '@/components/Text';
-import { colors, radii, spacing } from '@/theme';
+import { focusRing, radii, spacing } from '@/theme';
 
 import { formatDateRange, TRIP_STATUS_LABEL } from './format';
 import type { TripWithStatus } from './types';
@@ -79,12 +79,7 @@ export function TripCard({ trip }: { trip: TripWithStatus }) {
 
 const styles = StyleSheet.create({
   link: { borderRadius: radii.lg, cursor: 'pointer' },
-  linkFocused: {
-    outlineColor: colors.primary,
-    outlineWidth: 3,
-    outlineStyle: 'solid',
-    outlineOffset: 2,
-  },
+  linkFocused: focusRing,
   cover: { width: '100%', aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' },
   initial: { opacity: 0.85, fontSize: 56, lineHeight: 64 },
   // Fixed line heights keep the height constant: 16 + 16 padding, a 26 title row, 4 + 24

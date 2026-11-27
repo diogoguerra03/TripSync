@@ -348,3 +348,13 @@ describe('DatePickerPanel', () => {
     expect(day('Wednesday 10 March 2027, today')).toBeTruthy();
   });
 });
+
+describe('the calendar button', () => {
+  it('says whether the calendar is showing', async () => {
+    await render(<Field />);
+    const toggle = (name: string) => screen.getByRole('button', { name });
+    expect(toggle('Open calendar for start date')).toBeCollapsed();
+    await fireEvent.press(toggle('Open calendar for start date'));
+    expect(toggle('Close calendar for start date')).toBeExpanded();
+  });
+});

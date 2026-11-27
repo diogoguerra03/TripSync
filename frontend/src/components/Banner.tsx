@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/Text';
-import { radii, spacing } from '@/theme';
+import { colors, radii, spacing } from '@/theme';
 
 type BannerProps = {
   tone: 'error' | 'success' | 'info';
@@ -34,7 +34,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     borderWidth: 1,
   },
-  error: { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
-  success: { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' },
-  info: { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' },
+  error: { backgroundColor: colors.errorSoft, borderColor: colors.errorBorder },
+  success: { backgroundColor: colors.successSoft, borderColor: colors.successBorder },
+  info: { backgroundColor: colors.infoSoft, borderColor: colors.infoBorder },
 });
