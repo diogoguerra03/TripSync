@@ -6,7 +6,7 @@ product plan and roadmap (written in Portuguese).
 > Status: in development. Accounts (Supabase authentication), trips, usernames, trip collaboration and the itinerary
 > work end to end between the app and the API. Phase 5, including the design system refinement (5.10), is closed, with
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
-> activity and search places through the backend, but the app itself has no place search or map yet. Drag and drop and real invitation email
+> activity, and the activity form can search for places and pin them. There is no map yet. Drag and drop and real invitation email
 > delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -90,12 +90,17 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
   (`latitude`, `longitude`, `source: "GEOAPIFY"`, optional `placeId` and `attribution`), and every activity returns
   `place` or `null`. In a `PATCH`, leaving `place` out keeps it, `null` removes it and an object replaces it whole.
   Changing the address without sending `place` removes it; renaming the location keeps it. The values are what the
-  client sent; nothing checks them with a provider. The app does not send or show `place` yet.
+  client sent; nothing checks them with a provider.
 - **Place search (API only):** `POST /api/v1/trips/{tripId}/places/search` with `{"query": "...", "language": "en"}`
   (query 3 to 100 characters) returns at most five `items` (`name`, `address`, `category`, `resultType`, `city`,
   `country`, `place`) and the `attribution` links that must be shown with them. Any member of the trip may search.
   Errors: `400`, `401`, `404`, `429 place_search_throttled`, `503 place_search_busy`,
   `503 place_search_quota_exhausted`, `503 place_search_unavailable`. Manual locations never depend on it.
+- **Place search in the app:** adding or editing an activity, you can search for a place and choose one; it fills the
+  location name, address and map location. Typing them by hand still works, with or without search. Renaming keeps the
+  map location, changing the address removes it (the form says so first). If someone else changed the location while
+  you were editing, you choose whose to keep. Search results are kept in memory only. Geoapify and OpenStreetMap (and
+  GeoNames where it applies) are credited with the results and with saved locations.
 - **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
@@ -118,7 +123,7 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
 and responsive, minimalist, and built for planning together, especially with friends. Phase 6 is **in progress**
-(architecture, a feasibility spike, location storage and the search API are done; search UI, maps and photos are not). The later phases
+(architecture, a feasibility spike, location storage, place search and its UI are done; maps and photos are not). The later phases
 are **proposed and not implemented**:
 
 | Phase | Theme                     |
@@ -177,6 +182,9 @@ After Phase 6.2: backend 2690 offline and 3329 with PostgreSQL 18.1 (0 skipped);
 
 After Phase 6.3: backend 2819 offline and 3462 with PostgreSQL 18.1 (0 skipped); frontend unchanged.
 
+After Phase 6.4: backend 2822 offline and 3465 with PostgreSQL 18.1 (0 skipped); frontend 87 suites, 2100 tests
+(2061 React Native environment, 39 web DOM).
+
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
 
@@ -211,6 +219,8 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   They are in memory per instance, reset on restart, and are not a spending cap. Tests never see the key
   (`backend/src/test/resources/config/application.properties`). Before commercial use, get Geoapify's written
   confirmation on storing results and review privacy: what is searched for is sent to Geoapify.
+- Outbound HTTP: `main` sets `jdk.httpclient.redirects.retrylimit=1`, because the JDK client otherwise sends a GET
+  again by itself when a connection closes before any answer. Set it yourself if you start the application any other way.
 - Username throttle (`tripsync.username.throttle.*` in the same file): `per-user-per-minute` (20),
   `max-tracked-users` (10000), `global-per-minute` (300). Allowed ranges: 1..300, 100..100000, 1..10000; global must be
   at least per-user, and `per-user-per-minute` x `max-tracked-users` at most 1000000. One budget is shared by username

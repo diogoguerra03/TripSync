@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1, 6.1B, 6.2 e 6.3 concluídas)
+### Fase 6 — Mapas e locais (em curso: 6.1, 6.1B, 6.2, 6.3 e 6.4 concluídas)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -539,7 +539,22 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Deploy:** backend antes de um frontend que use a pesquisa. Sem migração.
 - **Validação:** backend 2819 offline e 3462 com PostgreSQL 18.1 (0 ignorados). Frontend inalterado.
 
-**Por fazer:** 6.4 (UI de pesquisa), 6.5A (mapa Web), 6.5B (nativo), 6.6 (itinerário e mapa), 6.7 (capas), 6.8 (integração e QA).
+**6.4 — Pesquisa e seleção de locais na app (concluída; sem mapa)**
+
+- **Teste real (aprovado, 10 de 10 pedidos usados):** através do backend, e uma vez pelo endereço fixo de produção. Confirmados `application/json`, os nomes dos campos, `place_id`, coordenadas, atribuição OpenStreetMap e GeoNames, a preferência de país (sem restringir) e a lista vazia. `category` falta muitas vezes; há resultados com nomes iguais que só a morada distingue; uma pesquisa de morada demorou mais de 3 s (o limite é 4 s).
+- **Defeito encontrado pelo teste real e corrigido:** o `HttpClient` do JDK reenvia um GET sozinho quando a ligação fecha antes de responder (um segundo pedido, e possivelmente um crédito, não contado). `jdk.httpclient.redirects.retrylimit=1` é aplicado no `main` (e nos testes pelo `pom.xml`). É global à JVM: a verificação Supabase perde a mesma segunda tentativa silenciosa. **Quem arrancar a aplicação sem passar pelo `main` tem de definir a propriedade.**
+- **Formulário:** campo "Search for a place" acima do nome e da morada; 3 a 100 caracteres, 350 ms de pausa, até 5 resultados em linha, com tipo, cidade e país quando a morada não os diz. Escolher preenche nome, morada e localização; nada mais muda. Atividades manuais continuam sem depender da pesquisa.
+- **Pin:** "Map location selected" com "Remove". Mudar o nome mantém; mudar a morada (normalizada) remove, com aviso antes de guardar, e repor a morada recupera; um pin que nunca teve texto sobrevive. `PATCH` omite `place` se nada mudou, envia `null` ao remover e o objeto completo ao substituir (ou ao mudar a morada mantendo-o). Um backend anterior que ignore `place` é detetado pela resposta e dito ("Saved without the map location").
+- **Conflitos de versão:** nome, morada e localização são tratados como um grupo. Se só um lado mexeu, vale o desse lado; se ambos, o formulário mostra o que está no servidor e exige "Keep my location" ou "Use their location" antes de guardar. A confirmação de uma gravação incerta compara também a localização.
+- **Pesquisa e cache:** chave `['places', userId, tripId, language, query]`, só em memória, esquecida 5 minutos depois de deixar de ser mostrada; nunca é repetida sozinha (sem `retry`, foco, religação ou expiração); o pedido anterior é abortado; só se mostra a resposta ao texto atual. Falhas ficam locais ao campo, com "Search again" quando faz sentido; um `Retry-After` suspende novos pedidos dessa conta, mesmo fechando o diálogo (não sobrevive a recarregar a página). Língua: `en`.
+- **Atribuição:** os resultados mostram os links da resposta; o pin no formulário e o fundo do itinerário mostram "Powered by Geoapify", OpenStreetMap e o texto guardado de cada local (com GeoNames quando aplicável), como texto e ligações aprovadas.
+- **Limitação de atribuição por resolver antes de uso comercial:** depois de remover o pin, ou de mudar a morada, o nome e a morada que vieram da pesquisa ficam guardados sem registo da origem e portanto sem crédito. Confirmar também que o crédito agrupado no fundo do itinerário é aceite pelo fornecedor.
+- **Acessibilidade:** na Web, combobox e listbox, setas, Enter sem submeter, Escape fecha primeiro os resultados; no nativo, lista de botões com alvo mínimo. **Não há declaração de conformidade;** falta leitor de ecrã real, Firefox, Safari e dispositivos.
+- **Verificação em browser (Chrome sem interface, API simulada, sem fornecedor real):** 320, 360 e 1280 px sem transbordo, teclado, Escape, mudança de morada, remoção, estados de erro e resposta sem `place`.
+- **Deploy:** backend (V10 + 6.3 + a correção do reenvio) antes do frontend.
+- **Validação:** frontend 87 suites, 2100 testes (2061 + 39 DOM); backend 2822 offline e 3465 com PostgreSQL 18.1 (0 ignorados).
+
+**Por fazer:** 6.5A (mapa Web), 6.5B (nativo), 6.6 (itinerário e mapa), 6.7 (capas), 6.8 (integração e QA).
 
 ---
 
