@@ -54,6 +54,16 @@ public class TripParticipation {
     }
 
     /**
+     * The trip's destination country (ISO 3166-1 alpha-2) as one membership-bound statement, so it both authorizes
+     * a read and answers it. No lock and no transaction of its own: nothing is held once it returns.
+     *
+     * @throws TripNotFoundException the user is not a member (or the trip does not exist)
+     */
+    public String destinationCountryForMember(UUID userId, UUID tripId) {
+        return trips.findDestinationCountryAccessible(tripId, userId).orElseThrow(TripNotFoundException::new);
+    }
+
+    /**
      * Locks the trip row for a member's write and returns the trip's dates as they are under the lock. Checks
      * membership, locks (SELECT ... FOR UPDATE, waiting for any concurrent writer), checks membership again and
      * only then reads the dates. The lock is held until the caller's transaction ends, so the membership and the

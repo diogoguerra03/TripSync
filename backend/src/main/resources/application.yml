@@ -57,6 +57,21 @@ tripsync:
         global-concurrent: 20       # verifications in flight at once, allowed 1..200
         global-per-minute: 120      # attempts of all users per sliding minute, allowed 1..10000, >= per-user
 
+  places:
+    # Geoapify place search (backend only; env GEOAPIFY_API_KEY). Blank, or the .env.example placeholder, disables
+    # search (503 place_search_unavailable); nothing else depends on it. The provider URL is fixed in code.
+    api-key: ${GEOAPIFY_API_KEY:}
+    connect-timeout: 2s      # allowed 100ms..10s
+    request-timeout: 4s      # overall deadline, response body included; allowed 100ms..10s
+    max-response-bytes: 65536   # allowed 1024..1048576
+    # Limits on OUTBOUND provider requests, one credit each. In memory and PER INSTANCE: they reset on restart, N
+    # instances allow N times as much, and they are not a spending cap. Daily = any 24 hours (sliding).
+    per-user-per-minute: 30  # allowed 1..300
+    per-user-per-day: 200    # allowed 1..100000
+    global-per-second: 4     # allowed 1..100 (the provider's free plan allows 5)
+    global-concurrent: 4     # allowed 1..100
+    daily-budget: 2500       # allowed 1..100000 (the provider's free plan gives 3000 credits a day)
+
   username:
     # Local throttle of username operations (claim/change and invitation by username, one shared budget), per application instance.
     # Violations answer 429 username_throttled + Retry-After. Validated at startup; per-user x max-tracked-users <= 1000000.

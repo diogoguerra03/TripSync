@@ -13,6 +13,19 @@ class TextRulesTest {
     private static final String MULTILINE_REFUSED = "contains characters that are not allowed";
 
     @Test
+    void sanitisingKeepsWordsApartRemovesWhatALineMayNotHoldAndCutsAtCodePoints() {
+        assertThat(TextRules.sanitizeLine("Rua\nAugusta\t24\u2028Lisboa\u00A0 \r\n PT", 100))
+                .isEqualTo("Rua Augusta 24 Lisboa PT");
+        // zero width, control, invisible fillers, private use, a lone surrogate
+        assertThat(TextRules.sanitizeLine("a\u200Bb\u0007c\u2800d\u3164e\uE000f\uD800g", 100)).isEqualTo("abcdefg");
+        assertThat(TextRules.sanitizeLine("\uD83D\uDE00\uD83D\uDE00 x", 3)).isEqualTo("\uD83D\uDE00\uD83D\uDE00");
+        assertThat(TextRules.sanitizeLine("abc", 3)).isEqualTo("abc");
+        for (String nothing : new String[] {null, "", "  ", "\u200B", "\u2800\u3164", "\u0301"}) {
+            assertThat(TextRules.sanitizeLine(nothing, 10)).isNull();
+        }
+    }
+
+    @Test
     void aLineTurnsEverySpaceSeparatorIntoASpaceAndStripsTheEnds() {
         assertThat(TextRules.normalizeLine("\u00A0 Caf\u00E9\u202Fde\u3000Paris\u2003 ")).isEqualTo("Caf\u00E9 de Paris");
         assertThat(TextRules.normalizeLine("  ")).isEmpty();

@@ -185,8 +185,8 @@ final class ActivityRequest {
         } catch (JacksonException e) {
             number = Double.NaN; // an integer too large for a double
         }
-        // Also false for NaN and for the infinity that a huge decimal becomes.
-        if (!(number >= -limit && number <= limit)) {
+        // Also refuses NaN and the infinity that a huge decimal becomes.
+        if (!Place.isWithin(number, limit)) {
             error(field, "must be between -" + (int) limit + " and " + (int) limit);
             return null;
         }

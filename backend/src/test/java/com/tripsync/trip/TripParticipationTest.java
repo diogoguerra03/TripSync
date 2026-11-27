@@ -79,6 +79,15 @@ class TripParticipationTest {
     }
 
     @Test
+    void theDestinationCountryIsReadOnlyThroughTheCallersMembership() {
+        when(trips.findDestinationCountryAccessible(TRIP, USER)).thenReturn(Optional.of("PT"), Optional.empty());
+
+        assertThat(participation.destinationCountryForMember(USER, TRIP)).isEqualTo("PT");
+        assertThatThrownBy(() -> participation.destinationCountryForMember(USER, TRIP))
+                .isInstanceOf(TripNotFoundException.class);
+    }
+
+    @Test
     void requireMemberIsOnlyTheCheck() {
         participation.requireMember(USER, TRIP);
 
@@ -99,12 +108,12 @@ class TripParticipationTest {
     }
 
     @Test
-    void theFacadeExposesNoEntityAndOnlyItsThreeOperations() {
+    void theFacadeExposesNoEntityAndOnlyItsFourOperations() {
         assertThat(Arrays.stream(TripParticipation.class.getDeclaredMethods())
                 .filter(m -> !m.isSynthetic())
                 .map(m -> m.getName() + ":" + m.getReturnType().getSimpleName()))
                 .containsExactlyInAnyOrder("requireMember:void", "lockAsMember:TripDates",
-                        "tripNotFound:ErrorResponseException");
+                        "tripNotFound:ErrorResponseException", "destinationCountryForMember:String");
         assertThat(TripParticipation.tripNotFound().getBody()).isEqualTo(new TripNotFoundException().getBody());
         assertThat(TripDates.class.isRecord()).isTrue();
     }

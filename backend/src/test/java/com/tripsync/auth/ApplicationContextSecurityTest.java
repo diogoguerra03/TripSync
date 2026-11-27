@@ -28,6 +28,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "tripsync.auth.supabase-url=https://test-project.supabase.co",
         "tripsync.auth.email-verification.publishable-key=", // explicitly unset, whatever the local .env says
+        // Stands for a developer's real key, present or not: src/test/resources/config must win over it.
+        "GEOAPIFY_API_KEY=sentinel-not-a-key",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration,"
@@ -97,6 +99,31 @@ class ApplicationContextSecurityTest {
                 .isInstanceOf(NotConfiguredEmailVerification.class);
         org.junit.jupiter.api.Assertions.assertThrows(EmailVerificationException.class,
                 () -> emailVerification.verify("t", java.util.UUID.randomUUID()));
+    }
+
+    @Autowired
+    private org.springframework.core.env.Environment environment;
+
+    @Autowired
+    private org.springframework.context.ApplicationContext context;
+
+    /**
+     * This context imports the repo-root .env like the running application. Whatever key is there, tests must not
+     * have it (src/test/resources/config), so no test can call the real place provider.
+     */
+    @Test
+    void theApplicationStartsWithoutAPlaceProviderWhateverTheLocalEnvFileSays() {
+        String key = environment.getProperty("tripsync.places.api-key");
+        // A boolean on purpose: a failure must not print what it found.
+        assertThat(key == null || key.isEmpty()).as("no provider key is visible to tests").isTrue();
+        assertThat(context.getBean("placeProvider").getClass().getSimpleName()).isEqualTo("NotConfiguredPlaceProvider");
+    }
+
+    @Test
+    void placeSearchRequiresAuthentication() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/trips/44444444-4444-4444-4444-444444444444/places/search"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

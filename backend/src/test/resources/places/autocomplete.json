@@ -1,0 +1,39 @@
+{
+  "results": [
+    {
+      "name": "Tower of Belém",
+      "formatted": "Tower of Belém, Avenida de Brasília, 1400-038 Lisbon, Portugal",
+      "address_line1": "Tower of Belém",
+      "category": "tourism.sights",
+      "result_type": "amenity",
+      "city": "Lisbon",
+      "country": "Portugal",
+      "country_code": "pt",
+      "lat": 38.691586,
+      "lon": -9.2159288,
+      "place_id": "5170873c388e6e22c0598c2fdae385584340f00102f901696b730100000000c0020192030f546f776572206f662042656cc3a96d",
+      "datasource": {
+        "sourcename": "openstreetmap",
+        "attribution": "© OpenStreetMap contributors",
+        "license": "Open Database License",
+        "url": "https://www.openstreetmap.org/copyright"
+      }
+    },
+    {
+      "name": "Livraria Lello",
+      "formatted": "Livraria Lello, Vitória, Porto, Cedofeita, Portugal",
+      "result_type": "amenity",
+      "country": "Portugal",
+      "country_code": "pt",
+      "lat": 41.14723,
+      "lon": -8.61466,
+      "place_id": "5198512cb7b43a21c059bb7ec16ed8924440c0020192030e4c69767261726961204c656c6c6fe2031767656f6e616d65733a76656e75653a3131383232323936",
+      "datasource": {
+        "sourcename": "geonames",
+        "attribution": "GeoNames",
+        "license": "CC BY 4.0"
+      }
+    }
+  ],
+  "query": { "text": "ignored" }
+}

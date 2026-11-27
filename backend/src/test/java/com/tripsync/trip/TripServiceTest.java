@@ -447,12 +447,13 @@ class TripServiceTest {
                 .map(Method::getName).collect(Collectors.toSet());
         assertThat(methods).containsExactlyInAnyOrder(
                 "save", "findAccessible", "findAllAccessible", "lockById", "updateAsOwner", "deleteAsOwner",
-                "changeOwner", "findDatesAccessible");
+                "changeOwner", "findDatesAccessible", "findDestinationCountryAccessible");
     }
 
     @Test
     void everyTripReadStatementJoinsTheCallersMembership() {
-        for (String name : List.of("findAccessible", "findAllAccessible", "findDatesAccessible")) {
+        for (String name : List.of("findAccessible", "findAllAccessible", "findDatesAccessible",
+                "findDestinationCountryAccessible")) {
             Method m = Arrays.stream(TripRepository.class.getMethods()).filter(x -> x.getName().equals(name))
                     .findFirst().orElseThrow();
             String query = m.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();

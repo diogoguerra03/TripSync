@@ -48,6 +48,50 @@ public final class TextRules {
         return s.isEmpty() ? null : s;
     }
 
+    /**
+     * Text from an outside source, made into a line that {@link #lineProblem} accepts: what a line may not contain
+     * is removed (line breaks, tabs and separators become a space), runs of spaces become one, and it is cut at
+     * {@code max} code points. The same input always gives the same result. For suggestions only: what a user types
+     * is refused, never rewritten, and neither is anything that must stay exact (identifiers, credits).
+     *
+     * @return the line, or null when nothing acceptable is left
+     */
+    public static String sanitizeLine(String raw, int max) {
+        if (raw == null) {
+            return null;
+        }
+        StringBuilder kept = new StringBuilder();
+        raw.codePoints().forEach(cp -> {
+            int type = Character.getType(cp);
+            boolean space = type == Character.SPACE_SEPARATOR || type == Character.LINE_SEPARATOR
+                    || type == Character.PARAGRAPH_SEPARATOR || (cp < 0x80 && Character.isWhitespace(cp));
+            if (space) {
+                if (!kept.isEmpty() && kept.charAt(kept.length() - 1) != ' ') {
+                    kept.append(' ');
+                }
+            } else if (!isInvisibleFiller(cp) && !isForbidden(type)) {
+                kept.appendCodePoint(cp);
+            }
+        });
+        String line = kept.toString().strip();
+        if (line.codePointCount(0, line.length()) > max) {
+            line = line.substring(0, line.offsetByCodePoints(0, max)).strip();
+        }
+        return line.isEmpty() || lineProblem(line, max) != null ? null : line;
+    }
+
+    private static boolean isInvisibleFiller(int cp) {
+        return switch (cp) {
+            case 0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0 -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean isForbidden(int type) {
+        return type == Character.CONTROL || type == Character.FORMAT || type == Character.UNASSIGNED
+                || type == Character.SURROGATE || type == Character.PRIVATE_USE;
+    }
+
     private static String spaces(String raw) {
         StringBuilder sb = new StringBuilder(raw.length());
         raw.codePoints().forEach(cp ->

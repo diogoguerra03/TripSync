@@ -20,8 +20,8 @@ record ActivityDraft(String title, String description, ActivityCategory category
 
     static final int MAX_TITLE = 100;
     static final int MAX_DESCRIPTION = 2000;
-    static final int MAX_LOCATION_NAME = 100;
-    static final int MAX_ADDRESS = 300;
+    static final int MAX_LOCATION_NAME = Place.MAX_LOCATION_NAME;
+    static final int MAX_ADDRESS = Place.MAX_ADDRESS;
 
     static ActivityDraft of(Activity a) {
         return new ActivityDraft(a.getTitle(), a.getDescription(), a.getCategory(), a.getDate(), a.getStartTime(),
