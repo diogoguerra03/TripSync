@@ -90,6 +90,17 @@ owner can transfer ownership to an existing member and then becomes a member; no
 trip always has exactly one owner. The owner cannot leave without transferring first. Known limitations and what is
 deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 6 (by phase).
 
+## Frontend conventions
+
+- **Tokens** are in `frontend/src/theme`: colours (teal `primary`; `borderStrong` for input boundaries;
+  `onPrimarySoft` for teal text on soft teal), spacing, radii, the focus ring and the widths (form 600, compact 440,
+  page 1120). One breakpoint, 768px.
+- **Buttons** (`components/Button`): one primary per context, secondary for the rest and for "Try again", `ghost` for
+  low emphasis, `danger` in destructive confirmations, `IconButton` for icon-only actions.
+- **Forms** end in `FormActions`: Cancel then the primary action side by side; primary on top when stacked.
+- **Shared blocks:** `SectionHeader`, `Card` (`padding`), `Banner` (`action`), `LoadError`, `EmptyState` (`compact`
+  inside cards).
+
 ## Roadmap
 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
@@ -98,7 +109,6 @@ implemented**:
 
 | Phase | Theme                     |
 | ----- | ------------------------- |
-| 5.10  | Design system refinement  |
 | 6     | Maps and places           |
 | 7     | Expenses and budget       |
 | 8     | Collaborative checklists  |
@@ -132,10 +142,14 @@ Windows: install Make with `choco install make` or `scoop install make`.
 | backend  | `./mvnw verify` (compile + tests)                                        |
 | frontend | `pnpm start` / `pnpm web` / `pnpm android` / `pnpm ios` (dev server)     |
 | frontend | `pnpm typecheck`, `pnpm lint`, `pnpm format:check` (`pnpm format` fixes) |
-| frontend | `pnpm test` (Jest, `jest-expo` preset)                                   |
+| frontend | `pnpm test` (Jest: the `native` and `web` projects)                      |
 | database | `docker compose down` (keeps data) / `down -v` (wipes data)              |
 
-Frontend tests cover pure functions, the API client and screens/navigation; there are no end-to-end tests. Backend
+Frontend tests cover pure functions, the API client and screens/navigation; there are no end-to-end tests.
+They run in two Jest projects (`frontend/jest.config.js`): `native`, with React Native's test renderer, and `web`,
+which renders `*.dom.test.tsx` with `react-native-web` in jsdom for ARIA, keyboard and focus behaviour
+(`pnpm test --selectProjects web`). jsdom has no layout or CSS cascade, so it does not replace checking in a browser.
+Current baseline: 83 suites, 1972 tests (`native` 77 / 1942, `web` 6 / 30). Backend
 database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
 

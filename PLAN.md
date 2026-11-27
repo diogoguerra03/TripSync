@@ -422,7 +422,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **Deploy da V9:** aditiva (tabela nova e vazia); instâncias anteriores ignoram-na e as viagens que apaguem levam as atividades. Criar as FKs bloqueia brevemente as escritas em `trips` e `users`.
 
-### Fase 5.10 — Refinamento do design system (5.10A e 5.10B concluídas; 5.10C por implementar)
+### Fase 5.10 — Refinamento do design system (5.10A a 5.10C implementadas; validação manual da 5.10C pendente)
 
 **5.10A (auditoria e especificação, aprovada).** Decisões aprovadas:
 
@@ -449,11 +449,27 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **Exceção aos 44 px:** as sete colunas do calendário não cabem a 44 px num telemóvel estreito: cerca de 38 px num diálogo a 320 px e 33 px no calendário dentro de um cartão (acima dos 24 px de WCAG 2.2 AA).
 
-**Verificado por testes automáticos ou por código:** contraste dos pares de tokens; associações, estados e teclas dos componentes; devolução do foco do calendário; bloqueio de envios repetidos. O comportamento de `react-native-web` no DOM (foco mantido, atributos ARIA, setas) foi também confirmado numa verificação temporária em jsdom, que não ficou no repositório (o projeto não tem ambiente DOM nos testes).
+**Verificado por testes automáticos ou por código:** contraste dos pares de tokens; associações, estados e teclas dos componentes; devolução do foco do calendário; bloqueio de envios repetidos. O comportamento de `react-native-web` no DOM (foco mantido, atributos ARIA, setas) foi também confirmado numa verificação temporária em jsdom (a 5.10C tornou esses testes permanentes, abaixo).
 
 **Por validar num browser:** aparência e disposição a 320/360 px e a 400 % de zoom, anel de foco (visibilidade e cortes), leitores de ecrã, "Skip to main content" e `main` com ecrãs escondidos, menus ancorados no cartão estreito. **Por validar em Android e iOS:** tudo o que é nativo. Isto **não** é uma declaração de conformidade WCAG.
 
-**5.10C (por implementar):** textos de repetição e de fecho, `SectionHeader`, `FormActions`, faixa de dados desatualizados com ação, padding de cartões, larguras de formulários, os dois botões principais no Profile e a migração dos restantes consumidores. Sem redesenhar o itinerário nem o espaço da viagem.
+**5.10C (aplicação em todos os ecrãs)** — só frontend; uma dependência de desenvolvimento nova (`jest-environment-jsdom`), nenhuma de produção.
+
+- **Componentes partilhados novos:** `SectionHeader` (título `h2`, detalhe e uma ação que passa para a linha seguinte quando não cabe), `FormActions` (os dois botões de um formulário) e `LoadError` (leitura falhada sem nada guardado para mostrar).
+- **Componentes estendidos:** `Banner` (`action`, por baixo da mensagem; `announce`, para um resultado que tem de ser ouvido), `Button` (`inactive`), `Card` (`padding`), `EmptyState` (`compact`), `Screen` (`width`).
+- **Hierarquia de botões:** primária para a ação dominante (uma por contexto), secundária para as complementares e para repetir uma leitura, `ghost` para as de baixa ênfase ("Log out", "Change username", "Show all", "Keep using this trip"), `danger` nas confirmações destrutivas, `IconButton` para ações só com ícone. Os botões passaram de pílula a raio 12; distintivos, estados, filtros e escolhas continuam em pílula.
+- **Ações de formulário:** em linha, Cancel e depois a principal; empilhadas, a principal por cima. Aplicado a viagem, atividade, convite e nome de utilizador. Aceitar/recusar convite e a configuração inicial do nome não são um par Cancel/principal e ficaram como estavam.
+- **Recuperação e textos:** repetir uma leitura é sempre "Try again", secundário; a faixa de itinerário desatualizado ganhou o botão. "Check again" e "Reload …" mantêm-se: confirmam um resultado incerto, não repetem uma leitura. Títulos de aviso sem ponto final.
+- **Larguras máximas** (`theme/useLayout.ts`): formulário 600, compacto 440, página 1120. Padding de cartão: `dense` 12, `default` 16, `spacious` 24.
+- **Profile** (a 600 px): cabeçalho com avatar de 64 px (`Avatar` ganhou `size`; 40 por omissão), nome e `@username`; cartão "Personal information" com o nome a apresentar, "Save changes" (largura total no telemóvel, compacto à direita em ecrãs largos) e, após um separador, o nome de utilizador com "Change"; cartão "Account" com o email e "Log out" numa linha inteira, em tom de perigo discreto (não é destrutivo), disponível mesmo que o perfil não carregue; no telemóvel, o indicador de ligação compacto por baixo. "Save changes" só se usa quando o nome enviado mudaria; depois de uma gravação falhada ou sem resposta continua utilizável mesmo que o campo volte ao valor guardado. "Save username" é secundário.
+- **Estados vazios:** dentro de cartões e secções usam `EmptyState compact`, sem ícone nem ação repetida. A caixa de convites recebidos continua a não desenhar nada quando está vazia.
+- **Acessibilidade:** o foco vai para o título da secção quando a linha que o tinha desaparece (membro removido, convite revogado, permissão perdida), só nesse caso; formulários levam o foco ao primeiro campo recusado (também após a resposta do servidor, quando o campo volta a ser editável); o formulário do nome de utilizador devolve o foco a "Change username"; um só anel de foco de teclado na Web (os campos desenham o seu e deixaram de mostrar também o do browser).
+
+**Testes DOM na Web.** `jest.config.js` tem dois projetos: `native` (todos os `*.test.ts(x)`, como antes) e `web` (só `*.dom.test.tsx`, `react-native-web` em jsdom, auxiliares em `src/test/dom.tsx`). O jsdom não tem disposição, cascata de CSS, nomes por entrada do histórico nem o comportamento de teclado dos botões (o auxiliar gera o `click` de Enter e Espaço), e não tira o foco a um elemento desativado. O título por entrada do histórico é modelado em `pageTitle.test.ts` (ambiente nativo), que não reproduz o Chrome.
+
+**Linha de base do frontend:** 83 suites, 1972 testes (nativo 77/1942, Web 6/30). Backend inalterado (2607 offline; 3210 com PostgreSQL).
+
+**Verificado num browser real** (Chrome sem interface, contra um simulador local da API, sem Supabase, backend nem base de dados): disposição sem transbordo horizontal a 320, 360, 768 e 1280 nos ecrãs principais; falha de leitura, dados desatualizados, gravação falhada e estados vazios; teclado (atalho para o conteúdo, anel de foco, separadores); foco após remover um membro e revogar um convite; títulos através de um diálogo; no refinamento final do Profile, 320, 360 e 1280 px, teclado e fim de sessão. **Por validar:** Firefox e Safari, leitores de ecrã, zoom a 200–400 %, e tudo em Android e iOS. Isto **não** é uma declaração de conformidade WCAG.
 
 ---
 
@@ -747,19 +763,21 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Faixas de erro do itinerário e da recusa ao apagar mantêm-se ao trocar de secção ou de dia, até à ação seguinte.
 - Voltar a entrar sem passar por um "Aceitar" confirmado nesta app (outro dispositivo ou separador, ou uma resposta de aceitação perdida) pode ainda mostrar o "Trip not found" guardado até à nova leitura e, na secção Members, o aviso de viagem inacessível. Passa após uma leitura com êxito. O mesmo pode acontecer, numa janela muito estreita, se uma leitura iniciada antes de aceitar responder `404` depois.
 - Os testes de corrida entre escritas de atividades e saída/remoção de membros simulam a remoção em SQL em vez de chamar os endpoints.
+- Com a cache do Jest vazia, o primeiro teste de alguns ficheiros (`ToastProvider`, `AlertProvider`) pode passar o limite de 5 s; acontece também sem a 5.10C e passa na execução seguinte.
 - Aviso do Jest sobre um worker que não termina. Causa provável, não confirmada: `logoutNavigation.test.tsx` não limpa o `QueryClient`.
 - O filtro de formulários está desligado (5.9): um endpoint futuro que aceite formulários em `PUT`/`PATCH`/`DELETE` tem de tratar o corpo explicitamente.
 
-### Acessibilidade e consistência visual (depois da 5.10B)
+### Acessibilidade e consistência visual (depois da 5.10)
 
 - Nativo: os menus não movem nem devolvem o foco; leitores de ecrã, escala de letra e alvos de toque por validar em dispositivo.
 - Calendário sem semântica de grelha, com um ponto de tabulação por dia; colunas abaixo de 44 px em ecrãs estreitos (5.10, acima).
 - Campo de país: não é um `combobox` ARIA e as sugestões podem não ser alcançáveis por Tab (indicado pelo código, por confirmar).
-- Na Web, o foco perde-se ao remover um membro ou um convite, e um menu fechado por mudança de dados ou permissões não o devolve.
-- Algumas faixas são criadas já com o texto e podem não ser anunciadas; entrar, registo, convite, nome de utilizador e perfil não levam o foco ao primeiro erro.
-- Um campo inválido com o foco distingue-se apenas pela espessura do contorno vermelho.
+- Na Web, um menu fechado por mudança de dados ou permissões nem sempre devolve o foco.
+- Só as faixas marcadas com `announce` usam a região permanente; outras criadas já com o texto podem não ser anunciadas. Por validar com leitor de ecrã, incluindo anúncios durante um diálogo.
+- Os títulos do browser não incluem o nome da viagem.
 - Nomes truncados numa linha (membros, convites, cartões de viagem) não se leem por inteiro no ecrã.
-- Padrões duplicados (5.10C): cabeçalhos de secção, rodapés de formulário, distintivos redondos, padding de cartões e apresentação de falhas de atualização.
+- Duas marcas diferentes (barra lateral e entrada), por decisão.
+- Distintivos redondos e círculos de ícones continuam a ter várias implementações locais.
 
 ---
 
@@ -771,7 +789,6 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 
 | Fase | Tema |
 | --- | --- |
-| 5.10 | Refinamento do design system (5.10A e 5.10B feitas; falta a 5.10C) |
 | 6 | Mapas e locais |
 | 7 | Despesas e orçamento |
 | 8 | Checklists colaborativas |
