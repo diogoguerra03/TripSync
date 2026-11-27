@@ -96,6 +96,7 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
   `country`, `place`) and the `attribution` links that must be shown with them. Any member of the trip may search.
   Errors: `400`, `401`, `404`, `429 place_search_throttled`, `503 place_search_busy`,
   `503 place_search_quota_exhausted`, `503 place_search_unavailable`. Manual locations never depend on it.
+- **Activity form:** What, Where, When, then the rest: activity details, location, schedule, additional details.
 - **Place search in the app:** adding or editing an activity, you can search for a place and choose one; it fills the
   location name, address and map location. Typing them by hand still works, with or without search. Renaming keeps the
   map location, changing the address removes it (the form says so first). If someone else changed the location while
@@ -183,7 +184,13 @@ After Phase 6.2: backend 2690 offline and 3329 with PostgreSQL 18.1 (0 skipped);
 After Phase 6.3: backend 2819 offline and 3462 with PostgreSQL 18.1 (0 skipped); frontend unchanged.
 
 After Phase 6.4: backend 2822 offline and 3465 with PostgreSQL 18.1 (0 skipped); frontend 87 suites, 2100 tests
-(2061 React Native environment, 39 web DOM).
+(2061 React Native environment, 39 web DOM). Its manual tests passed against the real backend and Geoapify (reported
+by the user, 2026-11-27), before the activity form was reordered. After the reordering: frontend 87 suites, 2103
+tests (2064 and 39); backend unchanged; the new layout is not manually validated yet.
+
+Still open before production: Geoapify's written confirmation and a privacy review; searched names and addresses kept
+without a recorded source once their pin is gone; PostgreSQL 17 unverified; no screen reader, Firefox, Safari or
+device testing.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
