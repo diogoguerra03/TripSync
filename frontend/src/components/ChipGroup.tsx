@@ -114,8 +114,10 @@ const styles = StyleSheet.create({
   },
   tab: {
     minHeight: MIN_TOUCH,
-    minWidth: 104,
-    paddingHorizontal: spacing.lg,
+    // Shrinks, so that several tabs still fit on a narrow phone.
+    minWidth: 88,
+    flexShrink: 1,
+    paddingHorizontal: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

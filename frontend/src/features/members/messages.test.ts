@@ -244,10 +244,10 @@ describe('no false claim of email delivery', () => {
         ),
       ),
     revokeConfirmDescription: () => [messages.revokeConfirmDescription(EMAIL)],
+    invitationActionsLabel: () => [messages.invitationActionsLabel(EMAIL)],
+    memberActionsLabel: () => [messages.memberActionsLabel('Bo')],
     resendLabel: () => [messages.resendLabel(EMAIL)],
     revokeLabel: () => [messages.revokeLabel(EMAIL)],
-    resendHint: () => [messages.resendHint(EMAIL)],
-    revokeHint: () => [messages.revokeHint(EMAIL)],
     formatWait: () => [1, 42, 90, 1500, 7300].map(messages.formatWait),
     describeInvitationError: () =>
       STATUSES.flatMap((st) =>

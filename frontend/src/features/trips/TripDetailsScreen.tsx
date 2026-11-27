@@ -5,6 +5,7 @@ import {
   useFocusEffect,
   useIsFocused,
   useLocalSearchParams,
+  useNavigation,
   usePreventRemove,
 } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -17,10 +18,8 @@ import {
   TRIP_INACCESSIBLE_MESSAGE,
   TRIP_UNAVAILABLE_MESSAGE,
 } from '@/api/describeError';
-import { Badge } from '@/components/Badge';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
-import { Card } from '@/components/Card';
 import { ChipGroup } from '@/components/ChipGroup';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
@@ -30,7 +29,7 @@ import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { ItinerarySection } from '@/features/itinerary/ItinerarySection';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
-import { CollaborationSection } from '@/features/members/CollaborationSection';
+import { MembersSection } from '@/features/members/MembersSection';
 import {
   describeLeaveError,
   LEAVE_CANCEL_LABEL,
@@ -42,12 +41,13 @@ import {
   LEAVE_UNKNOWN_MESSAGE,
   LEFT_MESSAGE,
 } from '@/features/members/messages';
-import { colors, MIN_TOUCH, radii, spacing, useIsReady, useLayout } from '@/theme';
+import { useCollaboration } from '@/features/members/useCollaboration';
+import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
-import { getTripStatus } from './dates';
-import { formatDateRange, formatDuration, TRIP_STATUS_LABEL } from './format';
 import { isTripOwner, mapTripDetails } from './mapTrip';
-import type { TripDetails } from './types';
+import { parseSection, SECTIONS, type Section } from './sections';
+import { TripActionsMenu } from './TripActionsMenu';
+import { TripOverview } from './TripOverview';
 import { useDeleteTrip, type DeleteOutcome } from './useDeleteTrip';
 import { useLeaveTrip } from './useLeaveTrip';
 import { useTrip } from './useTrip';
@@ -69,25 +69,34 @@ const backToList = () => router.navigate('/');
 /** "My Trips / Trip name": the way back, and where this page sits. */
 function Breadcrumb({ name, disabled }: { name?: string; disabled?: boolean }) {
   const [focused, setFocused] = useState(false);
+  const crumb = (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel="My Trips"
+      accessibilityHint="Goes back to your trips"
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      // Link's Slot needs a plain style object (no array/function) on its child.
+      style={StyleSheet.flatten([styles.crumbLink, focused && styles.crumbFocused])}
+    >
+      <Icon name="chevron-back" color={colors.primary} size={18} />
+      <Text variant="label" color="primary">
+        My Trips
+      </Text>
+    </Pressable>
+  );
   return (
     <View role="navigation" aria-label="Breadcrumb" style={styles.breadcrumb}>
-      <Link href="/" asChild>
-        {/* Link's Slot needs a plain style object (no array/function) on its child. */}
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="My Trips"
-          accessibilityHint="Goes back to your trips"
-          disabled={disabled}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          style={StyleSheet.flatten([styles.crumbLink, focused && styles.crumbFocused])}
-        >
-          <Icon name="chevron-back" color={colors.primary} size={18} />
-          <Text variant="label" color="primary">
-            My Trips
-          </Text>
-        </Pressable>
-      </Link>
+      {/* No Link while disabled: on the web its `href` would still be followed (a page load). */}
+      {disabled ? (
+        crumb
+      ) : (
+        <Link href="/" asChild>
+          {crumb}
+        </Link>
+      )}
       {name ? (
         <>
           <Text color="muted" aria-hidden>
@@ -102,46 +111,30 @@ function Breadcrumb({ name, disabled }: { name?: string; disabled?: boolean }) {
   );
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <View style={styles.fact}>
-      <Text variant="caption" color="muted">
-        {label}
-      </Text>
-      {typeof children === 'string' ? <Text variant="label">{children}</Text> : children}
-    </View>
-  );
-}
-
-type Section = 'overview' | 'itinerary';
-
-const SECTIONS: { value: Section; label: string }[] = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'itinerary', label: 'Itinerary' },
-];
-
 export function TripDetailsScreen() {
-  const params = useLocalSearchParams<{ id: string; section?: string }>();
+  const params = useLocalSearchParams<{ id: string; section?: string; day?: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const section: Section = params.section === 'itinerary' ? 'itinerary' : 'overview';
+  const section = parseSection(params.section);
+  const day = Array.isArray(params.day) ? params.day[0] : params.day;
   // Everything below belongs to one trip: another id starts from scratch (no leftover state).
-  return <TripDetailsPage key={id} id={id} section={section} />;
+  return <TripDetailsPage key={id} id={id} section={section} day={day} />;
 }
 
-function TripDetailsPage({ id, section }: { id: string; section: Section }) {
+function TripDetailsPage({ id, section, day }: { id: string; section: Section; day?: string }) {
   // A section is mounted when first shown and then kept (hidden), so switching does not throw away
   // what it was doing or saying. The hidden one asks the server nothing.
   const [visited, setVisited] = useState<Record<Section, boolean>>({
     overview: section === 'overview',
     itinerary: section === 'itinerary',
+    members: section === 'members',
   });
   if (!visited[section]) setVisited({ ...visited, [section]: true });
   const queryClient = useQueryClient();
+  // `replaceParams` is missing from the default navigation type of the hook.
+  const navigation = useNavigation<{ replaceParams: (params: Record<string, string>) => void }>();
   const userId = useAuth().user?.id ?? null;
   const toast = useToast();
   const { confirm } = useAlert();
-  const { isWide } = useLayout();
-  const isReady = useIsReady();
   const focused = useIsFocused();
   // Only the page being looked at asks the server. A page left behind (another tab, the Edit dialog
   // on top, a trip that was just deleted) stays quiet and asks again when it is shown again: so it
@@ -185,8 +178,31 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
   const trip = result.trip ? mapTripDetails(result.trip) : null;
   const isOwner = trip !== null && isTripOwner(trip, userId);
   const busy = del.busy || leaving.busy;
-  // An ownership transfer (run by the members section): editing, deleting and leaving wait for it.
-  const [transferring, setTransferring] = useState(false);
+  // Members and invitations live here, not in their section: whichever section is looked at, a
+  // request under way keeps its lock and a lost role is still acted on.
+  const collaboration = useCollaboration(id, {
+    isOwner: trip ? isOwner : null,
+    active: focused && !quiet && trip !== null && section === 'members',
+    disabled: busy,
+  });
+  // An ownership transfer: editing, deleting and leaving wait for it.
+  const transferring = collaboration.transferring !== null;
+  // The day last looked at, so that it is still there after a visit to another section.
+  const lastDay = useRef(day);
+
+  /** Changes this page's address in place: no history entry, so Back leaves the trip. */
+  function openSection(next: Section) {
+    if (next === section) return;
+    if (section === 'itinerary') lastDay.current = day;
+    // The params are replaced, not merged: what the new address does not say is gone from it
+    // (merging `undefined` would leave "day=undefined" behind). Only the itinerary has a day.
+    const shownDay = next === 'itinerary' ? lastDay.current : undefined;
+    navigation.replaceParams({
+      id,
+      ...(next === 'overview' ? null : { section: next }),
+      ...(shownDay ? { day: shownDay } : null),
+    });
+  }
 
   // The cached entry of a trip that is gone is removed once the page is left (not before: it would
   // be fetched again while still on screen), so coming back to it asks the server and shows the
@@ -292,7 +308,7 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
   }
 
   async function onLeave() {
-    if (!trip || confirming.current || busy) return;
+    if (!trip || confirming.current || busy || transferring) return;
     confirming.current = true;
     setLeaveProblem(null);
     let confirmed = false;
@@ -353,7 +369,7 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
   }
 
   async function onDelete() {
-    if (!trip || confirming.current || busy) return;
+    if (!trip || confirming.current || busy || transferring) return;
     confirming.current = true;
     setRefusal(null);
     let confirmed = false;
@@ -382,6 +398,8 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
 
   let body: ReactNode;
   let name: string | undefined;
+  /** The header's menu: only beside a trip that is shown. */
+  let actions: ReactNode;
   if (result.isLoading) {
     body = <EmptyState loading title="Loading trip" />;
   } else if (result.unavailable) {
@@ -409,6 +427,19 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
   } else {
     name = trip.name;
     const pending = del.status === 'unknown' || del.status === 'accessible';
+    actions = gone ? null : (
+      <TripActionsMenu
+        isOwner={isOwner}
+        canDelete={!pending}
+        active={focused}
+        disabled={transferring}
+        pending={busy}
+        context={`${userId}:${section}`}
+        onEdit={() => router.push(editHref(id))}
+        onDelete={() => void onDelete()}
+        onLeave={() => void onLeave()}
+      />
+    );
     body = (
       <>
         {result.isRefreshing ? <Banner tone="info" message="Refreshing this trip..." /> : null}
@@ -443,27 +474,18 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
         <ChipGroup
           label="Trip sections"
           kind="tabs"
-          options={SECTIONS}
+          options={[...SECTIONS]}
           value={section}
-          // Changes this page's address in place: no history entry, so Back leaves the trip.
-          onChange={(next) => router.setParams({ section: next })}
+          onChange={openSection}
         />
         {visited.overview ? (
           <View style={section === 'overview' ? styles.section : styles.hidden}>
-            <TripBody
+            <TripOverview
               trip={trip}
               isOwner={isOwner}
-              focused={focused && !quiet && section === 'overview'}
-              isWide={isWide}
-              isReady={isReady}
               busy={busy || transferring}
-              onTransferring={setTransferring}
-              deleting={del.status === 'deleting'}
-              onEdit={() => router.push(editHref(id))}
-              onDelete={() => void onDelete()}
-              showDelete={!pending}
-              leaving={leaving.busy}
-              onLeave={() => void onLeave()}
+              editHref={editHref(trip.id)}
+              onOpen={openSection}
             />
           </View>
         ) : null}
@@ -478,6 +500,16 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
             />
           </View>
         ) : null}
+        {visited.members ? (
+          <View style={section === 'members' ? styles.section : styles.hidden}>
+            <MembersSection
+              tripId={trip.id}
+              isOwner={isOwner}
+              active={focused && !quiet && section === 'members'}
+              collaboration={collaboration}
+            />
+          </View>
+        ) : null}
       </>
     );
   }
@@ -486,174 +518,14 @@ function TripDetailsPage({ id, section }: { id: string; section: Section }) {
     <Screen
       eyebrow={<Breadcrumb name={name} disabled={busy} />}
       title={trip ? trip.name : 'Trip details'}
-      subtitle={trip ? `${trip.destinationCity}, ${trip.country}` : undefined}
+      // The Overview says where the trip goes in its summary: once is enough.
+      subtitle={
+        trip && section !== 'overview' ? `${trip.destinationCity}, ${trip.country}` : undefined
+      }
+      action={actions}
     >
       {body}
     </Screen>
-  );
-}
-
-type TripBodyProps = {
-  trip: TripDetails;
-  isOwner: boolean;
-  focused: boolean;
-  isWide: boolean;
-  isReady: boolean;
-  busy: boolean;
-  onTransferring: (running: boolean) => void;
-  deleting: boolean;
-  showDelete: boolean;
-  leaving: boolean;
-  onLeave: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-};
-
-function TripBody({
-  trip,
-  isOwner,
-  focused,
-  isWide,
-  isReady,
-  busy,
-  onTransferring,
-  deleting,
-  showDelete,
-  leaving,
-  onLeave,
-  onEdit,
-  onDelete,
-}: TripBodyProps) {
-  // Same definition as the cards on My Trips (`getTripStatus`); the clock is read after hydration.
-  const status = isReady ? getTripStatus(trip.startDate, trip.endDate, new Date()) : null;
-  const dates = formatDateRange(trip.startDate, trip.endDate);
-  const duration = formatDuration(trip.startDate, trip.endDate);
-  const initial = (Array.from(trip.destinationCity.trim())[0] ?? '').toUpperCase();
-  const hasDescription = Boolean(trip.description);
-
-  return (
-    <>
-      <Card>
-        <View
-          style={[styles.cover, isWide && styles.coverWide, { backgroundColor: trip.coverColor }]}
-        >
-          <Text variant="display" color="onPrimary" style={styles.initial} aria-hidden>
-            {initial}
-          </Text>
-          {status ? (
-            <View style={styles.coverBadge}>
-              <Badge
-                label={TRIP_STATUS_LABEL[status]}
-                tone={status === 'past' ? 'neutral' : 'accent'}
-              />
-            </View>
-          ) : null}
-        </View>
-        <View style={[styles.heroBody, isWide && styles.heroBodyWide]}>
-          <View style={styles.heroText}>
-            <Text variant="heading">{dates}</Text>
-            {duration ? <Text color="muted">{duration}</Text> : null}
-          </View>
-          {isOwner ? (
-            <View style={isWide ? styles.heroAction : styles.fullWidth}>
-              <Button
-                label="Edit trip"
-                variant="secondary"
-                onPress={onEdit}
-                disabled={busy}
-                accessibilityHint="Opens the edit form"
-              />
-            </View>
-          ) : null}
-        </View>
-      </Card>
-
-      <View style={[styles.columns, isWide && styles.columnsWide]}>
-        <Card style={[styles.panel, isWide && styles.summaryWide]}>
-          <Text variant="heading" accessibilityRole="header" aria-level={2}>
-            Summary
-          </Text>
-          <Fact label="Destination">{`${trip.destinationCity}, ${trip.country}`}</Fact>
-          <Fact label="Dates">{dates}</Fact>
-          {duration ? <Fact label="Duration">{duration}</Fact> : null}
-          {status ? <Fact label="Status">{TRIP_STATUS_LABEL[status]}</Fact> : null}
-        </Card>
-        {hasDescription || isOwner ? (
-          <Card style={[styles.panel, isWide && styles.descriptionWide]}>
-            <Text variant="heading" accessibilityRole="header" aria-level={2}>
-              About this trip
-            </Text>
-            {hasDescription ? (
-              <Text selectable>{trip.description}</Text>
-            ) : (
-              <View style={styles.emptyDescription}>
-                <Text color="muted">No description yet</Text>
-                <Link href={editHref(trip.id)} asChild>
-                  <Pressable
-                    accessibilityRole="link"
-                    accessibilityLabel="Add a description"
-                    disabled={busy}
-                    style={styles.textLink}
-                  >
-                    <Text variant="label" color="primary">
-                      Add a description
-                    </Text>
-                  </Pressable>
-                </Link>
-              </View>
-            )}
-          </Card>
-        ) : null}
-      </View>
-
-      <CollaborationSection
-        tripId={trip.id}
-        isOwner={isOwner}
-        focused={focused}
-        disabled={busy}
-        onTransferring={onTransferring}
-      />
-
-      {isOwner ? null : (
-        <Card style={styles.danger} accessibilityLabel="Danger zone">
-          <Text variant="heading" color="error" accessibilityRole="header" aria-level={2}>
-            Leave trip
-          </Text>
-          <Text color="muted">
-            Removes you from this trip. You can only come back with a new invitation.
-          </Text>
-          <View style={isWide ? styles.dangerActionWide : styles.fullWidth}>
-            <Button
-              label={LEAVE_LABEL}
-              tone="danger"
-              onPress={onLeave}
-              loading={leaving}
-              disabled={busy}
-            />
-          </View>
-        </Card>
-      )}
-
-      {isOwner && showDelete ? (
-        <Card style={styles.danger} accessibilityLabel="Danger zone">
-          <Text variant="heading" color="error" accessibilityRole="header" aria-level={2}>
-            Delete trip
-          </Text>
-          <Text color="muted">
-            Permanently deletes this trip and its details. This cannot be undone.
-          </Text>
-          <View style={isWide ? styles.dangerActionWide : styles.fullWidth}>
-            <Button
-              label="Delete trip"
-              tone="danger"
-              onPress={onDelete}
-              loading={deleting}
-              disabled={busy}
-            />
-          </View>
-        </Card>
-      ) : null}
-    </>
   );
 }
 
@@ -679,23 +551,4 @@ const styles = StyleSheet.create({
   // The same gap as the page's own, so wrapping a section changes nothing in how it looks.
   section: { gap: spacing.xl },
   hidden: { display: 'none' },
-  cover: { height: 112, alignItems: 'center', justifyContent: 'center' },
-  coverWide: { height: 160 },
-  initial: { opacity: 0.85, fontSize: 64, lineHeight: 72 },
-  coverBadge: { position: 'absolute', left: spacing.lg, top: spacing.lg },
-  heroBody: { padding: spacing.lg, gap: spacing.md },
-  heroBodyWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroText: { flex: 1, gap: spacing.xs },
-  heroAction: { minWidth: 140 },
-  fullWidth: { width: '100%' },
-  columns: { gap: spacing.lg },
-  columnsWide: { flexDirection: 'row', alignItems: 'flex-start' },
-  panel: { padding: spacing.xl, gap: spacing.md },
-  summaryWide: { flex: 2, minWidth: 0 },
-  descriptionWide: { flex: 3, minWidth: 0 },
-  fact: { gap: 2 },
-  emptyDescription: { gap: spacing.xs, alignItems: 'flex-start' },
-  textLink: { minHeight: MIN_TOUCH, justifyContent: 'center', cursor: 'pointer' },
-  danger: { padding: spacing.xl, gap: spacing.md, borderColor: '#FECACA' },
-  dangerActionWide: { alignSelf: 'flex-start', minWidth: 160 },
 });

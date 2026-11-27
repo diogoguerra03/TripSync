@@ -27,6 +27,7 @@ import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
 
 import { tripKeys } from './useTrips';
+import { actionTrigger, chooseAction, offersAction } from '@/features/trips/menuActions.testkit';
 
 /**
  * Real expo-router with the app's real root navigator, the trip stack (details + Edit dialog) and
@@ -236,7 +237,7 @@ describe('routing', () => {
     expect(screen.getByTestId('modal-dialog')).toBeTruthy();
     // Details (title, summary) are mounted below the dialog.
     expect((await screen.findAllByText('Old souks', behind)).length).toBeGreaterThan(0);
-    expect(screen.getByText('Summary', behind)).toBeTruthy();
+    expect(screen.getByLabelText('Trip summary', behind)).toBeTruthy();
     expect(screen.getByText('Mint tea and spices.', behind)).toBeTruthy();
   });
 
@@ -245,7 +246,7 @@ describe('routing', () => {
     await screen.findByLabelText('Trip name');
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
     expect(screen).toHavePathname('/trips/old');
-    expect(screen.getByText('Summary')).toBeTruthy();
+    expect(screen.getByLabelText('Trip summary')).toBeTruthy();
     expect(screen.queryByLabelText('Trip name')).toBeNull();
   });
 });
@@ -284,8 +285,7 @@ describe('details states', () => {
         screen.getByText('This trip was not found, or you no longer have access to it.'),
       ).toBeTruthy();
       expect(screen.queryByText(/was deleted|has been deleted/i)).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Edit trip' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Trip actions' })).toBeNull();
     },
   );
 
@@ -330,9 +330,12 @@ describe('details states', () => {
   it('the owner can edit and delete; someone else sees neither (cosmetic only)', async () => {
     await renderRouter(routes, { initialUrl: '/trips/old' });
     await screen.findByRole('header', { name: 'Old souks' });
-    expect(screen.getByRole('button', { name: 'Edit trip' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Delete trip' })).toBeTruthy();
-    expect(screen.getByLabelText('Danger zone')).toBeTruthy();
+    expect(await offersAction('Edit trip')).toBe(true);
+    expect(await offersAction('Delete trip')).toBe(true);
+    expect(await offersAction('Leave trip')).toBe(false);
+    expect(screen.getByRole('link', { name: 'Edit description' })).toBeTruthy();
+    // The actions are in the header's menu only, not in cards at the bottom of the page.
+    expect(screen.queryByText('Delete trip')).toBeNull();
     await cleanup();
 
     getMock.mockResolvedValue({ ...base, ownerId: 'someone-else' });
@@ -340,8 +343,10 @@ describe('details states', () => {
     seedCurrentUsers(client);
     await renderRouter(routes, { initialUrl: '/trips/old' });
     await screen.findByRole('header', { name: 'Old souks' });
-    expect(screen.queryByRole('button', { name: 'Edit trip' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull();
+    expect(await offersAction('Edit trip')).toBe(false);
+    expect(await offersAction('Delete trip')).toBe(false);
+    expect(await offersAction('Leave trip')).toBe(true);
+    expect(screen.queryByRole('link', { name: 'Edit description' })).toBeNull();
     expect(screen.getByText('Mint tea and spices.')).toBeTruthy();
   });
 
@@ -353,12 +358,13 @@ describe('details states', () => {
     expect(screen).toHavePathname('/trips/lisbon/edit');
   });
 
-  it('without a description a non-owner sees no description card', async () => {
+  it('without a description a non-owner sees an empty state with nothing to edit', async () => {
     getMock.mockResolvedValue({ ...other, ownerId: 'someone-else' });
     await renderRouter(routes, { initialUrl: '/trips/lisbon' });
     await screen.findByRole('header', { name: 'Spring in Lisbon' });
-    expect(screen.queryByText('About this trip')).toBeNull();
-    expect(screen.queryByText('No description yet')).toBeNull();
+    expect(screen.getByText('About this trip')).toBeTruthy();
+    expect(screen.getByText('No description yet')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Add a description' })).toBeNull();
   });
 });
 
@@ -366,7 +372,8 @@ describe('editing', () => {
   /** Opens the dialog from the details page, the way a user does. */
   async function openEdit(id = 'old') {
     await renderRouter(routes, { initialUrl: `/trips/${id}` });
-    await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+    await screen.findByRole('button', { name: 'Trip actions' });
+    await chooseAction('Edit trip');
     await screen.findByLabelText('Trip name');
     await verified();
   }
@@ -429,7 +436,8 @@ describe('editing', () => {
     );
     await renderRouter(routes, { initialUrl: '/' });
     await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
-    await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+    await screen.findByRole('button', { name: 'Trip actions' });
+    await chooseAction('Edit trip');
     await screen.findByLabelText('Trip name');
     await verified();
     await fireEvent.changeText(field('Trip name'), 'Souks of Marrakech');
@@ -634,14 +642,14 @@ describe('deleting', () => {
   const dialog = () => within(screen.getByTestId('alert-dialog'));
   /** Presses the page's Delete trip, then answers the confirmation. */
   async function deleteAndConfirm() {
-    await fireEvent.press(screen.getByRole('button', { name: 'Delete trip' }));
+    await chooseAction('Delete trip');
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Delete trip' }));
   }
 
   it('asks first, with a danger confirmation that defaults to the safe choice', async () => {
     await openDetails();
-    await fireEvent.press(screen.getByRole('button', { name: 'Delete trip' }));
+    await chooseAction('Delete trip');
     expect(await screen.findByText('Delete this trip?')).toBeTruthy();
     expect(
       dialog().getByText(/"Old souks" will be permanently deleted\. This cannot be undone\./),
@@ -656,10 +664,11 @@ describe('deleting', () => {
 
   it('pressing Delete trip twice opens one question', async () => {
     await openDetails();
-    const button = screen.getByRole('button', { name: 'Delete trip' });
-    await fireEvent.press(button);
-    await fireEvent.press(button);
-    expect(await screen.findAllByText('Delete this trip?')).toHaveLength(1);
+    await chooseAction('Delete trip');
+    await chooseAction('Delete trip');
+    expect(
+      await screen.findAllByText('Delete this trip?', { includeHiddenElements: true }),
+    ).toHaveLength(1);
   });
 
   it('a 204 goes to My Trips, removes the trip from the list and says Trip deleted', async () => {
@@ -702,9 +711,7 @@ describe('deleting', () => {
     expect(screen).toHavePathname('/trips/old');
     // The page's own load, then the role read again after the refusal (it still says owner).
     await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
-    expect(
-      screen.getByRole('button', { name: 'Delete trip' }).props.accessibilityState.disabled,
-    ).toBe(false);
+    expect(await offersAction('Delete trip')).toBe(true);
   });
 
   describe('when the outcome is unknown', () => {
@@ -735,7 +742,8 @@ describe('deleting', () => {
       // The way on: check again (GET only) or keep using the trip. No second DELETE is offered.
       expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Keep using this trip' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull();
+      expect(await offersAction('Edit trip')).toBe(true);
+      expect(await offersAction('Delete trip')).toBe(false);
     });
 
     it('Keep using this trip clears the state and brings Delete back, still without a request', async () => {
@@ -744,9 +752,7 @@ describe('deleting', () => {
       await deleteAndConfirm();
       await fireEvent.press(await screen.findByRole('button', { name: 'Keep using this trip' }));
       await waitFor(() => expect(screen.queryByText(/still accessible right now/)).toBeNull());
-      expect(
-        screen.getByRole('button', { name: 'Delete trip' }).props.accessibilityState.disabled,
-      ).toBe(false);
+      expect(await offersAction('Delete trip')).toBe(true);
       expect(deleteMock).toHaveBeenCalledTimes(1);
     });
 
@@ -762,7 +768,8 @@ describe('deleting', () => {
       expect(screen).toHavePathname('/trips/old');
       expect(getMock).toHaveBeenCalledTimes(1);
       // No second DELETE is offered while the state is unknown.
-      expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull();
+      expect(await offersAction('Edit trip')).toBe(true);
+      expect(await offersAction('Delete trip')).toBe(false);
 
       await fireEvent.press(screen.getByRole('button', { name: 'Check again' }));
       await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
@@ -796,12 +803,11 @@ describe('deleting', () => {
     await openDetails();
     await deleteAndConfirm();
     expect(await screen.findByText('Deleting this trip...')).toBeTruthy();
-    expect(
-      screen.getByRole('button', { name: 'Edit trip' }).props.accessibilityState.disabled,
-    ).toBe(true);
-    const button = screen.getByRole('button', { name: 'Delete trip' });
+    // Every trip action is behind the one button.
+    const button = actionTrigger('Delete trip');
     expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: true });
     await fireEvent.press(button);
+    expect(screen.queryByTestId('menu-modal')).toBeNull();
     expect(screen.queryByTestId('alert-dialog')).toBeNull();
     expect(deleteMock).toHaveBeenCalledTimes(1);
   });
@@ -819,7 +825,7 @@ describe('the reminder about an uncertain delete', () => {
     deleteMock.mockReturnValue(new Promise((_, reject) => (fail = reject)));
     await renderRouter(routes, { initialUrl: '/trips/old' });
     await screen.findByRole('header', { name: 'Old souks' });
-    await fireEvent.press(screen.getByRole('button', { name: 'Delete trip' }));
+    await chooseAction('Delete trip');
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Delete trip' }));
     await screen.findByText('Deleting this trip...');
@@ -885,7 +891,8 @@ describe('the reminder about an uncertain delete', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Keep using this trip' }));
     await gone(title);
     deleteMock.mockResolvedValue(undefined);
-    await fireEvent.press(await screen.findByRole('button', { name: 'Delete trip' }));
+    await screen.findByRole('button', { name: 'Trip actions' });
+    await chooseAction('Delete trip');
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Delete trip' }));
     expect(await screen.findByText('Trip deleted')).toBeTruthy();
@@ -921,10 +928,10 @@ describe('verifying the trip before saving', () => {
     let answer!: (trip: TripDto) => void;
     await renderRouter(routes, { initialUrl: '/' });
     await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
-    await screen.findByRole('button', { name: 'Edit trip' });
+    await screen.findByRole('button', { name: 'Trip actions' });
     expect(getMock).not.toHaveBeenCalled();
     getMock.mockReturnValue(new Promise<TripDto>((resolve) => (answer = resolve)));
-    await fireEvent.press(screen.getByRole('button', { name: 'Edit trip' }));
+    await chooseAction('Edit trip');
     await screen.findByLabelText('Trip name');
 
     // The form is there at once, from the cache...
@@ -948,9 +955,9 @@ describe('verifying the trip before saving', () => {
     let answer!: (trip: TripDto) => void;
     await renderRouter(routes, { initialUrl: '/' });
     await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
-    await screen.findByRole('button', { name: 'Edit trip' });
+    await screen.findByRole('button', { name: 'Trip actions' });
     getMock.mockReturnValue(new Promise<TripDto>((resolve) => (answer = resolve)));
-    await fireEvent.press(screen.getByRole('button', { name: 'Edit trip' }));
+    await chooseAction('Edit trip');
     await screen.findByLabelText('Trip name');
     await fireEvent.changeText(field('Trip name'), 'Mine');
 
@@ -974,9 +981,9 @@ describe('verifying the trip before saving', () => {
     let answer!: (trip: TripDto) => void;
     await renderRouter(routes, { initialUrl: '/' });
     await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
-    await screen.findByRole('button', { name: 'Edit trip' });
+    await screen.findByRole('button', { name: 'Trip actions' });
     getMock.mockReturnValue(new Promise<TripDto>((resolve) => (answer = resolve)));
-    await fireEvent.press(screen.getByRole('button', { name: 'Edit trip' }));
+    await chooseAction('Edit trip');
     await screen.findByLabelText('Trip name');
     await fireEvent.changeText(field('Trip name'), 'Same as theirs');
     await act(async () => answer({ ...base, name: 'Same as theirs' }));
@@ -987,9 +994,9 @@ describe('verifying the trip before saving', () => {
   it('a failed check says so with Retry, and saving stays off until a check works', async () => {
     await renderRouter(routes, { initialUrl: '/' });
     await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
-    await screen.findByRole('button', { name: 'Edit trip' });
+    await screen.findByRole('button', { name: 'Trip actions' });
     getMock.mockRejectedValue(http(500));
-    await fireEvent.press(screen.getByRole('button', { name: 'Edit trip' }));
+    await chooseAction('Edit trip');
     await screen.findByLabelText('Trip name');
     expect(await screen.findByText(/We couldn't check for the latest version/)).toBeTruthy();
     expect(field('Trip name').props.value).toBe('Old souks'); // the form is still usable
@@ -1010,9 +1017,9 @@ describe('verifying the trip before saving', () => {
     async (status) => {
       await renderRouter(routes, { initialUrl: '/' });
       await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
-      await screen.findByRole('button', { name: 'Edit trip' });
+      await screen.findByRole('button', { name: 'Trip actions' });
       getMock.mockRejectedValue(http(status));
-      await fireEvent.press(screen.getByRole('button', { name: 'Edit trip' }));
+      await chooseAction('Edit trip');
       await screen.findByLabelText('Trip name');
       expect(await screen.findByText(/This trip is no longer accessible to you/)).toBeTruthy();
       expect(screen.queryByText(/was deleted/i)).toBeNull();
@@ -1034,9 +1041,9 @@ describe('verifying the trip before saving', () => {
   it('with nothing typed, the way back from the inaccessible state leaves at once', async () => {
     await renderRouter(routes, { initialUrl: '/' });
     await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
-    await screen.findByRole('button', { name: 'Edit trip' });
+    await screen.findByRole('button', { name: 'Trip actions' });
     getMock.mockRejectedValue(http(404));
-    await fireEvent.press(screen.getByRole('button', { name: 'Edit trip' }));
+    await chooseAction('Edit trip');
     await screen.findByText(/This trip is no longer accessible to you/);
     await fireEvent.press(screen.getByRole('button', { name: 'Back to My Trips' }));
     expect(screen.queryByText('Discard changes?')).toBeNull();

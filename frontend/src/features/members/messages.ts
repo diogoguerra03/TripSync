@@ -53,12 +53,12 @@ export const REVOKE_CANCEL_LABEL = 'Keep invitation';
 export const revokeConfirmDescription = (invitee: string) =>
   `${invitee} will no longer be able to join with this invitation.`;
 
-/** Spoken names of the row buttons (the visible text stays "Resend" and "Revoke"). */
+/** Spoken names of the menu items (their visible text is only "Resend" and "Revoke"). */
 export const resendLabel = (invitee: string) => `Resend invitation to ${invitee}`;
 export const revokeLabel = (invitee: string) => `Revoke invitation for ${invitee}`;
-export const resendHint = (invitee: string) =>
-  `Records another send of the invitation to ${invitee}`;
-export const revokeHint = (invitee: string) => `Revokes the invitation to ${invitee}`;
+/** The overflow buttons of the rows. */
+export const invitationActionsLabel = (invitee: string) => `Invitation actions for ${invitee}`;
+export const memberActionsLabel = (name: string) => `Member actions for ${name}`;
 
 /** The Invite dialog. */
 export const INVITE_CHECKING_MESSAGE = 'Checking whether the invitation was created...';

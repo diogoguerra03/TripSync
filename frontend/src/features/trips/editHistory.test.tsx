@@ -25,6 +25,7 @@ import TripLayout, { unstable_settings as tripSettings } from '@/app/(tabs)/trip
 import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
 import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
+import { chooseAction } from '@/features/trips/menuActions.testkit';
 
 /**
  * The Edit dialog left by something other than its own buttons or the (locked) tab bar, in the real
@@ -152,7 +153,8 @@ afterEach(async () => {
 
 async function openEdit(text?: string) {
   await renderRouter(routes, { initialUrl: '/trips/old' });
-  await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+  await screen.findByRole('button', { name: 'Trip actions' });
+  await chooseAction('Edit trip');
   const input = await screen.findByLabelText('Trip name');
   if (text !== undefined) await fireEvent.changeText(input, text);
   await verified();

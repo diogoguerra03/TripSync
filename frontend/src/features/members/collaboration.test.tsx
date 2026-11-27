@@ -46,10 +46,11 @@ import {
   PERMISSION_CHANGED_MESSAGE,
   RESEND_FAILED_TITLE,
   resendLabel,
-  revokeHint,
   revokeLabel,
   STILL_NO_ACCESS_MESSAGE,
 } from './messages';
+
+import { chooseAction, offersAction, openActionMenu } from '@/features/trips/menuActions.testkit';
 
 /**
  * Real expo-router, root navigator, trip stack, details page and Invite dialog. Only the network
@@ -205,9 +206,11 @@ afterEach(async () => {
 });
 
 async function openDetails() {
-  await renderRouter(routes, { initialUrl: '/trips/t1' });
+  await renderRouter(routes, { initialUrl: '/trips/t1?section=members' });
   await screen.findByRole('header', { name: 'Spring in Lisbon' });
 }
+/** The overflow buttons of the invitation rows: one per row that can still be acted on. */
+const rowMenus = () => screen.queryAllByRole('button', { name: /^Invitation actions for / });
 const btn = (name: string) => screen.getByRole('button', { name });
 const dialog = () => within(screen.getByTestId('alert-dialog'));
 const behind = { includeHiddenElements: true };
@@ -250,8 +253,8 @@ describe('owner and member', () => {
     await openDetails();
     expect(await screen.findByText('cy@example.com')).toBeTruthy();
     expect(btn('Invite')).toBeTruthy();
-    expect(btn(resendLabel('cy@example.com'))).toBeTruthy();
-    expect(btn(revokeLabel('cy@example.com'))).toBeTruthy();
+    expect(await offersAction(resendLabel('cy@example.com'))).toBe(true);
+    expect(await offersAction(revokeLabel('cy@example.com'))).toBe(true);
     // The filter tab and the row's status badge both say it, in words.
     expect(screen.getAllByText('Pending')).toHaveLength(2);
     expect(invitationsMock).toHaveBeenCalledWith('t1', 'PENDING', expect.anything(), 'user-1');
@@ -263,8 +266,9 @@ describe('owner and member', () => {
     expect(await screen.findByText('Ana')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
     expect(screen.queryByText('Invitations')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Resend invitation/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit trip' })).toBeNull();
+    expect(rowMenus()).toHaveLength(0);
+    expect(await offersAction('Leave trip')).toBe(true);
+    expect(await offersAction('Edit trip')).toBe(false);
     expect(invitationsMock).not.toHaveBeenCalled();
   });
 
@@ -300,12 +304,15 @@ describe('invitation filter', () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
     // The server's status decides: the two PENDING rows are open, EXPIRED, REVOKED, ACCEPTED are not.
-    expect(screen.getAllByRole('button', { name: /^Resend invitation/ })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: /^Revoke invitation for/ })).toHaveLength(2);
+    expect(rowMenus()).toHaveLength(2);
+    expect(await offersAction(resendLabel('cy@example.com'))).toBe(true);
+    expect(await offersAction(revokeLabel('cy@example.com'))).toBe(true);
     // Distinguishable by invitee, with the visible text unchanged.
-    expect(btn(resendLabel('gu@example.com'))).toBeTruthy();
-    expect(btn(revokeLabel('gu@example.com'))).toBeTruthy();
-    expect(screen.getAllByText('Resend')).toHaveLength(2);
+    expect(await offersAction(resendLabel('gu@example.com'))).toBe(true);
+    expect(await offersAction(revokeLabel('gu@example.com'))).toBe(true);
+    await openActionMenu(resendLabel('gu@example.com'));
+    expect(screen.getByText('Resend')).toBeTruthy();
+    expect(screen.getByText('Revoke')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'All' }).props.accessibilityState.selected).toBe(true);
   });
 
@@ -314,8 +321,8 @@ describe('invitation filter', () => {
     invitations = [inv('i5', 'gu@example.com', 'PENDING', { expiresAt: '2020-01-01T00:00:00Z' })];
     await openDetails();
     await screen.findByText('gu@example.com');
-    expect(btn(resendLabel('gu@example.com'))).toBeTruthy();
-    expect(btn(revokeLabel('gu@example.com'))).toBeTruthy();
+    expect(await offersAction(resendLabel('gu@example.com'))).toBe(true);
+    expect(await offersAction(revokeLabel('gu@example.com'))).toBe(true);
     expect(screen.queryByText('Expired')).toBeNull();
   });
 
@@ -325,20 +332,23 @@ describe('invitation filter', () => {
     await fireEvent.press(await screen.findByRole('tab', { name: 'All' }));
     await screen.findByText('di@example.com');
     expect(screen.getAllByText('Expired').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /^Resend invitation/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Revoke invitation for/ })).toBeNull();
+    expect(rowMenus()).toHaveLength(0);
   });
 
   it('the row buttons have one distinguishable name per invitee', async () => {
     invitations = [inv('i1', 'cy@example.com', 'PENDING'), inv('i2', 'di@example.com', 'PENDING')];
     await openDetails();
     await screen.findByText('di@example.com');
-    const names = [...screen.getAllByRole('button', { name: /^(Resend|Revoke) invitation/ })].map(
-      (b) => b.props.accessibilityLabel,
-    );
-    expect(names).toHaveLength(4);
-    expect(new Set(names).size).toBe(4);
-    expect(screen.getAllByText('Revoke')).toHaveLength(2);
+    const names = rowMenus().map((b) => b.props.accessibilityLabel);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    // Nothing is offered until a row's menu is opened, and then only that row's actions.
+    expect(screen.queryByText('Revoke')).toBeNull();
+    await openActionMenu(revokeLabel('di@example.com'));
+    expect(screen.getByRole('menuitem' as never, { name: revokeLabel('di@example.com') }));
+    expect(
+      screen.queryByRole('menuitem' as never, { name: revokeLabel('cy@example.com') }),
+    ).toBeNull();
   });
 
   it('shows dates, and the recorded send only when it differs from the creation', async () => {
@@ -380,7 +390,7 @@ describe('revoke', () => {
   it('asks first; Keep invitation sends nothing', async () => {
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await chooseAction(revokeLabel('cy@example.com'));
     expect(await screen.findByText('Revoke this invitation?')).toBeTruthy();
     await fireEvent.press(dialog().getByRole('button', { name: 'Keep invitation' }));
     expect(revokeMock).not.toHaveBeenCalled();
@@ -392,7 +402,7 @@ describe('revoke', () => {
     });
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await chooseAction(revokeLabel('cy@example.com'));
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
     expect(await screen.findByText('Invitation revoked.')).toBeTruthy();
@@ -409,7 +419,7 @@ describe('revoke', () => {
     });
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await chooseAction(revokeLabel('cy@example.com'));
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
     expect(await screen.findByText('That invitation can no longer be changed.')).toBeTruthy();
@@ -422,7 +432,7 @@ describe('revoke', () => {
     await openDetails();
     await screen.findByText('cy@example.com');
     const tripReads = getTripMock.mock.calls.length;
-    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await chooseAction(revokeLabel('cy@example.com'));
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
     expect(await screen.findByText(/That invitation could not be found/)).toBeTruthy();
@@ -434,7 +444,7 @@ describe('revoke', () => {
     await openDetails();
     await screen.findByText('cy@example.com');
     const reads = invitationsMock.mock.calls.length;
-    await fireEvent.press(btn(revokeLabel('cy@example.com')));
+    await chooseAction(revokeLabel('cy@example.com'));
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
     expect(await screen.findByText(/couldn't confirm the invitation was revoked/)).toBeTruthy();
@@ -453,7 +463,7 @@ describe('resend', () => {
     });
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     expect(await screen.findByText(INVITE_RESEND_RECORDED_MESSAGE)).toBeTruthy();
     expect(resendMock).toHaveBeenCalledTimes(1);
     expect(resendMock).toHaveBeenCalledWith('t1', 'i1', undefined, 'user-1');
@@ -464,7 +474,7 @@ describe('resend', () => {
     resendMock.mockRejectedValue(http(429, 'resend_cooldown', 42));
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     expect(
       await screen.findByText(
         'Please wait before resending this invitation. Try again in 42 seconds.',
@@ -473,7 +483,7 @@ describe('resend', () => {
     expect(await screen.findByText(RESEND_FAILED_TITLE)).toBeTruthy();
     expect(resendMock).toHaveBeenCalledTimes(1);
     // The server stays the authority: the button is usable again straight away.
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     await waitFor(() => expect(resendMock).toHaveBeenCalledTimes(2));
   });
 
@@ -481,7 +491,7 @@ describe('resend', () => {
     resendMock.mockRejectedValue(http(429, 'hourly_limit_reached', 1500));
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     expect(await screen.findByText(/Try again in 25 minutes\./)).toBeTruthy();
   });
 
@@ -492,7 +502,7 @@ describe('resend', () => {
     });
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     expect(await screen.findByText('That invitation can no longer be changed.')).toBeTruthy();
     expect(await screen.findByText('No pending invitations')).toBeTruthy();
   });
@@ -501,14 +511,22 @@ describe('resend', () => {
     resendMock.mockRejectedValue(new ApiError('timeout', 0, 'x'));
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     expect(await screen.findByText(/couldn't confirm the send was recorded/)).toBeTruthy();
     expect(resendMock).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('user-bound invitations', () => {
-  const resendButtons = () => screen.queryAllByRole('button', { name: /^Resend invitation/ });
+  /** Which of the rows' menus offer Resend. */
+  async function resendable() {
+    const offered: string[] = [];
+    for (const row of rowMenus()) {
+      const invitee = String(row.props.accessibilityLabel).replace('Invitation actions for ', '');
+      if (await offersAction(resendLabel(invitee))) offered.push(invitee);
+    }
+    return offered;
+  }
   /** Nothing on screen or spoken may be a placeholder for a missing identity. */
   const expectNoPlaceholders = () => {
     expect(screen.queryByText(/\bnull\b|\bundefined\b|^@?$/)).toBeNull();
@@ -519,8 +537,9 @@ describe('user-bound invitations', () => {
     invitations = [userInv('u1', 'dee.d', 'PENDING')];
     await openDetails();
     expect(await screen.findByText('@dee.d')).toBeTruthy();
-    expect(btn(revokeLabel('@dee.d'))).toBeTruthy();
-    expect(resendButtons()).toHaveLength(0);
+    expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
+    expect(await resendable()).toEqual([]);
+    await openActionMenu(revokeLabel('@dee.d'));
     expect(screen.queryByText('Resend')).toBeNull();
     expect(screen.queryByText(/@example\.com/)).toBeNull();
     expectNoPlaceholders();
@@ -530,10 +549,8 @@ describe('user-bound invitations', () => {
     invitations = [userInv('u1', null, 'PENDING')];
     await openDetails();
     expect(await screen.findByText('TripSync user')).toBeTruthy();
-    expect(btn(revokeLabel('TripSync user')).props.accessibilityHint).toBe(
-      revokeHint('TripSync user'),
-    );
-    expect(resendButtons()).toHaveLength(0);
+    expect(await offersAction(revokeLabel('TripSync user'))).toBe(true);
+    expect(await resendable()).toEqual([]);
     expectNoPlaceholders();
   });
 
@@ -552,9 +569,9 @@ describe('user-bound invitations', () => {
     expect(await screen.findByText('@eli')).toBeTruthy();
     expect(screen.getByText('@dee.d')).toBeTruthy();
     expect(screen.getByText('cy@example.com')).toBeTruthy();
-    expect(resendButtons()).toHaveLength(1);
-    expect(btn(resendLabel('cy@example.com'))).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /^Revoke invitation for/ })).toHaveLength(2);
+    expect(rowMenus()).toHaveLength(2);
+    expect(await resendable()).toEqual(['cy@example.com']);
+    expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
     expectNoPlaceholders();
   });
 
@@ -584,7 +601,7 @@ describe('user-bound invitations', () => {
     });
     await openDetails();
     await screen.findByText('@dee.d');
-    await fireEvent.press(btn(revokeLabel('@dee.d')));
+    await chooseAction(revokeLabel('@dee.d'));
     await screen.findByTestId('alert-dialog');
     expect(
       dialog().getByText('@dee.d will no longer be able to join with this invitation.'),
@@ -601,10 +618,11 @@ describe('user-bound invitations', () => {
     });
     await openDetails();
     await screen.findByText('cy@example.com');
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     expect(await screen.findByText("Resend isn't available for this invitation.")).toBeTruthy();
     expect(await screen.findByText('@dee.d')).toBeTruthy();
-    expect(resendButtons()).toHaveLength(0);
+    expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
+    expect(await resendable()).toEqual([]);
     expect(resendMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
   });
@@ -617,12 +635,11 @@ describe('losing access while the page is open', () => {
     await screen.findByText('cy@example.com');
     const tripReads = getTripMock.mock.calls.length;
     getTripMock.mockImplementation(async () => ({ ...trip, role: 'MEMBER' }));
-    await fireEvent.press(btn(resendLabel('cy@example.com')));
+    await chooseAction(resendLabel('cy@example.com'));
     expect(await screen.findByText('Permissions changed')).toBeTruthy();
     expect(screen.getAllByText(/Your role on this trip has changed/).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull());
-    expect(screen.queryByRole('button', { name: /^Resend invitation/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Revoke invitation for/ })).toBeNull();
+    expect(rowMenus()).toHaveLength(0);
     await waitFor(() => expect(getTripMock.mock.calls.length).toBeGreaterThan(tripReads));
     // The members stay visible, read-only.
     expect(screen.getByText('Ana')).toBeTruthy();
@@ -991,8 +1008,8 @@ describe('Invite dialog', () => {
       expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
       expect(screen).toHavePathname('/trips/t1');
       expect(await screen.findByText('@dee.d')).toBeTruthy();
-      expect(btn(revokeLabel('@dee.d'))).toBeTruthy();
-      expect(screen.queryByRole('button', { name: resendLabel('@dee.d') })).toBeNull();
+      expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
+      expect(await offersAction(resendLabel('@dee.d'))).toBe(false);
     });
 
     it('typing looks nothing up and the username is never logged', async () => {

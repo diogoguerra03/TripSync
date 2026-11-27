@@ -35,6 +35,14 @@ import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
 import { tripKeys } from './useTrips';
 
+import {
+  actionTrigger,
+  chooseAction,
+  offersAction,
+  queryActionTrigger,
+  triggerNameFor,
+} from './menuActions.testkit';
+
 /**
  * Removing a member, leaving and handing over a trip, with the real router, My Trips, details page and caches.
  * Only the network and the session are stand-ins.
@@ -81,6 +89,7 @@ jest.mock('@/api/trips', () => ({
   deleteTrip: jest.fn(),
 }));
 
+const hidden = { includeHiddenElements: true };
 const listMock = listTrips as jest.Mock;
 const getMock = getTrip as jest.Mock;
 const membersMock = listMembers as jest.Mock;
@@ -185,10 +194,23 @@ async function openTrip() {
   await renderRouter(routes, { initialUrl: '/' });
   await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
   await screen.findByRole('header', { name: 'Old souks' });
+  await openMembers();
+}
+async function openMembers() {
+  await fireEvent.press(screen.getByRole('tab', { name: 'Members' }));
   await screen.findByText('Bo');
 }
+/** Starts an action the way the page offers it: a button, or an item of an overflow menu. */
+async function start(action: string) {
+  if (triggerNameFor(action)) await chooseAction(action);
+  else await fireEvent.press(button(action));
+}
+const disabled = (action: string) =>
+  (triggerNameFor(action) ? actionTrigger(action) : button(action)).props.accessibilityState
+    .disabled;
+const memberMenus = () => screen.queryAllByRole('button', { name: /^Member actions for / });
 async function pressAndConfirm(trigger: string, confirmLabel: string) {
-  await fireEvent.press(button(trigger));
+  await start(trigger);
   await screen.findByTestId('alert-dialog');
   await fireEvent.press(dialog().getByRole('button', { name: confirmLabel }));
 }
@@ -207,18 +229,18 @@ describe('the owner', () => {
 
   it('has Remove beside each member only, and no Leave trip', async () => {
     await openTrip();
-    expect(button('Remove Bo from the trip')).toBeTruthy();
-    expect(button('Remove Cy from the trip')).toBeTruthy();
-    expect(noButton('Remove Ana from the trip')).toBeNull();
-    expect(screen.getAllByText('Remove')).toHaveLength(2);
-    expect(noButton('Leave trip')).toBeNull();
+    expect(await offersAction('Remove Bo from the trip')).toBe(true);
+    expect(await offersAction('Remove Cy from the trip')).toBe(true);
+    expect(queryActionTrigger('Remove Ana from the trip')).toBeNull();
+    expect(memberMenus()).toHaveLength(2);
+    expect(await offersAction('Leave trip')).toBe(false);
     expect(screen.queryByText('Leave trip')).toBeNull();
-    expect(button('Delete trip')).toBeTruthy();
+    expect(await offersAction('Delete trip')).toBe(true);
   });
 
   it('is asked first; Cancel sends nothing', async () => {
     await openTrip();
-    await fireEvent.press(button('Remove Bo from the trip'));
+    await start('Remove Bo from the trip');
     expect(await screen.findByText('Remove member?')).toBeTruthy();
     expect(
       dialog().getByText(
@@ -240,7 +262,7 @@ describe('the owner', () => {
     expect(removeMock).toHaveBeenCalledWith('old', 'user-2', undefined, 'user-1');
     // Not before the server says so, and nothing else can be removed meanwhile.
     expect(screen.getByText('Bo')).toBeTruthy();
-    expect(button('Remove Cy from the trip').props.accessibilityState.disabled).toBe(true);
+    expect(disabled('Remove Cy from the trip')).toBe(true);
 
     members = members.filter((m) => m.userId !== 'user-2');
     await act(async () => answer.resolve());
@@ -306,15 +328,16 @@ describe('a member', () => {
 
   it('has Leave trip and no owner controls', async () => {
     await openTrip();
-    expect(button('Leave trip')).toBeTruthy();
-    expect(noButton(/^Remove /)).toBeNull();
-    expect(noButton('Delete trip')).toBeNull();
+    expect(await offersAction('Leave trip')).toBe(true);
+    expect(memberMenus()).toHaveLength(0);
+    expect(await offersAction('Delete trip')).toBe(false);
+    expect(await offersAction('Edit trip')).toBe(false);
     expect(noButton('Invite')).toBeNull();
   });
 
   it('is asked first; Cancel sends nothing', async () => {
     await openTrip();
-    await fireEvent.press(button('Leave trip'));
+    await start('Leave trip');
     expect(await screen.findByText('Leave this trip?')).toBeTruthy();
     expect(
       dialog().getByText(
@@ -355,7 +378,7 @@ describe('a member', () => {
     await leaveAndConfirm();
     expect(await screen.findByText('Leaving this trip...')).toBeTruthy();
     const reads = [getMock.mock.calls.length, membersMock.mock.calls.length];
-    expect(button('Leave trip').props.accessibilityState.disabled).toBe(true);
+    expect(disabled('Leave trip')).toBe(true);
     // The server has already let go: any read now would answer "no access".
     gone();
     await act(async () => {
@@ -382,10 +405,10 @@ describe('a member', () => {
     await leaveAndConfirm();
     expect(await screen.findByText(text)).toBeTruthy();
     expect(screen).toHavePathname('/trips/old');
-    expect(screen.getByText('Mint tea and spices.')).toBeTruthy();
+    expect(screen.getByText('Mint tea and spices.', hidden)).toBeTruthy();
     expect(screen.queryByText('You left the trip')).toBeNull();
     expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
-    await waitFor(() => expect(button('Leave trip').props.accessibilityState.disabled).toBeFalsy());
+    await waitFor(() => expect(disabled('Leave trip')).toBeFalsy());
   });
 
   it('a problem is not shown again on the next visit', async () => {
@@ -395,16 +418,15 @@ describe('a member', () => {
     await screen.findByText("The trip owner can't leave the trip.");
     await act(async () => router.navigate('/'));
     await act(async () => router.navigate('/trips/old'));
-    await screen.findByText('Mint tea and spices.');
+    await screen.findByText('Mint tea and spices.', hidden);
     expect(screen.queryByText("The trip owner can't leave the trip.")).toBeNull();
   });
 
   it('pressing twice asks once and sends once', async () => {
     leaveMock.mockImplementation(async () => gone());
     await openTrip();
-    const trigger = button('Leave trip');
-    await fireEvent.press(trigger);
-    await fireEvent.press(trigger);
+    await start('Leave trip');
+    await start('Leave trip');
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Leave trip' }));
     await screen.findByText('You left the trip');
@@ -414,7 +436,7 @@ describe('a member', () => {
 
   it('a question left open across an account change sends nothing', async () => {
     await openTrip();
-    await fireEvent.press(button('Leave trip'));
+    await start('Leave trip');
     await screen.findByTestId('alert-dialog');
     await switchUser('user-1');
     const confirmButton = screen.queryByTestId('alert-dialog');
@@ -437,8 +459,8 @@ describe('a member', () => {
     });
     await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
     expect(await screen.findByText('Mint tea and spices.')).toBeTruthy();
-    expect(await screen.findByText('Bo')).toBeTruthy();
-    expect(button('Leave trip').props.accessibilityState.disabled).toBeFalsy();
+    await openMembers();
+    expect(disabled('Leave trip')).toBeFalsy();
   });
 
   it('when neither the answer nor the check arrives, nothing is claimed', async () => {
@@ -516,32 +538,41 @@ describe('transferring ownership', () => {
   };
   const refusal = (status: number, code?: string) =>
     new ApiError('http', status, 'RAW SERVER TEXT', { code, detail: 'RAW SERVER TEXT' });
-  const expectOwnerPage = () => {
-    expect(button(TRIGGER)).toBeTruthy();
-    expect(button('Remove Bo from the trip')).toBeTruthy();
-    expect(button('Delete trip')).toBeTruthy();
+  /** What shows on the page itself (safe to wait for). */
+  const ownerRows = () => {
+    expect(actionTrigger(TRIGGER)).toBeTruthy();
     expect(button('Invite')).toBeTruthy();
-    expect(noButton('Leave trip')).toBeNull();
     expect(roster()).toEqual(before);
   };
-  const expectMemberPage = () => {
+  /** And what the menus offer. */
+  const expectOwnerPage = async () => {
+    ownerRows();
+    expect(await offersAction(TRIGGER)).toBe(true);
+    expect(await offersAction('Remove Bo from the trip')).toBe(true);
+    expect(await offersAction('Delete trip')).toBe(true);
+    expect(await offersAction('Leave trip')).toBe(false);
+  };
+  const memberRows = () => {
     expect(roster()).toEqual(after);
     expect(screen.getByText('3 members')).toBeTruthy();
-    expect(noButton(/^Transfer ownership/)).toBeNull();
-    expect(noButton(/^Remove /)).toBeNull();
-    expect(noButton('Delete trip')).toBeNull();
-    expect(noButton('Edit trip')).toBeNull();
+    expect(memberMenus()).toHaveLength(0);
     expect(noButton('Invite')).toBeNull();
     expect(screen.queryByRole('header', { name: 'Invitations' })).toBeNull();
-    expect(button('Leave trip').props.accessibilityState.disabled).toBeFalsy();
+    expect(disabled('Leave trip')).toBeFalsy();
+  };
+  const expectMemberPage = async () => {
+    await waitFor(memberRows);
+    expect(await offersAction('Delete trip')).toBe(false);
+    expect(await offersAction('Edit trip')).toBe(false);
+    expect(await offersAction('Leave trip')).toBe(true);
   };
 
   it('is offered to the owner beside each member only', async () => {
     await openTrip();
-    expect(button(TRIGGER)).toBeTruthy();
-    expect(button('Transfer ownership to Cy')).toBeTruthy();
-    expect(noButton('Transfer ownership to Ana')).toBeNull();
-    expect(screen.getAllByText('Transfer ownership')).toHaveLength(2);
+    expect(await offersAction(TRIGGER)).toBe(true);
+    expect(await offersAction('Transfer ownership to Cy')).toBe(true);
+    expect(queryActionTrigger('Transfer ownership to Ana')).toBeNull();
+    expect(memberMenus()).toHaveLength(2);
     expect(screen.getByRole('header', { name: 'Invitations' })).toBeTruthy();
   });
 
@@ -549,12 +580,12 @@ describe('transferring ownership', () => {
     mockUserId = 'user-2';
     server = [joined];
     await openTrip();
-    expect(noButton(/^Transfer ownership/)).toBeNull();
+    expect(memberMenus()).toHaveLength(0);
   });
 
   it('is asked first, naming the member; Cancel changes nothing', async () => {
     await openTrip();
-    await fireEvent.press(button(TRIGGER));
+    await start(TRIGGER);
     expect(await screen.findByText('Transfer ownership?')).toBeTruthy();
     expect(
       dialog().getByText(
@@ -564,7 +595,7 @@ describe('transferring ownership', () => {
     expect(screen.queryByText(/user-2/)).toBeNull();
     await fireEvent.press(dialog().getByRole('button', { name: 'Cancel' }));
     expect(transferMock).not.toHaveBeenCalled();
-    expectOwnerPage();
+    await expectOwnerPage();
   });
 
   it('sends once, and no other owner action can start meanwhile', async () => {
@@ -585,13 +616,13 @@ describe('transferring ownership', () => {
       'Delete trip',
       'Invite',
     ]) {
-      expect(button(name).props.accessibilityState.disabled).toBe(true);
+      expect(disabled(name)).toBe(true);
     }
     commit();
     await act(async () => answer.resolve());
     expect(await screen.findByText('Ownership transferred.')).toBeTruthy();
     // And nothing stays held back afterwards.
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
   });
 
   it('a refused transfer gives the page its actions back', async () => {
@@ -600,7 +631,7 @@ describe('transferring ownership', () => {
     await transferToBo();
     await screen.findByText(/The trip changed while you were working/);
     for (const name of [TRIGGER, 'Edit trip', 'Delete trip', 'Invite']) {
-      expect(button(name).props.accessibilityState.disabled).toBeFalsy();
+      expect(disabled(name)).toBeFalsy();
     }
   });
 
@@ -609,8 +640,7 @@ describe('transferring ownership', () => {
     await openTrip();
     await transferToBo();
     await screen.findByText('Your role on this trip has changed.');
-    await waitFor(() => expect(noButton(/^Transfer ownership/)).toBeNull());
-    expect(noButton(/^Remove /)).toBeNull();
+    await waitFor(() => expect(memberMenus()).toHaveLength(0));
     expect(noButton('Invite')).toBeNull();
   });
 
@@ -623,7 +653,7 @@ describe('transferring ownership', () => {
     await transferToBo();
 
     expect(await screen.findByText('Ownership transferred.')).toBeTruthy();
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
     expect(getMock.mock.calls.length).toBeGreaterThan(reads[0]);
     expect(membersMock.mock.calls.length).toBeGreaterThan(reads[1]);
     // The owner-only list is dropped, never asked for as a member (which would be refused).
@@ -647,7 +677,7 @@ describe('transferring ownership', () => {
     await openTrip();
     await transferToBo();
     await screen.findByText('Ownership transferred.');
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
   });
 
   it('then lets the former owner leave', async () => {
@@ -657,7 +687,7 @@ describe('transferring ownership', () => {
     });
     await openTrip();
     await transferToBo();
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
     await pressAndConfirm('Leave trip', 'Leave trip');
     expect(await screen.findByText('You left the trip')).toBeTruthy();
     expect(leaveMock).toHaveBeenCalledWith('old', undefined, 'user-1');
@@ -678,7 +708,7 @@ describe('transferring ownership', () => {
     expect(screen.queryByText('Ownership transferred.')).toBeNull();
     expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
     await waitFor(() => expect(membersMock.mock.calls.length).toBeGreaterThan(reads));
-    expectOwnerPage();
+    await expectOwnerPage();
   });
 
   const STILL_OWNER = /couldn't confirm the transfer\. You're still the owner right now/;
@@ -699,7 +729,7 @@ describe('transferring ownership', () => {
       expect(transferMock).toHaveBeenCalledTimes(1);
       expect(getMock.mock.calls.length).toBeGreaterThan(reads[0]);
       await waitFor(() => expect(membersMock.mock.calls.length).toBeGreaterThan(reads[1]));
-      expectOwnerPage();
+      await expectOwnerPage();
     },
   );
 
@@ -713,7 +743,7 @@ describe('transferring ownership', () => {
     expect(await screen.findByText('Ownership transferred.')).toBeTruthy();
     expect(screen.queryByText('Transfer not confirmed')).toBeNull();
     expect(transferMock).toHaveBeenCalledTimes(1);
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
   });
 
   it('when the check fails too, nothing is claimed, not even a refresh', async () => {
@@ -730,7 +760,7 @@ describe('transferring ownership', () => {
     expect(screen.queryByText(STILL_OWNER)).toBeNull();
     expect(screen.queryByText('Ownership transferred.')).toBeNull();
     expect(screen.queryByText('Ownership not transferred')).toBeNull();
-    expect(button(TRIGGER).props.accessibilityState.disabled).toBeFalsy();
+    expect(disabled(TRIGGER)).toBeFalsy();
   });
 
   it.each([
@@ -757,7 +787,7 @@ describe('transferring ownership', () => {
 
       expect(await screen.findByText(message)).toBeTruthy();
       expect(screen.queryByText('Permissions changed')).toBeNull();
-      await waitFor(() => expectMemberPage());
+      await expectMemberPage();
     },
   );
 
@@ -767,16 +797,17 @@ describe('transferring ownership', () => {
     await openTrip();
     await pressAndConfirm('Remove Bo from the trip', 'Remove member');
     for (const name of [TRIGGER, 'Transfer ownership to Cy']) {
-      expect(button(name).props.accessibilityState.disabled).toBe(true);
+      expect(disabled(name)).toBe(true);
     }
-    await fireEvent.press(button('Transfer ownership to Cy'));
+    await fireEvent.press(actionTrigger('Transfer ownership to Cy'));
+    expect(screen.queryByTestId('menu-modal')).toBeNull();
     expect(screen.queryByText('Transfer ownership?')).toBeNull();
     expect(transferMock).not.toHaveBeenCalled();
 
     members = members.filter((m) => m.userId !== 'user-2');
     await act(async () => answer.resolve());
     await screen.findByText('Member removed.');
-    expect(button('Transfer ownership to Cy').props.accessibilityState.disabled).toBeFalsy();
+    expect(disabled('Transfer ownership to Cy')).toBeFalsy();
   });
 
   it.each([
@@ -803,7 +834,7 @@ describe('transferring ownership', () => {
     await openTrip();
     expect(await screen.findByText('then@example.com')).toBeTruthy();
     await transferToBo();
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
 
     // Handed back elsewhere; this device only learns it from the server.
     server = [owned];
@@ -814,8 +845,9 @@ describe('transferring ownership', () => {
       await client.invalidateQueries({ queryKey: memberKeys.list('user-1', 'old'), exact: true });
     });
 
-    await waitFor(() => expectOwnerPage());
-    expect(button('Edit trip').props.accessibilityState.disabled).toBeFalsy();
+    await waitFor(ownerRows);
+    await expectOwnerPage();
+    expect(await offersAction('Edit trip')).toBe(true);
     expect(await screen.findByText('now@example.com')).toBeTruthy();
     expect(screen.queryByText('then@example.com')).toBeNull();
     expect(noButton(/Check again/i)).toBeNull();
@@ -828,7 +860,7 @@ describe('transferring ownership', () => {
       throw refusal(403);
     });
     await pressAndConfirm('Delete trip', 'Delete trip');
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
     expect(client.getQueryState(tripKeys.list('user-1'))?.isInvalidated).toBe(true);
   });
 
@@ -864,8 +896,8 @@ describe('transferring ownership', () => {
     await transferToBo();
     expect(await screen.findByText('That person is no longer a member of this trip.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Bo')).toBeNull());
-    expect(button('Transfer ownership to Cy')).toBeTruthy();
-    expect(button('Delete trip')).toBeTruthy();
+    expect(await offersAction('Transfer ownership to Cy')).toBe(true);
+    expect(await offersAction('Delete trip')).toBe(true);
   });
 
   it('a trip that is gone says so', async () => {
@@ -890,12 +922,12 @@ describe('transferring ownership', () => {
     expect(screen.getByText('Ownership not transferred')).toBeTruthy();
     expect(screen.queryByText('Transfer not confirmed')).toBeNull();
     expect(screen.queryByText('Permissions changed')).toBeNull();
-    await waitFor(() => expectMemberPage());
+    await expectMemberPage();
   });
 
   it('a question left open across an account change sends nothing', async () => {
     await openTrip();
-    await fireEvent.press(button(TRIGGER));
+    await start(TRIGGER);
     await screen.findByTestId('alert-dialog');
     await switchUser('user-2');
     expect(screen.queryByTestId('alert-dialog')).toBeNull();
@@ -935,6 +967,6 @@ describe('transferring ownership', () => {
     expect(client.getQueryData(tripKeys.detail('user-2', 'old'))).toEqual(theirs);
     expect(client.getQueryData(tripKeys.list('user-2'))).toEqual([theirs]);
     expect(client.getQueryData(memberKeys.list('user-2', 'old'))).toEqual(roster2);
-    expect(button('Delete trip').props.accessibilityState.disabled).toBeFalsy();
+    expect(await offersAction('Delete trip')).toBe(true);
   });
 });

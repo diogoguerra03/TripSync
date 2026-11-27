@@ -50,12 +50,14 @@ const DISCARD = {
   description: INVITE_DISCARD_DESCRIPTION,
 };
 
-const detailsHref = (id: string) => `/trips/${encodeURIComponent(id)}` as const;
+const membersHref = (id: string) => `/trips/${encodeURIComponent(id)}?section=members` as const;
 
-/** Back to the trip, or to its page when the dialog was opened directly (reload, deep link). */
+/**
+ * Back to the trip's Members section, where inviting is done. Also when the dialog was opened
+ * directly (reload, deep link): the page below it then names no section yet.
+ */
 function backToDetails(id: string) {
-  if (router.canGoBack()) router.back();
-  else router.replace(detailsHref(id));
+  router.dismissTo(membersHref(id));
 }
 
 /**

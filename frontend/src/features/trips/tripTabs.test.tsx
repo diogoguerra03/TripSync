@@ -24,6 +24,7 @@ import TripLayout, { unstable_settings as tripSettings } from '@/app/(tabs)/trip
 import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
 import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
+import { chooseAction, offersAction } from '@/features/trips/menuActions.testkit';
 
 /**
  * The same routes as the app, with the REAL tab layout and tab bar (not a Slot): trip pages are a
@@ -139,7 +140,7 @@ describe.each([
     expect(await screen.findByLabelText('Trip name')).toBeTruthy();
     expect(screen).toHavePathname('/trips/old/edit');
     expect(screen.getByLabelText('Main navigation', { includeHiddenElements: true })).toBeTruthy();
-    expect(screen.getByText('Summary', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByLabelText('Trip summary', { includeHiddenElements: true })).toBeTruthy();
   });
 
   it('Profile in the bar still works from a trip page, and My Trips goes back to the list', async () => {
@@ -163,7 +164,8 @@ describe.each([
   it('Edit opens the dialog and saving returns to the same trip page', async () => {
     (updateTrip as jest.Mock).mockResolvedValue({ ...trip, name: 'Renamed' });
     await renderRouter(routes, { initialUrl: '/trips/old' });
-    await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+    await screen.findByRole('button', { name: 'Trip actions' });
+    await chooseAction('Edit trip');
     await fireEvent.changeText(await screen.findByLabelText('Trip name'), 'Renamed');
     await waitFor(() => expect(screen.queryByText(/Checking for the latest version/)).toBeNull());
     await fireEvent.press(screen.getByRole('button', { name: 'Save changes' }));
@@ -176,7 +178,8 @@ describe.each([
   it('deleting a trip leads to My Trips with the navigation still in place', async () => {
     (deleteTrip as jest.Mock).mockResolvedValue(undefined);
     await renderRouter(routes, { initialUrl: '/trips/old' });
-    await fireEvent.press(await screen.findByRole('button', { name: 'Delete trip' }));
+    await screen.findByRole('button', { name: 'Trip actions' });
+    await chooseAction('Delete trip');
     const dialog = within(await screen.findByTestId('alert-dialog'));
     await fireEvent.press(dialog.getByRole('button', { name: 'Delete trip' }));
     expect(await screen.findByText('Trip deleted')).toBeTruthy();
@@ -219,7 +222,8 @@ describe.each([
   });
 
   async function confirmDelete() {
-    await fireEvent.press(await screen.findByRole('button', { name: 'Delete trip' }));
+    await screen.findByRole('button', { name: 'Trip actions' });
+    await chooseAction('Delete trip');
     const dialog = within(await screen.findByTestId('alert-dialog'));
     await fireEvent.press(dialog.getByRole('button', { name: 'Delete trip' }));
   }
@@ -243,7 +247,7 @@ describe.each([
         screen.getByText('This trip was not found, or you no longer have access to it.'),
       ).toBeTruthy();
       expect(screen.queryByText(/was deleted|has been deleted/i)).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Edit trip' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Trip actions' })).toBeNull();
       expect(deleteTrip).toHaveBeenCalledTimes(1);
 
       // And there is a visible way out.
@@ -336,7 +340,8 @@ describe.each([
   describe('the Edit dialog blocks the tab bar', () => {
     async function openEdit() {
       await renderRouter(routes, { initialUrl: '/trips/old' });
-      await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+      await screen.findByRole('button', { name: 'Trip actions' });
+      await chooseAction('Edit trip');
       await fireEvent.changeText(await screen.findByLabelText('Trip name'), 'Dirty name');
       await verified();
     }
@@ -370,7 +375,8 @@ describe.each([
 
     it('the bar works again once the dialog is closed', async () => {
       await renderRouter(routes, { initialUrl: '/trips/old' });
-      await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+      await screen.findByRole('button', { name: 'Trip actions' });
+      await chooseAction('Edit trip');
       await screen.findByLabelText('Trip name');
       expect(isLocked('Profile')).toBe(true);
       await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
@@ -424,7 +430,8 @@ describe.each([
       expect(
         (await screen.findAllByText(/We couldn't confirm whether the trip was deleted/)).length,
       ).toBeGreaterThan(0);
-      expect(screen.queryByRole('button', { name: 'Delete trip' })).toBeNull();
+      expect(await offersAction('Edit trip')).toBe(true);
+      expect(await offersAction('Delete trip')).toBe(false);
       // The page shows the state now, so the reminder toast is taken down (the page stays mounted).
       await waitFor(() => expect(screen.queryByText('Delete not confirmed')).toBeNull());
       (getTrip as jest.Mock).mockResolvedValue(trip);

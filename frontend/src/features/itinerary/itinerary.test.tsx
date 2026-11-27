@@ -59,6 +59,7 @@ import {
   STATUS_NOT_RELOADED_MESSAGE,
   STATUS_UNCERTAIN_MESSAGE,
 } from './messages';
+import { chooseAction } from '@/features/trips/menuActions.testkit';
 
 /**
  * Real expo-router, root navigator, trip stack, details page and activity dialogs. Only the
@@ -306,19 +307,20 @@ describe('sections', () => {
   it('starts on Overview, asking for no activities, and switches without new history', async () => {
     await renderRouter(routes, { initialUrl: '/trips/t1' });
     expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
-    expect(screen.getByText('Summary')).toBeTruthy();
+    expect(screen.getByLabelText('Trip summary')).toBeTruthy();
     expect(listMock).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
     expect(await screen.findByText('Unscheduled')).toBeTruthy();
     expect(screen).toHavePathnameWithParams('/trips/t1?section=itinerary');
-    expect(screen.queryByText('Summary')).toBeNull();
+    expect(screen.queryByLabelText('Trip summary')).toBeNull();
     expect(router.canGoBack()).toBe(false);
     expect(listMock).toHaveBeenCalledWith('t1', expect.anything(), 'user-1');
 
     await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
-    expect(screen.getByText('Summary')).toBeTruthy();
-    expect(screen).toHavePathnameWithParams('/trips/t1?section=overview');
+    expect(screen.getByLabelText('Trip summary')).toBeTruthy();
+    // The Overview is the trip's own address.
+    expect(screen).toHavePathnameWithParams('/trips/t1');
     expect(screen.queryByText('Unscheduled')).toBeNull();
     expect(router.canGoBack()).toBe(false);
   });
@@ -331,7 +333,8 @@ describe('sections', () => {
 
   it('still opens and closes the Edit trip dialog from Overview', async () => {
     await renderRouter(routes, { initialUrl: '/trips/t1' });
-    await fireEvent.press(await screen.findByRole('button', { name: 'Edit trip' }));
+    await screen.findByRole('button', { name: 'Trip actions' });
+    await chooseAction('Edit trip');
     expect(screen).toHavePathname('/trips/t1/edit');
     await press('Close');
     expect(screen).toHavePathname('/trips/t1');
@@ -1214,7 +1217,7 @@ describe('access and accounts', () => {
 
   it('asks nothing for the section that is hidden', async () => {
     await open();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Members' }));
     await waitFor(() => expect(membersMock).toHaveBeenCalled());
     const reads = listMock.mock.calls.length;
     await act(async () => {
@@ -1302,7 +1305,7 @@ describe('cache cleanup', () => {
   it('forgets the itinerary of a deleted trip', async () => {
     (deleteTrip as jest.Mock).mockResolvedValue(undefined);
     await visitThenOverview();
-    await press('Delete trip');
+    await chooseAction('Delete trip');
     await fireEvent.press(screen.getAllByRole('button', { name: 'Delete trip' }).at(-1)!);
     await waitFor(() => expect(deleteTrip).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(cached()).toBeUndefined());
@@ -1312,7 +1315,7 @@ describe('cache cleanup', () => {
     getTripMock.mockResolvedValue({ ...trip, ownerId: 'user-9', role: 'MEMBER' });
     (leaveTrip as jest.Mock).mockResolvedValue(undefined);
     await visitThenOverview();
-    await press('Leave trip');
+    await chooseAction('Leave trip');
     await fireEvent.press(screen.getAllByRole('button', { name: 'Leave trip' }).at(-1)!);
     await waitFor(() => expect(leaveTrip).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(cached()).toBeUndefined());
