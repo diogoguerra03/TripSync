@@ -1,0 +1,60 @@
+import { StyleSheet, View } from 'react-native';
+
+import { ExternalLink } from '@/components/ExternalLink';
+import { Text } from '@/components/Text';
+import { spacing } from '@/theme';
+
+type Credit = { text: string; url?: string };
+
+const GEOAPIFY = { text: 'Powered by Geoapify', url: 'https://www.geoapify.com/' };
+const OSM_URL = 'https://www.openstreetmap.org/copyright';
+const OSM_START = '© OpenStreetMap';
+const GEONAMES_URL = 'https://www.geonames.org/';
+
+/**
+ * The credits of SAVED locations, from the attribution stored with each. The provider's own credit
+ * and OpenStreetMap's are always required; a stored text is shown as it is, linked only where its
+ * source is one of the two known ones. No address is ever made up from stored text.
+ */
+export function savedCredits(attributions: (string | null)[]): Credit[] {
+  const stored = [...new Set(attributions.filter((a): a is string => !!a))];
+  const osm = stored.filter((a) => a.startsWith(OSM_START));
+  return [
+    GEOAPIFY,
+    ...(osm.length > 0 ? osm : [`${OSM_START} contributors`]).map((text) => ({
+      text,
+      url: OSM_URL,
+    })),
+    ...stored
+      .filter((a) => !a.startsWith(OSM_START))
+      .map((text) => (text.startsWith('GeoNames') ? { text, url: GEONAMES_URL } : { text })),
+  ];
+}
+
+/** A compact, always visible line of credits. Texts are rendered as text, never as markup. */
+export function PlaceAttribution({ credits, label }: { credits: Credit[]; label?: string }) {
+  return (
+    <View style={styles.line}>
+      {label ? (
+        <Text variant="caption" color="muted">
+          {label}
+        </Text>
+      ) : null}
+      {credits.map(({ text, url }) =>
+        url ? (
+          <ExternalLink key={text} url={url}>
+            {text}
+          </ExternalLink>
+        ) : (
+          <Text key={text} variant="caption" color="muted">
+            {text}
+          </Text>
+        ),
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.xs },
+});

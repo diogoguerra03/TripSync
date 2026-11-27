@@ -21,6 +21,7 @@ import {
 } from '@/api/activities';
 import { ApiError } from '@/api/client';
 import { leaveTrip, listMembers } from '@/api/collaboration';
+import { searchPlaces } from '@/api/places';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { deleteTrip, getTrip, listTrips, type TripDto } from '@/api/trips';
 import { unstable_settings } from '@/app/_layout';
@@ -92,6 +93,7 @@ jest.mock(
 jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
+jest.mock('@/api/places', () => ({ searchPlaces: jest.fn() }));
 jest.mock('@/api/trips', () => ({
   listTrips: jest.fn(),
   getTrip: jest.fn(),
@@ -640,7 +642,7 @@ describe('edit', () => {
     expect(cached()?.find((a) => a.id === 'dinner')?.place).toEqual(pin);
   });
 
-  it('recognises an unanswered address save although the server dropped the place', async () => {
+  it('recognises an unanswered address save that dropped the place', async () => {
     onServer('dinner', { address: 'Rua Velha', place: pin });
     updateMock.mockImplementation(async () => {
       onServer('dinner', { address: 'Rua Nova', place: null });
@@ -651,7 +653,11 @@ describe('edit', () => {
     await press('Save changes');
     await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
     expect(updateMock).toHaveBeenCalledTimes(1);
-    expect(updateMock.mock.calls[0][2]).toStrictEqual({ address: 'Rua Nova', version: 1 });
+    expect(updateMock.mock.calls[0][2]).toStrictEqual({
+      address: 'Rua Nova',
+      place: null,
+      version: 1,
+    });
   });
 
   it('after a conflict over a place set elsewhere, sends the typed change and no place', async () => {
@@ -1831,5 +1837,487 @@ describe('manual order and scheduling', () => {
     expect(await screen.findByText(CHANGED_WHILE_CHOOSING_MESSAGE)).toBeTruthy();
     expect(screen.queryByText('Move to day')).toBeNull();
     expect(updateMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('place search in the activity form', () => {
+  const searchMock = searchPlaces as jest.Mock;
+  const towerPlace: NonNullable<ActivityDto['place']> = {
+    latitude: 38.691586,
+    longitude: -9.215929,
+    source: 'GEOAPIFY' as const,
+    placeId: 'tower',
+    attribution: '© OpenStreetMap contributors (Open Database License)',
+  };
+  const marketPlace = { ...towerPlace, latitude: 38.7067, placeId: 'market', attribution: null };
+  const suggestion = (name: string, place = towerPlace) => ({
+    name,
+    address: `${name}, Lisbon`,
+    category: null,
+    resultType: 'amenity',
+    city: 'Lisbon',
+    country: 'Portugal',
+    place,
+  });
+  const pinnedDinner = (over: Partial<ActivityDto> = {}) =>
+    onServer('dinner', {
+      locationName: 'Tower',
+      address: 'Tower, Lisbon',
+      place: towerPlace,
+      ...over,
+    });
+
+  beforeEach(() => {
+    searchMock.mockReset();
+    searchMock.mockResolvedValue({
+      items: [suggestion('Market', marketPlace)],
+      attribution: [{ text: 'Powered by Geoapify', url: 'https://www.geoapify.com/' }],
+    });
+    updateMock.mockImplementation(async (_t, _a, input) => {
+      const { version: _version, ...changes } = input;
+      return onServer('dinner', changes);
+    });
+    createMock.mockImplementation(async (_t, input) => activity('new', input.title, input));
+  });
+
+  const flush = async () => {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(400);
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+  };
+  const pick = async (text: string, name: string) => {
+    await type('Search for a place', text);
+    await flush();
+    await press(new RegExp(`^${name},`));
+  };
+  const value = (label: string) => screen.getByLabelText(label).props.value;
+  const name = () => value('Location name (optional)');
+  const address = () => value('Address (optional)');
+  const pinned = () => screen.queryByText('Map location selected') !== null;
+  const done = () => waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+  const patch = (call = 0) => updateMock.mock.calls[call][2];
+
+  it('fills name, address and pin from a choice and creates with all three', async () => {
+    await openNew();
+    await type('Title', 'Lunch');
+    await pick('Market', 'Market');
+    expect([name(), address(), pinned()]).toEqual(['Market', 'Market, Lisbon', true]);
+    expect(value('Title')).toBe('Lunch');
+    await press('Add activity');
+    await waitFor(() => expect(createMock).toHaveBeenCalled());
+    expect(createMock.mock.calls[0][1]).toStrictEqual({
+      title: 'Lunch',
+      category: 'OTHER',
+      date: '2099-03-12',
+      locationName: 'Market',
+      address: 'Market, Lisbon',
+      place: marketPlace,
+    });
+    await done();
+  });
+
+  it('creates a manual activity while search is unavailable', async () => {
+    searchMock.mockRejectedValue(
+      new ApiError('http', 503, 'x', { code: 'place_search_unavailable' }),
+    );
+    await openNew();
+    await type('Title', 'Lunch');
+    await type('Search for a place', 'Market');
+    await flush();
+    expect(screen.getByText(/Place search is unavailable/)).toBeTruthy();
+    await type('Location name (optional)', 'Typed by hand');
+    await press('Add activity');
+    await waitFor(() => expect(createMock).toHaveBeenCalled());
+    expect(createMock.mock.calls[0][1]).not.toHaveProperty('place');
+    expect(createMock.mock.calls[0][1].locationName).toBe('Typed by hand');
+  });
+
+  it('shows a saved pin with its credits and asks nothing', async () => {
+    pinnedDinner();
+    await openEdit('Fado dinner');
+    expect(pinned()).toBe(true);
+    const dialog = within(screen.getByTestId('modal-dialog', { includeHiddenElements: true }));
+    expect(dialog.getByRole('link', { name: towerPlace.attribution! })).toBeTruthy();
+    expect(dialog.getByRole('link', { name: 'Powered by Geoapify' })).toBeTruthy();
+    await flush();
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(button('Save changes').props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('removes a pin with an explicit null and keeps the text', async () => {
+    pinnedDinner();
+    await openEdit('Fado dinner');
+    await press('Remove map location');
+    expect([name(), address(), pinned()]).toEqual(['Tower', 'Tower, Lisbon', false]);
+    await press('Save changes');
+    await done();
+    expect(patch()).toStrictEqual({ place: null, version: 1 });
+  });
+
+  it('replaces a pin with a whole new one', async () => {
+    pinnedDinner();
+    await openEdit('Fado dinner');
+    await pick('Market', 'Market');
+    await press('Save changes');
+    await done();
+    expect(patch()).toStrictEqual({
+      locationName: 'Market',
+      address: 'Market, Lisbon',
+      place: marketPlace,
+      version: 1,
+    });
+  });
+
+  it('keeps the pin through a rename, sending only the name', async () => {
+    pinnedDinner();
+    await openEdit('Fado dinner');
+    await type('Location name (optional)', 'Meet at the tower');
+    expect(pinned()).toBe(true);
+    await press('Save changes');
+    await done();
+    expect(patch()).toStrictEqual({ locationName: 'Meet at the tower', version: 1 });
+  });
+
+  it('says the pin goes with a changed address, and restores it when the address returns', async () => {
+    pinnedDinner();
+    await openEdit('Fado dinner');
+    await type('Address (optional)', '  Tower,\u00a0Lisbon ');
+    expect(pinned()).toBe(true);
+    await type('Address (optional)', 'Rua Augusta');
+    expect(pinned()).toBe(false);
+    expect(screen.getByText(/the map location will be removed/)).toBeTruthy();
+    await type('Address (optional)', 'Tower, Lisbon');
+    expect(pinned()).toBe(true);
+    expect(button('Save changes').props.accessibilityState.disabled).toBe(true);
+    await type('Address (optional)', 'Rua Augusta');
+    await press('Save changes');
+    await done();
+    expect(patch()).toStrictEqual({ address: 'Rua Augusta', place: null, version: 1 });
+  });
+
+  it('sends the pin again when the same place is chosen under a new address', async () => {
+    pinnedDinner({ address: 'Old wording' });
+    searchMock.mockResolvedValue({ items: [suggestion('Tower')], attribution: [] });
+    await openEdit('Fado dinner');
+    await pick('Tower', 'Tower');
+    await press('Save changes');
+    await done();
+    expect(patch()).toStrictEqual({ address: 'Tower, Lisbon', place: towerPlace, version: 1 });
+  });
+
+  it('keeps the chosen place and typed text when a save is refused', async () => {
+    updateMock.mockRejectedValue(new ApiError('http', 400, 'x', { detail: 'No.' }));
+    await openEdit('Fado dinner');
+    await pick('Market', 'Market');
+    await press('Save changes');
+    expect(await screen.findByText('No.')).toBeTruthy();
+    expect([name(), address(), pinned()]).toEqual(['Market', 'Market, Lisbon', true]);
+  });
+
+  it('warns before discarding a chosen place', async () => {
+    await openNew();
+    await pick('Market', 'Market');
+    await press('Cancel');
+    expect(await screen.findByText('Discard this activity?')).toBeTruthy();
+  });
+
+  const conflictWith = (theirs: () => void) => {
+    updateMock.mockImplementationOnce(async () => {
+      theirs();
+      throw changed();
+    });
+  };
+  const rebased = async () => {
+    await press('Save changes');
+    expect(await screen.findByText(CONFLICT_MESSAGE)).toBeTruthy();
+    await flush();
+  };
+
+  const asks = () => screen.queryByText('Another member changed the location too.') !== null;
+
+  it('takes another member’s whole location when this form did not touch it', async () => {
+    pinnedDinner();
+    conflictWith(() =>
+      onServer('dinner', { locationName: 'Theirs', address: 'Their street', place: marketPlace }),
+    );
+    await openEdit('Fado dinner');
+    await type('Title', 'Mine');
+    await rebased();
+    expect(asks()).toBe(false);
+    expect([name(), address(), pinned()]).toEqual(['Theirs', 'Their street', true]);
+    expect(
+      screen.getByText('Updated from the server: Location name, Address, Map location.'),
+    ).toBeTruthy();
+    await press('Save changes');
+    await done();
+    expect(patch(1)).toStrictEqual({ title: 'Mine', version: 2 });
+  });
+
+  it('keeps this form’s location through unrelated changes', async () => {
+    conflictWith(() => onServer('dinner', { title: 'Theirs', status: 'COMPLETED' }));
+    await openEdit('Fado dinner');
+    await pick('Market', 'Market');
+    await rebased();
+    expect(asks()).toBe(false);
+    await press('Save changes');
+    await done();
+    expect(patch(1)).toStrictEqual({
+      locationName: 'Market',
+      address: 'Market, Lisbon',
+      place: marketPlace,
+      version: 1,
+    });
+  });
+
+  it.each([
+    ['Keep my location', { address: 'My street', place: null }],
+    ['Use their location', null],
+  ])('an address edit against their new pin waits for a choice: %s', async (choice, sentAfter) => {
+    pinnedDinner();
+    conflictWith(() =>
+      onServer('dinner', { locationName: 'Theirs', address: 'Their street', place: marketPlace }),
+    );
+    await openEdit('Fado dinner');
+    await type('Address (optional)', 'My street');
+    await rebased();
+    expect(asks()).toBe(true);
+    expect(screen.getByText('Their address: "Their street".')).toBeTruthy();
+    expect(screen.getByText('Their map location: selected.')).toBeTruthy();
+    expect([name(), address()]).toEqual(['Tower', 'My street']); // nothing mixed in
+    await press('Save changes');
+    expect(screen.getByText('Choose which location to keep before saving.')).toBeTruthy();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+
+    await press(choice);
+    expect(asks()).toBe(false);
+    if (sentAfter) {
+      await press('Save changes');
+      await done();
+      // The whole of this form's location, including the name over theirs.
+      expect(patch(1)).toStrictEqual({ locationName: 'Tower', ...sentAfter, version: 2 });
+    } else {
+      expect([name(), address(), pinned()]).toEqual(['Theirs', 'Their street', true]);
+      expect(button('Save changes').props.accessibilityState.disabled).toBe(true);
+    }
+  });
+
+  it('does not silently delete a pin another member just added', async () => {
+    conflictWith(() => onServer('dinner', { place: marketPlace }));
+    await openEdit('Fado dinner');
+    await type('Address (optional)', 'My street');
+    await rebased();
+    expect(asks()).toBe(true);
+    expect(screen.getByText('Their map location: selected.')).toBeTruthy();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not silently restore a pin removed here', async () => {
+    pinnedDinner();
+    conflictWith(() => onServer('dinner', { place: marketPlace }));
+    await openEdit('Fado dinner');
+    await press('Remove map location');
+    await rebased();
+    expect([pinned(), asks()]).toEqual([false, true]);
+    await press('Keep my location');
+    await press('Save changes');
+    await done();
+    expect(patch(1)).toStrictEqual({ place: null, version: 2 });
+  });
+
+  it('treats a newly chosen place as the answer to a pending choice', async () => {
+    conflictWith(() => onServer('dinner', { address: 'Their street' }));
+    await openEdit('Fado dinner');
+    await type('Address (optional)', 'My street');
+    await rebased();
+    await pick('Market', 'Market');
+    expect(asks()).toBe(false);
+  });
+
+  it('recognises an unanswered save by the location the server now has', async () => {
+    updateMock.mockImplementation(async () => {
+      onServer('dinner', {
+        locationName: 'Market',
+        address: 'Market, Lisbon',
+        place: { ...marketPlace },
+      });
+      throw net();
+    });
+    await openEdit('Fado dinner');
+    await pick('Market', 'Market');
+    await press('Save changes');
+    await done();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take an unanswered save for done when the pin is not there', async () => {
+    updateMock.mockImplementation(async () => {
+      onServer('dinner', { locationName: 'Market', address: 'Market, Lisbon' }); // ignored place
+      throw net();
+    });
+    await openEdit('Fado dinner');
+    await pick('Market', 'Market');
+    await press('Save changes');
+    expect(await screen.findByText(SAVE_UNCERTAIN_MESSAGE)).toBeTruthy();
+  });
+
+  it.each(['create', 'update'])(
+    'says when a server from before locations ignored the pin (%s)',
+    async (kind) => {
+      createMock.mockImplementation(async (_t, input) =>
+        activity('new', input.title, { ...input, place: null }),
+      );
+      updateMock.mockImplementation(async (_t, _a, input) =>
+        onServer('dinner', { locationName: input.locationName, address: input.address }),
+      );
+      if (kind === 'create') {
+        await openNew();
+        await type('Title', 'Lunch');
+      } else await openEdit('Fado dinner');
+      await pick('Market', 'Market');
+      await press(kind === 'create' ? 'Add activity' : 'Save changes');
+      await done();
+      expect(await screen.findByText('Saved without the map location')).toBeTruthy();
+      expect(screen.queryByText(/^Activity (added|updated)$/)).toBeNull();
+    },
+  );
+
+  it('recognises an unanswered pin removal only once the pin is gone', async () => {
+    pinnedDinner();
+    updateMock.mockImplementation(async () => {
+      onServer('dinner', { title: 'Fado dinner' }); // the pin is still there
+      throw net();
+    });
+    await openEdit('Fado dinner');
+    await press('Remove map location');
+    await press('Save changes');
+    expect(await screen.findByText(SAVE_UNCERTAIN_MESSAGE)).toBeTruthy();
+
+    updateMock.mockImplementation(async () => {
+      onServer('dinner', { place: null });
+      throw net();
+    });
+    await press('Save changes');
+    await done();
+  });
+
+  it('has nothing to save after choosing the very place already saved', async () => {
+    pinnedDinner();
+    searchMock.mockResolvedValue({
+      items: [{ ...suggestion('Tower', { ...towerPlace }), address: 'Tower, Lisbon' }],
+      attribution: [],
+    });
+    await openEdit('Fado dinner');
+    await pick('Tower', 'Tower');
+    expect(button('Save changes').props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('searches nothing while a save is running', async () => {
+    updateMock.mockImplementation(() => new Promise(() => {}));
+    await openEdit('Fado dinner');
+    await type('Title', 'Mine');
+    await press('Save changes');
+    await type('Search for a place', 'Market');
+    await flush();
+    expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it('asks for a choice between two different pins, and stops once there is none to make', async () => {
+    const third = { ...towerPlace, latitude: 40, placeId: 'third' };
+    pinnedDinner();
+    conflictWith(() => onServer('dinner', { place: third }));
+    updateMock.mockImplementationOnce(async () => {
+      // A second change while the choice is pending: theirs is now what this form has.
+      onServer('dinner', { locationName: 'Market', address: 'Market, Lisbon', place: marketPlace });
+      throw changed();
+    });
+    await openEdit('Fado dinner');
+    await pick('Market', 'Market');
+    // The first conflict replaced the pin this form had just chosen.
+    await rebased();
+    expect(asks()).toBe(true);
+    expect(screen.getByText('Their address: "Tower, Lisbon".')).toBeTruthy();
+    await press('Keep my location');
+    await rebased();
+    expect(asks()).toBe(false);
+  });
+
+  it('stops asking when the typed location is put back to what the server has', async () => {
+    conflictWith(() => onServer('dinner', { locationName: 'Theirs' }));
+    await openEdit('Fado dinner');
+    await type('Address (optional)', 'My street');
+    await rebased();
+    expect(asks()).toBe(true);
+    await type('Location name (optional)', 'Theirs');
+    await type('Address (optional)', '');
+    expect(asks()).toBe(false);
+  });
+
+  it('ignores an answer that arrives for an account that has left', async () => {
+    let answer!: (error: unknown) => void;
+    searchMock.mockImplementation(() => new Promise((_resolve, reject) => (answer = reject)));
+    await openNew();
+    await type('Search for a place', 'Market');
+    await flush();
+    await switchUser('user-2');
+    await act(async () => answer(new ApiError('http', 404, 'x', { detail: 'Trip not found.' })));
+    await flush();
+    expect(screen.queryByText(/This trip is no longer accessible/)).toBeNull();
+    // The late answer was not kept for the account that left.
+    const held = client.getQueryCache().findAll({ queryKey: ['places', 'user-1'] });
+    expect(held.filter((query) => query.state.data !== undefined)).toEqual([]);
+  });
+
+  it('aborts a search in flight when the dialog is closed', async () => {
+    searchMock.mockImplementation(() => new Promise(() => {}));
+    await openNew();
+    await type('Search for a place', 'Market');
+    await flush();
+    await press('Cancel');
+    await flush();
+    expect(searchMock.mock.calls[0][2].aborted).toBe(true);
+  });
+
+  it('credits a saved pin that has no attribution of its own', async () => {
+    pinnedDinner({ place: marketPlace });
+    await open();
+    expect(screen.getByRole('link', { name: 'Powered by Geoapify' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeTruthy();
+  });
+
+  it('treats a search that finds the trip gone like any lost access', async () => {
+    searchMock.mockRejectedValue(new ApiError('http', 404, 'x', { detail: 'Trip not found.' }));
+    await openNew();
+    await type('Search for a place', 'Market');
+    await flush();
+    expect(await screen.findByText(/This trip is no longer accessible to you/)).toBeTruthy();
+  });
+
+  it('drops a search in flight when the account changes', async () => {
+    searchMock.mockImplementation(() => new Promise(() => {}));
+    await openNew();
+    await type('Search for a place', 'Market');
+    await flush();
+    const signal: AbortSignal = searchMock.mock.calls[0][2];
+    await switchUser('user-2');
+    await flush();
+    expect(signal.aborted).toBe(true);
+    expect(screen.queryByDisplayValue('Market')).toBeNull();
+  });
+
+  it('credits saved locations under the itinerary, and only when there are any', async () => {
+    await open();
+    expect(screen.queryByText('Location data:')).toBeNull();
+    await cleanup();
+    clearQueryClient(client);
+    client = createQueryClient({ retryDelay: 0 });
+    seedCurrentUsers(client);
+    pinnedDinner();
+    await open();
+    expect(screen.getByText('Location data:')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Powered by Geoapify' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: towerPlace.attribution! })).toBeTruthy();
   });
 });

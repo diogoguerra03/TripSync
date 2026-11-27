@@ -1,25 +1,32 @@
-import { router } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { router, useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { useFocusWhenEditable } from '@/components/useFocusWhenEditable';
 import { ACTIVITY_CATEGORIES, type ActivityChanges, type ActivityDto } from '@/api/activities';
 import { ApiError } from '@/api/client';
+import type { PlaceSuggestionDto } from '@/api/places';
 import type { TripDto } from '@/api/trips';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { ChipGroup } from '@/components/ChipGroup';
 import { useAlert, useToast } from '@/components/feedback';
 import { FormActions } from '@/components/FormActions';
+import { Icon } from '@/components/Icon';
 import { ModalSheet } from '@/components/ModalSheet';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { effectivePlace, pinFor, samePlace } from '@/features/places/pin';
+import { PlaceAttribution, savedCredits } from '@/features/places/PlaceAttribution';
+import { PlaceSearchField } from '@/features/places/PlaceSearchField';
 import { normalizeDateText, parseIsoParts } from '@/features/trips/dates';
 import { DatePickerPanel, DateField, MAX_DATE, MIN_DATE } from '@/features/trips/DateField';
+import { dropUnavailableTrip } from '@/features/trips/tripCache';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { codePointLength, normalizeDescription } from '@/features/trips/validation';
-import { spacing, useLayout } from '@/theme';
+import { colors, radii, spacing, useLayout } from '@/theme';
 
 import { isOvernight, tripDays } from './grouping';
 import { editActivityHref, itineraryHref, newActivityHref } from './hrefs';
@@ -56,6 +63,7 @@ import {
 } from './validation';
 
 const FIX_FIELDS_MESSAGE = 'Check the highlighted fields and try again.';
+const CHOOSE_LOCATION_MESSAGE = 'Choose which location to keep before saving.';
 /** The description counter only appears close to the limit. */
 const COUNTER_FROM = 1800;
 /** How much of another member's text a conflict quotes. */
@@ -93,6 +101,22 @@ export type ActivityFormProps = {
   onUnavailable: () => void;
 };
 
+type LocationValues = Pick<ActivityValues, 'locationName' | 'address' | 'pin'>;
+
+/** Name, address and map location are one thing: this compares all three. */
+const sameLocation = (a: LocationValues, b: LocationValues) =>
+  a.locationName === b.locationName &&
+  a.address === b.address &&
+  samePlace(effectivePlace(a), effectivePlace(b));
+
+const locationOf = ({ locationName, address, pin }: LocationValues): LocationValues => ({
+  locationName,
+  address,
+  pin,
+});
+
+const LOCATION_FIELDS: ActivityField[] = ['locationName', 'address'];
+
 function describeValue(field: ActivityField, value: string | null): string {
   if (field === 'category') return CATEGORY[value as keyof typeof CATEGORY].label;
   if (field === 'date' && value === null) return 'Unscheduled';
@@ -102,6 +126,13 @@ function describeValue(field: ActivityField, value: string | null): string {
     ? `"${characters.slice(0, QUOTE_MAX).join('')}…"`
     : `"${value}"`;
 }
+
+/** The other member's location as it is now, to choose against. */
+const theirLocation = (theirs: LocationValues) => [
+  `Their location name: ${describeValue('locationName', theirs.locationName)}.`,
+  `Their address: ${describeValue('address', theirs.address)}.`,
+  `Their map location: ${effectivePlace(theirs) ? 'selected' : 'none'}.`,
+];
 
 /**
  * The form of "Add activity" and "Edit activity", in its dialog.
@@ -129,6 +160,7 @@ export function ActivityForm({
   const toast = useToast();
   const { confirm } = useAlert();
   const writes = useActivityWrites(tripId);
+  const queryClient = useQueryClient();
   const guard = useDiscardGuard(editing ? DISCARD_EDIT : DISCARD_NEW, {
     returnTo: editing
       ? editActivityHref(tripId, first.id, returnDay)
@@ -146,6 +178,9 @@ export function ActivityForm({
   const [done, setDone] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [change, setChange] = useState<ServerChange | null>(null);
+  /** Both this form and someone else changed the location: nothing is mixed, the user chooses. */
+  const [locationConflict, setLocationConflict] = useState(false);
+  const focused = useIsFocused();
   const [missing, setMissing] = useState(false);
   /** An earlier POST got no usable answer: adding again asks first. */
   const [maybeAdded, setMaybeAdded] = useState(false);
@@ -176,6 +211,7 @@ export function ActivityForm({
       (values.startTime !== baseValues.startTime || values.endTime !== baseValues.endTime) &&
       Boolean(values.startTime || values.endTime);
     for (const field of ACTIVITY_FIELDS) {
+      if (LOCATION_FIELDS.includes(field)) continue; // the location is taken as a whole, below
       const changed = theirs[field] !== baseValues[field];
       if (values[field] === baseValues[field] && !(keepDay && field === 'date')) {
         Object.assign(next, { [field]: theirs[field] });
@@ -187,12 +223,34 @@ export function ActivityForm({
         }
       }
     }
+    const theyMoved = !sameLocation(theirs, baseValues);
+    if (sameLocation(values, baseValues)) {
+      Object.assign(next, locationOf(theirs));
+      setLocationConflict(false);
+      if (theyMoved) {
+        for (const field of LOCATION_FIELDS) {
+          if (theirs[field] !== baseValues[field]) updated.push(FIELD_LABEL[field]);
+        }
+        if (!samePlace(effectivePlace(theirs), effectivePlace(baseValues))) {
+          updated.push('Map location');
+        }
+      }
+    } else {
+      typed = true;
+      if (sameLocation(values, theirs)) setLocationConflict(false);
+      else if (theyMoved) setLocationConflict(true);
+    }
     setBase(latest);
     setValues(next);
     if (typed) setChange({ updated, conflicts });
   }
 
-  const dirty = ACTIVITY_FIELDS.some((field) => values[field] !== baseValues[field]);
+  const place = effectivePlace(values);
+  // Nothing to choose once the two agree.
+  const choosing = locationConflict && !sameLocation(values, baseValues);
+  const dirty =
+    ACTIVITY_FIELDS.some((field) => values[field] !== baseValues[field]) ||
+    !samePlace(place, effectivePlace(baseValues));
   const { setDirty } = guard;
   useEffect(() => {
     setDirty(dirty);
@@ -215,6 +273,26 @@ export function ActivityForm({
       // What is wrong with the end can depend on the start.
       ...(field === 'startTime' ? { endTime: undefined } : {}),
     }));
+  }
+
+  /** Name, address and map location together, from one choice. */
+  function selectPlace(suggestion: PlaceSuggestionDto) {
+    const address = suggestion.address ?? '';
+    setValues((current) => ({
+      ...current,
+      locationName: suggestion.name,
+      address,
+      pin: pinFor(suggestion.place, suggestion.name, address),
+    }));
+    setErrors((current) => ({ ...current, locationName: undefined, address: undefined }));
+    setLocationConflict(false);
+    setNotice((current) => (current?.message === CHOOSE_LOCATION_MESSAGE ? null : current));
+  }
+
+  /** The search found the trip gone: forgotten like after any other request that did. */
+  function tripLost() {
+    if (userId !== null) dropUnavailableTrip(queryClient, userId, tripId);
+    onUnavailable();
   }
 
   /** On leaving a field: tidy dates and times, then show its message once that is relevant. */
@@ -255,8 +333,11 @@ export function ActivityForm({
       else goToItinerary(returnDay);
     });
 
-  /** The write is on the server: close, on the day the activity is now. */
-  function finish(date: string | null, title: string, tone: 'success' | 'info' = 'success') {
+  /**
+   * The write is on the server: close, on the day the activity is now. `unpinned`: the answer does
+   * not carry the location that was sent (a server from before locations ignores it).
+   */
+  function finish(date: string | null, title: string, tone: 'success' | 'info' | 'unpinned') {
     setDone(true);
     guard.setSaving(false);
     guard.bypassGuard();
@@ -264,7 +345,11 @@ export function ActivityForm({
     if (guard.navigation.isFocused()) goToItinerary(day);
     else if (guard.navigation.canGoBack()) guard.navigation.goBack();
     try {
-      if (tone === 'success') {
+      if (tone === 'unpinned') {
+        toast.info('Saved without the map location', {
+          description: `The server did not keep it for "${title}". Try again after it is updated.`,
+        });
+      } else if (tone === 'success') {
         toast.success(editing ? 'Activity updated' : 'Activity added', { description: title });
       } else {
         toast.info('The activity now shows your changes', { description: title });
@@ -287,12 +372,15 @@ export function ActivityForm({
   }
 
   async function sendCreate(next: ActivityValues) {
-    const outcome = await writes.create(buildCreate(next));
+    const input = buildCreate(next);
+    const outcome = await writes.create(input);
     if (!mounted.current) return;
     switch (outcome.kind) {
-      case 'created':
-        finish(outcome.activity.date, outcome.activity.title);
+      case 'created': {
+        const kept = !input.place || samePlace(outcome.activity.place, input.place);
+        finish(outcome.activity.date, outcome.activity.title, kept ? 'success' : 'unpinned');
         return;
+      }
       case 'uncertain':
         setMaybeAdded(true);
         setNotice({
@@ -314,9 +402,11 @@ export function ActivityForm({
     const outcome = await writes.update(from.id, from.version, changes);
     if (!mounted.current) return;
     switch (outcome.kind) {
-      case 'updated':
-        finish(outcome.activity.date, outcome.activity.title);
+      case 'updated': {
+        const kept = !changes.place || samePlace(outcome.activity.place, changes.place);
+        finish(outcome.activity.date, outcome.activity.title, kept ? 'success' : 'unpinned');
         return;
+      }
       case 'conflict':
         setNotice(
           outcome.refreshed
@@ -333,8 +423,10 @@ export function ActivityForm({
           setMissing(true);
         } else if (
           now &&
-          (Object.keys(changes) as (keyof ActivityChanges)[]).every(
-            (key) => now[key] === changes[key],
+          (Object.keys(changes) as (keyof ActivityChanges)[]).every((key) =>
+            key === 'place'
+              ? samePlace(now.place, changes.place ?? null)
+              : now[key] === changes[key],
           )
         ) {
           finish(now.date, now.title, 'info');
@@ -361,6 +453,10 @@ export function ActivityForm({
     if (running.current || blocked) return;
     setSubmitted(true);
     setNotice(null);
+    if (choosing) {
+      setNotice({ message: CHOOSE_LOCATION_MESSAGE });
+      return;
+    }
     const next: ActivityValues = {
       ...values,
       date: values.date === null ? null : normalizeDateText(values.date),
@@ -658,6 +754,67 @@ export function ActivityForm({
           </Text>
         )}
 
+        <PlaceSearchField
+          userId={userId}
+          tripId={tripId}
+          active={focused && !blocked && !saving && !done}
+          editable={!saving && !blocked}
+          onSelect={selectPlace}
+          onTripLost={tripLost}
+        />
+        {place ? (
+          <View style={styles.pin}>
+            <View style={styles.pinRow}>
+              <Icon name="location" size={18} color={colors.primary} />
+              <Text variant="label" style={styles.pinText}>
+                Map location selected
+              </Text>
+              <Button
+                label="Remove"
+                accessibilityLabel="Remove map location"
+                variant="ghost"
+                onPress={() => setValues((current) => ({ ...current, pin: null }))}
+                disabled={saving}
+              />
+            </View>
+            <PlaceAttribution credits={savedCredits([place.attribution])} />
+          </View>
+        ) : values.pin ? (
+          <Text variant="caption" color="accentStrong" role="status">
+            The location text changed, so the map location will be removed. Search again to pin it.
+          </Text>
+        ) : null}
+        {choosing && !deleted ? (
+          <View style={styles.group}>
+            <Text variant="label">Another member changed the location too.</Text>
+            {theirLocation(baseValues).map((line) => (
+              <Text key={line} variant="caption">
+                {line}
+              </Text>
+            ))}
+            <View style={styles.choices}>
+              <Button
+                label="Keep my location"
+                variant="secondary"
+                onPress={() => {
+                  setLocationConflict(false);
+                  setNotice(null);
+                }}
+                disabled={saving}
+              />
+              <Button
+                label="Use their location"
+                variant="secondary"
+                onPress={() => {
+                  if (base) setValues((v) => ({ ...v, ...locationOf(toValues(base)) }));
+                  setLocationConflict(false);
+                  setNotice(null);
+                }}
+                disabled={saving}
+              />
+            </View>
+          </View>
+        ) : null}
         {text('locationName', 'Location name (optional)', { placeholder: 'e.g. Time Out Market' })}
         {text('address', 'Address (optional)')}
         {text('description', 'Description (optional)', {
@@ -680,4 +837,13 @@ const styles = StyleSheet.create({
   rowWide: { flexDirection: 'row', alignItems: 'flex-start' },
   cell: { flex: 1, minWidth: 0 },
   footer: { gap: spacing.md },
+  pin: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.primarySoft,
+  },
+  pinRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  pinText: { flex: 1 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 });

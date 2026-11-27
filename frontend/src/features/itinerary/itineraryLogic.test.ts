@@ -11,8 +11,10 @@ import {
   sanitizeTimeInput,
   toValues,
   validateActivity,
+  type ActivityField,
   type ActivityValues,
 } from './validation';
+import { pinFor } from '@/features/places/pin';
 
 const activity = (id: string, over: Partial<ActivityDto> = {}): ActivityDto => ({
   id,
@@ -129,7 +131,7 @@ describe('validateActivity', () => {
     expect(errorsOf({ startTime: '23:00', endTime: '01:00' })).toEqual({});
   });
 
-  it.each<[string, Partial<ActivityValues>, keyof ActivityValues]>([
+  it.each<[string, Partial<ActivityValues>, ActivityField]>([
     ['a blank title', { title: '   ' }, 'title'],
     ['a long title', { title: 'x'.repeat(101) }, 'title'],
     ['an invisible title', { title: '​' }, 'title'],
@@ -195,7 +197,7 @@ describe('request bodies', () => {
     expect(buildChanges(base, { ...toValues(base), endTime: '' })).toEqual({ endTime: null });
   });
 
-  it('never sends the place, and sends no address that was not edited', () => {
+  it('sends no place for other edits, and an explicit null when the address leaves the pin', () => {
     const placed = {
       ...base,
       locationName: 'Tower',
@@ -213,10 +215,38 @@ describe('request bodies', () => {
     expect(buildChanges(placed, { ...toValues(placed), title: 'New' })).toStrictEqual({
       title: 'New',
     });
-    // The server decides what a new address does to the place.
     expect(buildChanges(placed, { ...toValues(placed), address: 'Rua Augusta' })).toStrictEqual({
       address: 'Rua Augusta',
+      place: null,
     });
+  });
+
+  const pinPlace = {
+    latitude: 1,
+    longitude: 2,
+    source: 'GEOAPIFY' as const,
+    placeId: null,
+    attribution: null,
+  };
+
+  it('creates without a pin that its address has left', () => {
+    const pin = pinFor(pinPlace, 'Tower', 'Av. Brasilia');
+    const values = { ...emptyValues(null), title: 't', locationName: 'Tower', pin };
+
+    expect(buildCreate({ ...values, address: 'Elsewhere' })).not.toHaveProperty('place');
+    expect(buildCreate({ ...values, address: 'Av. Brasilia' }).place).toEqual(pinPlace);
+  });
+
+  it('sends a pin that never had text when the last text goes, so the server keeps it', () => {
+    // The server has the name another member gave; this form still holds the textless pin.
+    const named = { ...base, locationName: 'Theirs', address: null, place: pinPlace };
+    const values = {
+      ...toValues(named),
+      locationName: '',
+      pin: pinFor(pinPlace, '', ''),
+    };
+
+    expect(buildChanges(named, values)).toStrictEqual({ locationName: null, place: pinPlace });
   });
 
   it('clears the times when unscheduling', () => {

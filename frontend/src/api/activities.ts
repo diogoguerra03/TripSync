@@ -23,8 +23,8 @@ export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
  * `place` keeps it, except that changing the address (or removing the last of name and address)
  * clears it. `source` and the two texts are what the client that set it claimed.
  *
- * Nothing sends `place` yet. Deploy order for when something does: the backend first, because one
- * without this field ignores it silently.
+ * Deploy the backend first: one without this field ignores it silently, which the form detects from
+ * the answer and says.
  */
 export type PlaceDto = {
   latitude: number;
@@ -70,6 +70,7 @@ export type CreateActivityInput = {
   endTime?: string;
   locationName?: string;
   address?: string;
+  place?: PlaceDto;
 };
 
 /** The fields a PATCH may change: an absent key keeps the value, an explicit `null` clears it. */
@@ -82,6 +83,8 @@ export type ActivityChanges = {
   endTime?: string | null;
   locationName?: string | null;
   address?: string | null;
+  /** The whole location, or `null` to remove it. Never part of one. */
+  place?: PlaceDto | null;
   status?: ActivityStatus;
 };
 
@@ -100,7 +103,7 @@ const textOrNull = (value: unknown) => value === null || typeof value === 'strin
 const isDegrees = (value: unknown, limit: number) =>
   typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
 
-function isPlace(value: unknown): value is PlaceDto {
+export function isPlace(value: unknown): value is PlaceDto {
   if (typeof value !== 'object' || value === null) return false;
   const p = value as Record<string, unknown>;
   return (

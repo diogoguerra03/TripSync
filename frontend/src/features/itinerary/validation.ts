@@ -5,6 +5,7 @@ import type {
   CreateActivityInput,
 } from '@/api/activities';
 import type { FieldError } from '@/api/client';
+import { effectivePlace, pinFor, samePlace, type Pin } from '@/features/places/pin';
 import { parseIsoParts } from '@/features/trips/dates';
 import {
   codePointLength,
@@ -30,9 +31,12 @@ export type ActivityValues = {
   endTime: string;
   locationName: string;
   address: string;
+  /** The map location last chosen or saved; `effectivePlace` says whether it still applies. */
+  pin: Pin | null;
 };
 
-export type ActivityField = Exclude<keyof ActivityValues, never>;
+/** The fields with an input of their own. */
+export type ActivityField = Exclude<keyof ActivityValues, 'pin'>;
 export type ActivityErrors = Partial<Record<ActivityField, string>>;
 
 export const ACTIVITY_FIELDS: ActivityField[] = [
@@ -67,6 +71,7 @@ export function emptyValues(date: string | null): ActivityValues {
     endTime: '',
     locationName: '',
     address: '',
+    pin: null,
   };
 }
 
@@ -80,6 +85,9 @@ export function toValues(activity: ActivityDto): ActivityValues {
     endTime: activity.endTime ?? '',
     locationName: activity.locationName ?? '',
     address: activity.address ?? '',
+    pin: activity.place
+      ? pinFor(activity.place, activity.locationName ?? '', activity.address ?? '')
+      : null,
   };
 }
 
@@ -112,6 +120,7 @@ export function normalizeValues(values: ActivityValues): ActivityValues {
     endTime: normalizeTimeText(values.endTime),
     locationName: normalizeLine(values.locationName),
     address: normalizeLine(values.address),
+    pin: values.pin,
   };
 }
 
@@ -170,6 +179,7 @@ export function validateActivity(
 export function buildCreate(values: ActivityValues): CreateActivityInput {
   const v = normalizeValues(values);
   const scheduled = v.date !== null;
+  const place = effectivePlace(v);
   return {
     title: v.title,
     category: v.category,
@@ -179,12 +189,16 @@ export function buildCreate(values: ActivityValues): CreateActivityInput {
     ...(scheduled && v.endTime ? { endTime: v.endTime } : {}),
     ...(v.locationName ? { locationName: v.locationName } : {}),
     ...(v.address ? { address: v.address } : {}),
+    ...(place ? { place } : {}),
   };
 }
 
 /**
  * The changes of a valid edit against the activity it is based on: only what differs, `null` to
  * clear. An unscheduled activity gets its times cleared. Null when nothing differs.
+ *
+ * `place` is sent whole when the location differs, `null` when it is gone, and also unchanged when
+ * the address changes with it: the server drops a location whose address changes unless told.
  */
 export function buildChanges(base: ActivityDto, values: ActivityValues): ActivityChanges | null {
   const v = normalizeValues(values);
@@ -201,7 +215,14 @@ export function buildChanges(base: ActivityDto, values: ActivityValues): Activit
   const changed = Object.entries(next).filter(
     ([key, value]) => base[key as keyof typeof next] !== value,
   );
-  return changed.length > 0 ? (Object.fromEntries(changed) as ActivityChanges) : null;
+  const changes = Object.fromEntries(changed) as ActivityChanges;
+  const place = effectivePlace(v);
+  const textGone =
+    changes.locationName === null && next.address === null && next.locationName === null;
+  if (!samePlace(place, base.place) || (place && ('address' in changes || textGone))) {
+    changes.place = place;
+  }
+  return Object.keys(changes).length > 0 ? changes : null;
 }
 
 /** Server field errors (400), by field; anything about another field is returned in `other`. */

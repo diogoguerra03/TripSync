@@ -14,6 +14,7 @@ import { LoadError } from '@/components/LoadError';
 import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { PlaceAttribution, savedCredits } from '@/features/places/PlaceAttribution';
 import { formatIsoParts, parseIsoParts, todayParts } from '@/features/trips/dates';
 import { formatShortDate } from '@/features/trips/format';
 import { spacing } from '@/theme';
@@ -423,6 +424,8 @@ export function ItinerarySection({
     <SectionHeader title={title} detail={countLabel(count)} action={action} />
   );
 
+  const pinned = result.activities.flatMap((a) => (a.place ? [a.place.attribution] : []));
+
   return (
     <View style={styles.section}>
       <View style={styles.toolbar}>
@@ -533,6 +536,11 @@ export function ItinerarySection({
             true,
           )}
         </Card>
+      ) : null}
+
+      {/* Names and pins that came from a place search must be credited where they are shown. */}
+      {pinned.length > 0 ? (
+        <PlaceAttribution label="Location data:" credits={savedCredits(pinned)} />
       ) : null}
     </View>
   );
