@@ -4,8 +4,11 @@ Collaborative group trip planning for Android, iOS and Web. See [PLAN.md](PLAN.m
 product plan and roadmap (written in Portuguese).
 
 > Status: in development. Accounts (Supabase authentication), trips, usernames, trip collaboration and the itinerary
-> (Phase 5, closed) work end to end between the app and the API. Drag and drop, maps and real invitation email delivery
-> are not implemented. Android and iOS have not been validated on devices, and there is no CI or deployment yet.
+> work end to end between the app and the API. Phase 5, including the design system refinement (5.10), is closed, with
+> manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
+> activity, but nothing in the app searches for places or shows a map yet. Drag and drop and real invitation email
+> delivery are not implemented. Android and
+> iOS have not been validated on devices, and there is no CI or deployment yet.
 
 ## Stack
 
@@ -83,6 +86,11 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
   changed an activity meanwhile, the app reloads it and keeps what you typed for review. From a card's menu you can
   move an activity to another day, schedule or unschedule it, and move untimed or unscheduled ones up and down
   (timed ones stay in time order). There is no drag and drop.
+- **Activity location (API only):** `POST` and `PATCH` of an activity accept an optional `place`
+  (`latitude`, `longitude`, `source: "GEOAPIFY"`, optional `placeId` and `attribution`), and every activity returns
+  `place` or `null`. In a `PATCH`, leaving `place` out keeps it, `null` removes it and an object replaces it whole.
+  Changing the address without sending `place` removes it; renaming the location keeps it. The values are what the
+  client sent; nothing checks them with a provider. The app does not send or show `place` yet.
 - **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
@@ -104,8 +112,9 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 ## Roadmap
 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
-and responsive, minimalist, and built for planning together, especially with friends. These phases are **proposed and not
-implemented**:
+and responsive, minimalist, and built for planning together, especially with friends. Phase 6 is **in progress**
+(architecture, a feasibility spike and location storage are done; search, maps and photos are not). The later phases
+are **proposed and not implemented**:
 
 | Phase | Theme                     |
 | ----- | ------------------------- |
@@ -149,8 +158,19 @@ Frontend tests cover pure functions, the API client and screens/navigation; ther
 They run in two Jest projects (`frontend/jest.config.js`): `native`, with React Native's test renderer, and `web`,
 which renders `*.dom.test.tsx` with `react-native-web` in jsdom for ARIA, keyboard and focus behaviour
 (`pnpm test --selectProjects web`). jsdom has no layout or CSS cascade, so it does not replace checking in a browser.
-Current baseline: 83 suites, 1972 tests (`native` 77 / 1942, `web` 6 / 30). Backend
-database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
+
+Baseline at the close of Phase 5:
+
+| Suite                               | Result                                                  |
+| ----------------------------------- | ------------------------------------------------------- |
+| Backend, offline                    | 2607 passing (last validated)                           |
+| Backend, with PostgreSQL            | 3210 passing, 0 skipped (last validated)                |
+| Frontend (83 suites)                | 1972 passing: 1942 React Native environment, 30 web DOM |
+
+After Phase 6.2: backend 2690 offline and 3329 with PostgreSQL 18.1 (0 skipped); frontend 83 suites, 1990 tests
+(1960 React Native environment, 30 web DOM).
+
+Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
 
 ## Icons
@@ -196,3 +216,6 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   without username invitations also loses the cleanup of duplicate invitations on accept.
 - Migration V8 (membership departures) is additive. Update all backend instances together: older ones remove members
   without recording the departure and accept invitations without checking it.
+- Migration V10 (activity location) is additive. Deploy the backend **before** any frontend that sends `place`: an
+  older backend ignores it without an error, and an older instance that changes an address leaves the old location
+  behind, so none should still be running by then.

@@ -207,7 +207,7 @@ tripsync/
 | `trip_members` | `trip_id`, `user_id`, `role`, `joined_at` | Unique `(trip_id, user_id)` |
 | `trip_invitations` | `id`, `trip_id`, `invitee_email`, `invitee_user_id`, `invited_by`, `status` (`PENDING`/`ACCEPTED`/`DECLINED`/`REVOKED`/`EXPIRED`), `created_at`, `last_sent_at`, `expires_at`, `responded_at`, `accepted_by` | Convite associado a um email **ou** a um utilizador (exatamente um, V7), sem token secreto; um evento por envio em `trip_invitation_sends` (V5) |
 | `trip_departures` | `trip_id`, `user_id`, `departed_at` | Última saída ou remoção por conta e viagem (V8); apagada com a viagem ou a conta |
-| `activities` | `id`, `trip_id`, `title`, `description`, `category`, `activity_date`, `start_time`, `end_time`, `location_name`, `address`, `status`, `position`, `version`, `created_by`, `created_at`, `updated_at` | Data e hora **locais** do destino, sem fuso; sem data = não agendada; `version` para concorrência; apagada com a viagem (V9). Coordenadas só na fase de mapas |
+| `activities` | `id`, `trip_id`, `title`, `description`, `category`, `activity_date`, `start_time`, `end_time`, `location_name`, `address`, `status`, `position`, `version`, `created_by`, `created_at`, `updated_at` | Data e hora **locais** do destino, sem fuso; sem data = não agendada; `version` para concorrência; apagada com a viagem (V9). Localização opcional (V10): `latitude`, `longitude`, `location_source`, `place_id`, `place_attribution` |
 
 ### Regras importantes
 
@@ -310,7 +310,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
 - **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
-### Fase 5 — Itinerário e atividades (concluída: 5.1–5.9)
+### Fase 5 — Itinerário e atividades (concluída: 5.1–5.10)
 
 **Modelo**
 
@@ -344,7 +344,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | `DELETE /activities/{activityId}` | `204` | |
 | `PUT /activities/order` | `204` | `{date (ou null), activityIds}`: a lista completa das atividades sem hora desse dia (ou das não agendadas) |
 
-- Resposta: `id`, `tripId`, `title`, `description`, `category`, `date`, `startTime`, `endTime` (`HH:mm`), `locationName`, `address`, `status`, `position`, `version`, `createdBy {userId, displayName}`, `createdAt`, `updatedAt`. Nunca um email.
+- Resposta: `id`, `tripId`, `title`, `description`, `category`, `date`, `startTime`, `endTime` (`HH:mm`), `locationName`, `address`, `place` (desde a 6.2; ver Fase 6), `status`, `position`, `version`, `createdBy {userId, displayName}`, `createdAt`, `updatedAt`. Nunca um email.
 - Erros: `400` validação; `404` viagem; `404 activity_not_found` (carregar sempre por viagem **e** atividade); `409 activity_changed`; `409 itinerary_changed` (lista de reordenação desatualizada); `409 activity_limit_reached`.
 
 **Frontend** (fases seguintes): secções Overview e Itinerary dentro da viagem; Members passa para secção própria só depois. Reordenar com botões (subir, descer, mover para dia), sem biblioteca de arrastar.
@@ -422,7 +422,9 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **Deploy da V9:** aditiva (tabela nova e vazia); instâncias anteriores ignoram-na e as viagens que apaguem levam as atividades. Criar as FKs bloqueia brevemente as escritas em `trips` e `users`.
 
-### Fase 5.10 — Refinamento do design system (5.10A a 5.10C implementadas; validação manual da 5.10C pendente)
+### Fase 5.10 — Refinamento do design system (concluída: 5.10A a 5.10C)
+
+**Fecho.** A validação manual na Web foi concluída com êxito e os layouts finais do Profile (desktop e telemóvel) foram aprovados; com a 5.10C fica fechada toda a Fase 5. Decisões do fecho: o nome de utilizador mantém-se no cabeçalho do Profile e no cartão "Personal information"; "Log out" continua disponível enquanto o perfil carrega ou quando falha. Android e iOS em dispositivo continuam por validar, e a dívida e os requisitos de produção mantêm-se (secção 15).
 
 **5.10A (auditoria e especificação, aprovada).** Decisões aprovadas:
 
@@ -451,7 +453,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **Verificado por testes automáticos ou por código:** contraste dos pares de tokens; associações, estados e teclas dos componentes; devolução do foco do calendário; bloqueio de envios repetidos. O comportamento de `react-native-web` no DOM (foco mantido, atributos ARIA, setas) foi também confirmado numa verificação temporária em jsdom (a 5.10C tornou esses testes permanentes, abaixo).
 
-**Por validar num browser:** aparência e disposição a 320/360 px e a 400 % de zoom, anel de foco (visibilidade e cortes), leitores de ecrã, "Skip to main content" e `main` com ecrãs escondidos, menus ancorados no cartão estreito. **Por validar em Android e iOS:** tudo o que é nativo. Isto **não** é uma declaração de conformidade WCAG.
+**Por validar num browser (à data da 5.10B):** aparência e disposição a 320/360 px e a 400 % de zoom, anel de foco (visibilidade e cortes), leitores de ecrã, "Skip to main content" e `main` com ecrãs escondidos, menus ancorados no cartão estreito. **Por validar em Android e iOS:** tudo o que é nativo. Isto **não** é uma declaração de conformidade WCAG.
 
 **5.10C (aplicação em todos os ecrãs)** — só frontend; uma dependência de desenvolvimento nova (`jest-environment-jsdom`), nenhuma de produção.
 
@@ -467,9 +469,50 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **Testes DOM na Web.** `jest.config.js` tem dois projetos: `native` (todos os `*.test.ts(x)`, como antes) e `web` (só `*.dom.test.tsx`, `react-native-web` em jsdom, auxiliares em `src/test/dom.tsx`). O jsdom não tem disposição, cascata de CSS, nomes por entrada do histórico nem o comportamento de teclado dos botões (o auxiliar gera o `click` de Enter e Espaço), e não tira o foco a um elemento desativado. O título por entrada do histórico é modelado em `pageTitle.test.ts` (ambiente nativo), que não reproduz o Chrome.
 
-**Linha de base do frontend:** 83 suites, 1972 testes (nativo 77/1942, Web 6/30). Backend inalterado (2607 offline; 3210 com PostgreSQL).
+**Linha de base final da Fase 5:**
 
-**Verificado num browser real** (Chrome sem interface, contra um simulador local da API, sem Supabase, backend nem base de dados): disposição sem transbordo horizontal a 320, 360, 768 e 1280 nos ecrãs principais; falha de leitura, dados desatualizados, gravação falhada e estados vazios; teclado (atalho para o conteúdo, anel de foco, separadores); foco após remover um membro e revogar um convite; títulos através de um diálogo; no refinamento final do Profile, 320, 360 e 1280 px, teclado e fim de sessão. **Por validar:** Firefox e Safari, leitores de ecrã, zoom a 200–400 %, e tudo em Android e iOS. Isto **não** é uma declaração de conformidade WCAG.
+- Backend offline: 2607 testes a passar (última validação).
+- Backend com PostgreSQL: 3210 a passar, 0 ignorados (última validação; ver o ponto sobre PostgreSQL 17 na secção 15).
+- Frontend: 83 suites, 1972 testes a passar: 1942 no ambiente React Native e 30 de DOM na Web.
+
+**Verificação automatizada num browser real** (Chrome sem interface, contra um simulador local da API, sem Supabase, backend nem base de dados): disposição sem transbordo horizontal a 320, 360, 768 e 1280 nos ecrãs principais; falha de leitura, dados desatualizados, gravação falhada e estados vazios; teclado (atalho para o conteúdo, anel de foco, separadores); foco após remover um membro e revogar um convite; títulos através de um diálogo; no refinamento final do Profile, 320, 360 e 1280 px, teclado e fim de sessão. **Sem registo de validação:** Firefox e Safari, leitores de ecrã, zoom a 200–400 %, e tudo em Android e iOS. Isto **não** é uma declaração de conformidade WCAG.
+
+---
+
+### Fase 6 — Mapas e locais (em curso: 6.1, 6.1B e 6.2 concluídas)
+
+**Decisões de arquitetura (6.1, aprovadas)**
+
+- Pesquisa de locais com **Geoapify**, só a partir do backend (a chave nunca chega ao frontend). Tiles e estilos do **OpenFreeMap** (sem chave, sem SLA; o URL do estilo fica configurável).
+- Mapas com **MapLibre GL JS** na Web e **MapLibre React Native** no nativo, atrás de um componente `TripMap` por plataforma. Primeiro a Web.
+- Localização opcional diretamente em `activities`: sem catálogo partilhado de locais e sem PostGIS. Atividades manuais continuam a ser totalmente suportadas; locais repetidos numa viagem são permitidos.
+- As coordenadas enviadas pelo cliente são validadas, não confirmadas junto do fornecedor.
+- Mapa: por omissão o dia selecionado, com opção futura "viagem inteira"; atividades canceladas ficam no itinerário mas fora do mapa.
+- Capas de destino via Unsplash (planeado, sujeito a confirmar licenças); fotografias de locais adiadas.
+- Orçamento para fornecedores: zero.
+
+**Resultados do spike de viabilidade (6.1B; código descartável, fora do repositório)**
+
+- Web: o export de produção e o mapa funcionaram em Chrome sem interface. O **worker do MapLibre precisa de integração explícita no build** (copiar `maplibre-gl-worker.mjs` para `public/` e chamar `setWorkerUrl`; sem isso o mapa fica em branco). O CSS do mapa acaba ligado no `index.html`.
+- A atribuição pode ficar fora do ecrã num painel fixo mal dimensionado; num telemóvel emulado, arrastar sobre o mapa não deslocou a página.
+- Nativo: a geração do projeto e o bundle JavaScript Android passaram. **Compilação e renderização nativas continuam por verificar** (adiado para a 6.5B). A biblioteca declara permissões de localização: têm de ser removidas e o manifesto Android final verificado. Importada sem o código nativo (Expo Go) deverá falhar, pelo que precisa de proteção.
+- Geoapify: o local esperado ficou nos cinco primeiros em **25 de 29** pesquisas (30 pedidos, um deliberadamente sem resultados). As sugestões devem distinguir locais por tipo, cidade e país.
+- Atribuição: além do OpenStreetMap, os resultados podem vir do **GeoNames** (CC BY 4.0); a atribuição segue a fonte de cada resultado.
+
+**6.2 — Domínio e persistência (concluída)**
+
+- **V10** (`add_activity_location`): `latitude` e `longitude` (`double precision`), `location_source` (`varchar(20)`), `place_id` (`varchar(512)`), `place_attribution` (`varchar(300)`), todas nulas, sem valores por omissão, backfill ou índices. CHECKs: tudo ou nada (par completo com fonte; sem metadados sem coordenadas), intervalos (que também recusam `NaN` e infinitos) e `location_source = 'GEOAPIFY'`.
+- API: `place` (objeto ou `null`) em `POST`, `PATCH` e nas respostas: `latitude`, `longitude`, `source` obrigatórios; `placeId` e `attribution` opcionais. Coordenadas são números JSON, validadas **antes** de arredondar a 6 casas (sem zero negativo). Texto inválido é recusado, nunca corrigido. Erros indicam `place`, `place.latitude`, etc.
+- `PATCH`: `place` ausente mantém; `null` remove; um objeto substitui por inteiro (um objeto parcial é recusado, nunca fundido).
+- Sem `place` no pedido: **mudar a morada** (normalizada) remove a localização; mudar só `locationName` mantém-na; remover o último texto (nome e morada ficam vazios) também a remove. Uma atividade que tem localização e nunca teve texto não a perde por outras alterações. Um `place` enviado prevalece sempre.
+- Versão: qualquer alteração efetiva à localização incrementa `version`; reenviar o mesmo local não escreve nada; versão antiga dá `409 activity_changed`. Reordenar não lhe toca. Permissões, lock da viagem e limites não mudaram.
+- `source` e `placeId` são o que o cliente declarou, não prova de origem.
+- Frontend: só o tipo e a validação da resposta; `place` ausente (backend antigo) lê-se como `null`; um `place` mal formado torna a resposta ilegível, como o resto do contrato. Nada o envia e não há controlos novos.
+- **Deploy:** backend primeiro. Um backend anterior **ignora** `place` sem erro, e uma instância anterior que mude uma morada deixa a localização antiga: não manter instâncias pré-6.2 quando algum cliente começar a enviar `place`. A V10 é aditiva; validar os CHECKs percorre `activities` com a tabela bloqueada.
+- **Para a 6.4:** o formulário terá de tratar nome, morada e local como um grupo no conflito de versões (hoje, quem guarda uma morada nova remove um local entretanto adicionado por outra pessoa, sem o aviso o mencionar). Acrescentar uma fonte nova exige atualizar primeiro os leitores (backend e frontend recusam valores desconhecidos).
+- **Validação:** backend 2690 offline e 3329 com PostgreSQL 18.1 (0 ignorados); frontend 83 suites, 1990 testes (1960 + 30 DOM).
+
+**Por fazer:** 6.3 (pesquisa no backend, limites e quota), 6.4 (UI de pesquisa), 6.5A (mapa Web), 6.5B (nativo), 6.6 (itinerário e mapa), 6.7 (capas), 6.8 (integração e QA).
 
 ---
 
@@ -730,7 +773,7 @@ O **TripSync v1.0** estará pronto para o portefólio quando:
 
 ---
 
-## 15. Limitações e dívida técnica (revisão da Fase 5.9)
+## 15. Limitações e dívida técnica (revisão da Fase 5.9, atualizada no fecho da Fase 5)
 
 Lista única e priorizada, verificada contra o código na 5.9. As secções por fase (6) guardam o contexto de cada decisão. Estar listado não implica implementar já.
 
@@ -745,6 +788,8 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 7. **Eliminação de contas e ciclo de vida da conta:** não existe; as FKs para `users` não têm cascade (`trips`, `trip_members`, convites, `activities.created_by`).
 8. **`users.email` desatualizado** após mudança de email no Supabase (afeta só a verificação `already_member` do dono; ver 4.3B-3).
 9. **Publicação:** não há Dockerfile, deployment nem documentação OpenAPI.
+10. **Geoapify (antes de uso comercial):** a permissão de guardar resultados está nas páginas do produto e não nos termos, e as "limitações" do uso comercial no plano gratuito não estão definidas. Obter confirmação escrita (armazenamento, limitações, estabilidade do `place_id`). GDPR e acordos de tratamento de dados dos fornecedores não foram analisados.
+11. **Atribuição dos dados de localização:** mostrar a atribuição de cada fonte (OpenStreetMap, GeoNames) e do mapa onde os dados aparecerem.
 
 ### Melhorias de produto
 
@@ -777,6 +822,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Os títulos do browser não incluem o nome da viagem.
 - Nomes truncados numa linha (membros, convites, cartões de viagem) não se leem por inteiro no ecrã.
 - Duas marcas diferentes (barra lateral e entrada), por decisão.
+- A validação manual na Web (fecho da 5.10) não regista Firefox, Safari, leitores de ecrã nem zoom a 200–400 %. Não há declaração de conformidade WCAG.
 - Distintivos redondos e círculos de ícones continuam a ter várias implementações locais.
 
 ---
@@ -789,7 +835,7 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 
 | Fase | Tema |
 | --- | --- |
-| 6 | Mapas e locais |
+| 6 | Mapas e locais (em curso; ver Fase 6 na secção 6) |
 | 7 | Despesas e orçamento |
 | 8 | Checklists colaborativas |
 | 9 | Reservas e marcações |
