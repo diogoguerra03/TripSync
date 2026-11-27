@@ -422,6 +422,39 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **Deploy da V9:** aditiva (tabela nova e vazia); instâncias anteriores ignoram-na e as viagens que apaguem levam as atividades. Criar as FKs bloqueia brevemente as escritas em `trips` e `users`.
 
+### Fase 5.10 — Refinamento do design system (5.10A e 5.10B concluídas; 5.10C por implementar)
+
+**5.10A (auditoria e especificação, aprovada).** Decisões aprovadas:
+
+1. Contorno dos campos com `borderStrong` `#7B8D98` (cartões e divisores mantêm `border`).
+2. Texto teal sobre fundos teal suaves com `onPrimarySoft` `#0A5D66`; a cor da marca não muda.
+3. Em cartões estreitos, a hora de uma atividade passa para cima do título.
+4. Repetir uma leitura: sempre "Try again", em botão secundário (**5.10C**).
+5. Ações de formulário: Cancel e depois a principal em linha; principal por cima quando empilhadas (**5.10C**).
+6. Mantém-se "Log out".
+7. Pending/All dos convites é um grupo de opções (`radiogroup`), não separadores.
+8. Foco dos menus no nativo adiado até haver dispositivos físicos.
+9. Mantêm-se as duas marcas atuais.
+
+**5.10B (componentes base e acessibilidade)** — só frontend, sem dependências novas.
+
+- **Tokens:** `borderStrong`, `onPrimarySoft`, `errorPressed`, `scrim`, tons das mensagens (`errorSoft`/`errorBorder`, `successSoft`/`successBorder`, `infoSoft`/`infoBorder`), `focusRing`/`focusRingInset` e `DISABLED_OPACITY`. Cores existentes, tipografia, espaçamentos, raios, sombras e o ponto de quebra de 768 não mudam.
+- **`TextField`:** na Web, etiqueta, ajuda e erro ligados ao campo por `id`; no nativo mantém-se `accessibilityHint`.
+- **`Button` / `IconButton`:** variante `ghost`; durante um pedido o botão não é desativado (mantém o foco), ignora novas pressões e anuncia-se ocupado; `inactive` para controlos que deixam de poder ser usados quando são eles que têm o foco (último dia ou mês, Close durante um pedido). `IconButton` passou a ser usado no Close dos diálogos e nas setas do calendário e dos dias.
+- **`AlertDialog`:** a mensagem faz scroll; os botões ficam sempre fora da zona que rola.
+- **Calendário:** ao abrir, o foco vai para o dia escolhido ou para o primeiro possível; mudar de mês pelos botões não o move; ao fechar volta ao campo (formulários) ou ao botão "Jump to a date". `aria-expanded`, `aria-pressed` e `aria-current="date"`. Abaixo de 300 px de largura o mês passa para uma linha própria.
+- **Separadores e filtros:** `ChipGroup` ganhou a variante `segmented` (substitui o filtro local dos convites). Na Web cada grupo é um único ponto de tabulação, com setas, Home e End (`useRovingFocus`): nos separadores as setas só movem o foco (Enter ou Espaço escolhem), nos grupos de opções escolhem. Separadores ligados aos painéis (secções da viagem e dias). A barra inferior marca o item atual também com uma linha, não só pela cor.
+- **Semântica Web:** títulos de diálogos em `h2` e do calendário em `h3`; `main` nas páginas; título do separador do browser por rota (sem o nome da viagem); "Skip to main content" antes da barra lateral; um anel de foco comum com `:focus-visible`.
+- **Cartão de atividade:** abaixo de 340 px de largura **do cartão** (cerca de 400 px de janela no telemóvel), a hora fica numa linha própria; o título passa de cerca de 84 para 152 px a 320 px (calculado, não medido). Acima disso nada muda.
+
+**Exceção aos 44 px:** as sete colunas do calendário não cabem a 44 px num telemóvel estreito: cerca de 38 px num diálogo a 320 px e 33 px no calendário dentro de um cartão (acima dos 24 px de WCAG 2.2 AA).
+
+**Verificado por testes automáticos ou por código:** contraste dos pares de tokens; associações, estados e teclas dos componentes; devolução do foco do calendário; bloqueio de envios repetidos. O comportamento de `react-native-web` no DOM (foco mantido, atributos ARIA, setas) foi também confirmado numa verificação temporária em jsdom, que não ficou no repositório (o projeto não tem ambiente DOM nos testes).
+
+**Por validar num browser:** aparência e disposição a 320/360 px e a 400 % de zoom, anel de foco (visibilidade e cortes), leitores de ecrã, "Skip to main content" e `main` com ecrãs escondidos, menus ancorados no cartão estreito. **Por validar em Android e iOS:** tudo o que é nativo. Isto **não** é uma declaração de conformidade WCAG.
+
+**5.10C (por implementar):** textos de repetição e de fecho, `SectionHeader`, `FormActions`, faixa de dados desatualizados com ação, padding de cartões, larguras de formulários, os dois botões principais no Profile e a migração dos restantes consumidores. Sem redesenhar o itinerário nem o espaço da viagem.
+
 ---
 
 ## 7. API REST — primeira versão
@@ -717,13 +750,16 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Aviso do Jest sobre um worker que não termina. Causa provável, não confirmada: `logoutNavigation.test.tsx` não limpa o `QueryClient`.
 - O filtro de formulários está desligado (5.9): um endpoint futuro que aceite formulários em `PUT`/`PATCH`/`DELETE` tem de tratar o corpo explicitamente.
 
-### Acessibilidade e consistência visual (entrada para a Fase 5.10)
+### Acessibilidade e consistência visual (depois da 5.10B)
 
-- Nativo: os menus não movem nem devolvem o foco; leitores de ecrã por validar.
-- Três implementações de separadores/filtros (`ChipGroup`, filtro de convites, `DayPicker`), sem navegação por setas nem ligação ao painel.
-- Calendário sem semântica de grelha, com um ponto de tabulação por dia; alguns alvos abaixo de 44 px.
-- Na Web, um menu fechado por mudança de dados ou permissões não devolve o foco; há anéis de foco próprios só em alguns controlos.
-- Padrões duplicados: cabeçalhos de secção, distintivos redondos (`Avatar` e variantes), botões de ícone fora de `IconButton`, padding de cartões, opacidade de desativado e apresentação de falhas de atualização.
+- Nativo: os menus não movem nem devolvem o foco; leitores de ecrã, escala de letra e alvos de toque por validar em dispositivo.
+- Calendário sem semântica de grelha, com um ponto de tabulação por dia; colunas abaixo de 44 px em ecrãs estreitos (5.10, acima).
+- Campo de país: não é um `combobox` ARIA e as sugestões podem não ser alcançáveis por Tab (indicado pelo código, por confirmar).
+- Na Web, o foco perde-se ao remover um membro ou um convite, e um menu fechado por mudança de dados ou permissões não o devolve.
+- Algumas faixas são criadas já com o texto e podem não ser anunciadas; entrar, registo, convite, nome de utilizador e perfil não levam o foco ao primeiro erro.
+- Um campo inválido com o foco distingue-se apenas pela espessura do contorno vermelho.
+- Nomes truncados numa linha (membros, convites, cartões de viagem) não se leem por inteiro no ecrã.
+- Padrões duplicados (5.10C): cabeçalhos de secção, rodapés de formulário, distintivos redondos, padding de cartões e apresentação de falhas de atualização.
 
 ---
 
@@ -735,7 +771,7 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 
 | Fase | Tema |
 | --- | --- |
-| 5.10 | Refinamento do design system |
+| 5.10 | Refinamento do design system (5.10A e 5.10B feitas; falta a 5.10C) |
 | 6 | Mapas e locais |
 | 7 | Despesas e orçamento |
 | 8 | Checklists colaborativas |
