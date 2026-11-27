@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, StyleSheet, View, type TextInputInstance } from 'react-native';
 
+import { useFocusWhenEditable } from '@/components/useFocusWhenEditable';
 import { ACTIVITY_CATEGORIES, type ActivityChanges, type ActivityDto } from '@/api/activities';
 import { ApiError } from '@/api/client';
 import type { TripDto } from '@/api/trips';
@@ -9,6 +10,7 @@ import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { ChipGroup } from '@/components/ChipGroup';
 import { useAlert, useToast } from '@/components/feedback';
+import { FormActions } from '@/components/FormActions';
 import { ModalSheet } from '@/components/ModalSheet';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
@@ -140,6 +142,7 @@ export function ActivityForm({
   const [errors, setErrors] = useState<ActivityErrors>({});
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
+  const focusField = useFocusWhenEditable(!saving);
   const [done, setDone] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [change, setChange] = useState<ServerChange | null>(null);
@@ -276,6 +279,8 @@ export function ActivityForm({
       const mapped = mapActivityFieldErrors(error.fieldErrors);
       setErrors(mapped.errors);
       setNotice({ message: mapped.other[0] ?? FIX_FIELDS_MESSAGE });
+      const invalid = ACTIVITY_FIELDS.find((field) => mapped.errors[field]);
+      if (invalid) focusField(inputs.current[invalid]);
       return;
     }
     setNotice({ message: describeActivityError(error) });
@@ -502,31 +507,32 @@ export function ActivityForm({
   const footer = (
     <View style={styles.footer}>
       {lost ? null : message ? (
-        <View style={styles.notice}>
-          <Banner tone="error" message={message} />
-          {notice?.reload && !deleted ? (
-            <Button
-              label="Reload activity"
-              variant="secondary"
-              onPress={() => void reload()}
-              loading={saving}
-            />
-          ) : null}
-        </View>
+        <Banner
+          tone="error"
+          message={message}
+          action={
+            notice?.reload && !deleted ? (
+              <Button
+                label="Reload activity"
+                variant="secondary"
+                onPress={() => void reload()}
+                loading={saving}
+              />
+            ) : undefined
+          }
+        />
       ) : null}
-      <View style={[styles.actions, isWide && styles.actionsWide]}>
-        <View style={isWide ? styles.actionWide : styles.action}>
-          <Button label="Cancel" variant="secondary" onPress={close} disabled={saving} />
-        </View>
-        <View style={isWide ? styles.actionWide : styles.action}>
+      <FormActions
+        cancel={<Button label="Cancel" variant="secondary" onPress={close} disabled={saving} />}
+        primary={
           <Button
             label={editing ? 'Save changes' : maybeAdded ? 'Add again' : 'Add activity'}
             onPress={() => void submit()}
             loading={saving}
             disabled={blocked || (editing && !dirty)}
           />
-        </View>
-      </View>
+        }
+      />
     </View>
   );
 
@@ -544,8 +550,8 @@ export function ActivityForm({
             <Banner
               tone="error"
               message="This trip is no longer accessible to you. It may have been deleted, or your access may have changed."
+              action={<Button label="Back to My Trips" variant="secondary" onPress={close} />}
             />
-            <Button label="Back to My Trips" variant="secondary" onPress={close} />
           </>
         ) : null}
         {/* In the scrolling body: the footer must keep room for its buttons. */}
@@ -674,9 +680,4 @@ const styles = StyleSheet.create({
   rowWide: { flexDirection: 'row', alignItems: 'flex-start' },
   cell: { flex: 1, minWidth: 0 },
   footer: { gap: spacing.md },
-  notice: { gap: spacing.sm },
-  actions: { flexDirection: 'row', gap: spacing.md },
-  actionsWide: { justifyContent: 'flex-end' },
-  action: { flex: 1 },
-  actionWide: { minWidth: 140 },
 });

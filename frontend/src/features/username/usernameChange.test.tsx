@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import { ApiError } from '@/api/client';
@@ -65,6 +65,10 @@ const submit = async (value: string) => {
   await fireEvent.press(screen.getByRole('button', { name: 'Save username' }));
 };
 
+/** The username shows twice: under the name in the header, and in its own row. Both must agree. */
+const expectShown = (username: string) => expect(screen.getAllByText(username)).toHaveLength(2);
+const findShown = (username: string) => waitFor(() => expectShown(username));
+
 beforeEach(() => {
   jest.resetAllMocks();
   client = createQueryClient({ retryDelay: 0 });
@@ -74,7 +78,7 @@ afterEach(() => clearQueryClient(client));
 describe('username on the profile', () => {
   it('shows @username for presentation while the stored value has no @', async () => {
     await renderProfile(meWith('u1'));
-    expect(screen.getByText('@ana.s')).toBeTruthy();
+    expectShown('@ana.s');
     expect(screen.getByLabelText('Username: ana.s')).toBeTruthy();
     expect(client.getQueryData<Me>(['me', 'u1'])?.username).toBe('ana.s');
   });
@@ -133,7 +137,7 @@ describe('changing the username', () => {
   it('opens the form with the current username visible and the rules as a hint', async () => {
     await renderProfile(meWith('u1'));
     expect(await open()).toBeTruthy();
-    expect(screen.getByText('@ana.s')).toBeTruthy();
+    expectShown('@ana.s');
     expect(screen.getByText(/3 to 30 characters/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cancel changing username' })).toBeTruthy();
   });
@@ -153,7 +157,7 @@ describe('changing the username', () => {
     );
     await submit('  Bea ');
 
-    expect(await screen.findByText('@bea')).toBeTruthy();
+    await findShown('@bea');
     expect(setUsernameMock).toHaveBeenCalledWith('Bea', undefined, 'u1');
     expect(client.getQueryData<Me>(['me', 'u1'])).toMatchObject({
       username: 'bea',
@@ -191,7 +195,7 @@ describe('changing the username', () => {
     );
     await submit('admin');
     expect(await screen.findByText("That username isn't available.")).toBeTruthy();
-    expect(screen.getByText('@ana.s')).toBeTruthy();
+    expectShown('@ana.s');
     expect(screen.getByLabelText('New username')).toBeTruthy();
   });
 
@@ -238,7 +242,7 @@ describe('changing the username', () => {
     expect(
       await screen.findByText('Your account changed while this was being saved. Please try again.'),
     ).toBeTruthy();
-    await screen.findByText('@other');
+    await findShown('@other');
     expect(getMeMock).toHaveBeenCalledTimes(2);
   });
 
@@ -252,12 +256,12 @@ describe('changing the username', () => {
     setUsernameMock.mockRejectedValueOnce(error);
     await submit('bea');
     expect(await screen.findByText(message)).toBeTruthy();
-    expect(screen.getByText('@ana.s')).toBeTruthy();
+    expectShown('@ana.s');
     expect(client.getQueryData<Me>(['me', 'u1'])?.username).toBe('ana.s');
 
     setUsernameMock.mockResolvedValue(meWith('u1', { username: 'bea' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Save username' }));
-    expect(await screen.findByText('@bea')).toBeTruthy();
+    await findShown('@bea');
   });
 
   it('a read that started before the save cannot overwrite the new name', async () => {
@@ -272,10 +276,10 @@ describe('changing the username', () => {
       void client.refetchQueries({ queryKey: ['me', 'u1'] });
     });
     await act(async () => finish(meWith('u1', { username: 'bea' })));
-    expect(await screen.findByText('@bea')).toBeTruthy();
+    await findShown('@bea');
 
     await act(async () => staleRead(meWith('u1', { username: 'ana.s' })));
-    expect(screen.getByText('@bea')).toBeTruthy();
+    expectShown('@bea');
   });
 });
 
@@ -291,7 +295,7 @@ describe('two saves of the same user', () => {
       meWith('u1', { username: 'bea', usernameChangeableAt: FUTURE }),
     );
     await submit('bea');
-    expect(await screen.findByText('@bea')).toBeTruthy();
+    await findShown('@bea');
 
     // The display-name answer was computed before the rename: it still carries the old username.
     await act(async () => finishName(meWith('u1', { displayName: 'Bea' })));
@@ -301,7 +305,7 @@ describe('two saves of the same user', () => {
       username: 'bea',
       usernameChangeableAt: FUTURE,
     });
-    expect(screen.getByText('@bea')).toBeTruthy();
+    expectShown('@bea');
   });
 });
 
@@ -331,11 +335,11 @@ describe('account switch and logout', () => {
         <ProfileScreen key="u2" now={NOW} />
       </Providers>,
     );
-    expect(await screen.findByText('@zed')).toBeTruthy();
+    await findShown('@zed');
     expect(screen.queryByLabelText('New username')).toBeNull();
 
     await act(async () => finish(meWith('u1', { username: 'bea' })));
-    expect(screen.getByText('@zed')).toBeTruthy();
+    expectShown('@zed');
     expect(screen.queryByText('@bea')).toBeNull();
     expect(client.getQueryData<Me>(['me', 'u2'])?.username).toBe('zed');
   });

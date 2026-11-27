@@ -3,11 +3,17 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Text';
 import { colors, radii } from '@/theme';
 
+type AvatarProps = {
+  initials: string;
+  /** Diameter: 40 beside a row of a list, 64 at the head of a profile. */
+  size?: 40 | 64;
+};
+
 /** A round initials mark. Decorative: the name is always written beside it. */
-export function Avatar({ initials }: { initials: string }) {
+export function Avatar({ initials, size = 40 }: AvatarProps) {
   return (
-    <View aria-hidden style={styles.avatar}>
-      <Text variant="label" color="onPrimarySoft" numberOfLines={1}>
+    <View aria-hidden style={[styles.avatar, { width: size, height: size }]}>
+      <Text variant={size === 64 ? 'heading' : 'label'} color="onPrimarySoft" numberOfLines={1}>
         {initials}
       </Text>
     </View>
@@ -16,8 +22,6 @@ export function Avatar({ initials }: { initials: string }) {
 
 const styles = StyleSheet.create({
   avatar: {
-    width: 40,
-    height: 40,
     flexShrink: 0,
     borderRadius: radii.pill,
     backgroundColor: colors.primarySoft,

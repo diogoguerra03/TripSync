@@ -12,8 +12,8 @@ import { formatWait } from '@/features/members/messages';
 /** The inbox card on My Trips. */
 export const inboxHeading = (count: number) => `Pending invitations (${count})`;
 export const INBOX_LOADING_MESSAGE = 'Checking for pending invitations...';
-export const INBOX_RETRY_LABEL = 'Retry';
-export const INBOX_RETRY_ACCESSIBILITY_LABEL = 'Retry loading invitations';
+export const INBOX_RETRY_LABEL = 'Try again';
+export const INBOX_RETRY_ACCESSIBILITY_LABEL = 'Try again loading invitations';
 export const inboxShowAllLabel = (count: number) => `Show all (${count})`;
 export const INBOX_SHOW_FEWER_LABEL = 'Show fewer';
 export const INBOX_SHOW_ALL_HINT = 'Lists every pending invitation';
@@ -63,10 +63,10 @@ export const DECLINE_CONFIRM_LABEL = 'Decline invitation';
 export const DECLINE_CANCEL_LABEL = 'Keep invitation';
 
 /** Toasts. The role is the one the server returned, never assumed. */
-export const ACCEPTED_TOAST_TITLE = 'You joined the trip.';
+export const ACCEPTED_TOAST_TITLE = 'You joined the trip';
 export const acceptedToastDescription = (role: InvitationRole) =>
   `Your role: ${role === 'OWNER' ? 'Owner' : 'Member'}.`;
-export const DECLINED_TOAST_TITLE = 'Invitation declined.';
+export const DECLINED_TOAST_TITLE = 'Invitation declined';
 
 /** After a response whose outcome is unknown: the invitation is read again, never answered again. */
 export const CHECKING_MESSAGE = 'Checking whether your response went through...';

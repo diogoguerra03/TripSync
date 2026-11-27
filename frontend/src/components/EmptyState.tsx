@@ -12,10 +12,35 @@ type EmptyStateProps = {
   /** Decorative icon; hidden from screen readers. */
   icon?: ReactNode;
   action?: ReactNode;
+  /**
+   * An empty list inside a card or a section: quiet lines of text where the list would be, with no
+   * icon, no tall padding and no announcement (it is there as the page is, not a change to hear).
+   */
+  compact?: boolean;
 };
 
 /** Shared empty / loading / error / "coming soon" message block. */
-export function EmptyState({ title, description, loading, icon, action }: EmptyStateProps) {
+export function EmptyState({
+  title,
+  description,
+  loading,
+  icon,
+  action,
+  compact,
+}: EmptyStateProps) {
+  if (compact) {
+    return (
+      <View style={styles.compact}>
+        <Text color="muted">{title}</Text>
+        {description ? (
+          <Text variant="caption" color="muted">
+            {description}
+          </Text>
+        ) : null}
+        {action}
+      </View>
+    );
+  }
   return (
     <View style={styles.container} accessibilityLiveRegion="polite">
       {loading ? (
@@ -46,6 +71,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxxl,
     paddingHorizontal: spacing.xl,
   },
+  compact: { gap: spacing.xs, alignItems: 'flex-start' },
   icon: {
     width: 72,
     height: 72,

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import type { InvitationDto, InvitationFilter, MemberDto } from '@/api/collaboration';
 import { Avatar } from '@/components/Avatar';
@@ -13,6 +13,8 @@ import { EmptyState } from '@/components/EmptyState';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { MenuList, type MenuOption } from '@/components/MenuList';
+import { LoadError } from '@/components/LoadError';
+import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
 import { formatInstant } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
@@ -107,32 +109,6 @@ export function MembersSection({ tripId, isOwner, active, collaboration }: Props
   );
 }
 
-function SectionHeader({
-  title,
-  detail,
-  action,
-}: {
-  title: string;
-  detail: string | null;
-  action?: ReactNode;
-}) {
-  return (
-    <View style={styles.header}>
-      <View style={styles.headerText}>
-        <Text variant="heading" accessibilityRole="header" aria-level={2}>
-          {title}
-        </Text>
-        {detail ? (
-          <Text variant="caption" color="muted">
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {action}
-    </View>
-  );
-}
-
 function MembersPanel({
   tripId,
   isOwner,
@@ -147,16 +123,26 @@ function MembersPanel({
   busy: boolean;
 }) {
   const { members, userId, canManage, held, removing, transferring } = collaboration;
+  // Where the focus goes when the row holding it is gone (removed, or no longer manageable).
+  const heading = useRef<ComponentRef<typeof View>>(null);
+  const focusHeading = () => focusWithoutScroll(heading.current);
   const items = members.data;
   let body;
   if (items) {
     body = (
       <>
         {members.isError && !members.isFetching ? (
-          <View style={styles.stack}>
-            <Banner tone="error" message="Showing saved members. We couldn't refresh them." />
-            <Button label="Retry" variant="secondary" onPress={() => void members.refetch()} />
-          </View>
+          <Banner
+            tone="error"
+            message="Showing saved members. We couldn't refresh them."
+            action={
+              <Button
+                label="Try again"
+                variant="secondary"
+                onPress={() => void members.refetch()}
+              />
+            }
+          />
         ) : null}
         <View accessibilityRole="list">
           {items.map((member, index) => (
@@ -172,24 +158,28 @@ function MembersPanel({
               menu={control(member.userId)}
               onRemove={() => collaboration.remove(member)}
               onTransfer={() => collaboration.transfer(member)}
+              onActionsLost={focusHeading}
             />
           ))}
         </View>
         {items.length <= 1 ? (
-          <Text color="muted">
-            {canManage
-              ? "It's just you so far. Invite someone to plan this trip together."
-              : "You're the only one here for now."}
-          </Text>
+          <EmptyState
+            compact
+            title={
+              canManage
+                ? "It's just you so far. Invite someone to plan this trip together."
+                : "You're the only one here for now."
+            }
+          />
         ) : null}
       </>
     );
   } else if (members.isError) {
     body = (
-      <EmptyState
+      <LoadError
         title="Could not load members"
         description="Check your connection and try again."
-        action={<Button label="Retry" variant="secondary" onPress={() => void members.refetch()} />}
+        onRetry={() => void members.refetch()}
       />
     );
   } else {
@@ -197,8 +187,9 @@ function MembersPanel({
   }
 
   return (
-    <Card style={styles.panel}>
+    <Card padding="default" style={styles.panel}>
       <SectionHeader
+        ref={heading}
         title="Trip members"
         detail={items ? `${items.length} ${items.length === 1 ? 'member' : 'members'}` : null}
         action={
@@ -224,14 +215,34 @@ function RowMenu({
   menu,
   disabled,
   pending,
+  onLost,
 }: {
   label: string;
   options: MenuOption[];
   menu: MenuControl;
   disabled: boolean;
   pending: boolean;
+  /** Web: the button is going away while the keyboard focus was its own. */
+  onLost: () => void;
 }) {
   const trigger = useRef<ComponentRef<typeof View>>(null);
+  const latest = useRef({ open: menu.open, pending, onLost });
+  useLayoutEffect(() => {
+    latest.current = { open: menu.open, pending, onLost };
+  });
+  // Runs before the button leaves the page, however that came about: its row was removed, the
+  // invitation stopped being pending, or the permission to manage it went.
+  useLayoutEffect(() => {
+    const node = trigger.current as unknown;
+    return () => {
+      if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+      const { open, pending: running, onLost: lost } = latest.current;
+      const active = document.activeElement;
+      // Its menu or itself had the focus; or its own action was running and the focus has not
+      // gone anywhere else (the confirmation closed and left it on the page).
+      if (open || active === node || (running && (!active || active === document.body))) lost();
+    };
+  }, []);
   return (
     <>
       <IconButton
@@ -267,6 +278,7 @@ function MemberRow({
   menu,
   onRemove,
   onTransfer,
+  onActionsLost,
 }: {
   member: MemberDto;
   first: boolean;
@@ -278,6 +290,7 @@ function MemberRow({
   menu: MenuControl;
   onRemove: () => void;
   onTransfer: () => void;
+  onActionsLost: () => void;
 }) {
   const name = memberName(member);
   const owner = member.role === 'OWNER';
@@ -299,6 +312,7 @@ function MemberRow({
       </View>
       {manageable || pending ? (
         <RowMenu
+          onLost={onActionsLost}
           label={memberActionsLabel(name)}
           menu={menu}
           disabled={disabled}
@@ -328,6 +342,14 @@ function MemberRow({
   );
 }
 
+/** Web: puts the focus on an element without moving the page to it. */
+function focusWithoutScroll(node: unknown) {
+  if (Platform.OS !== 'web') return;
+  (node as { focus?: (options: { preventScroll: boolean }) => void } | null)?.focus?.({
+    preventScroll: true,
+  });
+}
+
 const FILTERS: { value: InvitationFilter; label: string }[] = [
   { value: 'PENDING', label: 'Pending' },
   { value: 'ALL', label: 'All' },
@@ -342,6 +364,8 @@ function InvitationsPanel({
 }) {
   const { invitations: query, filter, denied, checking, stillDenied } = collaboration;
   const items = query.data;
+  const heading = useRef<ComponentRef<typeof View>>(null);
+  const focusHeading = () => focusWithoutScroll(heading.current);
   // Counted only from a pending list that is current: never from a refused or out-of-date one
   // (the list of all of them is capped, so it cannot be counted).
   const count =
@@ -351,8 +375,11 @@ function InvitationsPanel({
   if (denied) {
     body = (
       <View style={styles.stack}>
+        {/* Not announced here: the toast that comes with the refusal already says it. */}
         <Banner tone="info" message={PERMISSION_CHANGED_MESSAGE} />
-        {stillDenied && !checking ? <Banner tone="info" message={STILL_NO_ACCESS_MESSAGE} /> : null}
+        {stillDenied && !checking ? (
+          <Banner tone="info" message={STILL_NO_ACCESS_MESSAGE} announce />
+        ) : null}
         <Button
           label={CHECK_AGAIN_LABEL}
           variant="secondary"
@@ -366,13 +393,17 @@ function InvitationsPanel({
     body = (
       <>
         {query.isError && !query.isFetching ? (
-          <View style={styles.stack}>
-            <Banner tone="error" message="Showing saved invitations. We couldn't refresh them." />
-            <Button label="Retry" variant="secondary" onPress={() => void query.refetch()} />
-          </View>
+          <Banner
+            tone="error"
+            message="Showing saved invitations. We couldn't refresh them."
+            action={
+              <Button label="Try again" variant="secondary" onPress={() => void query.refetch()} />
+            }
+          />
         ) : null}
         {items.length === 0 ? (
           <EmptyState
+            compact
             title={filter === 'PENDING' ? 'No pending invitations' : 'No invitations yet'}
             description="Invite someone by email or username to plan this trip together."
           />
@@ -385,6 +416,7 @@ function InvitationsPanel({
                 first={index === 0}
                 collaboration={collaboration}
                 menu={control(invitation.id)}
+                onActionsLost={focusHeading}
               />
             ))}
           </View>
@@ -393,10 +425,10 @@ function InvitationsPanel({
     );
   } else if (query.isError) {
     body = (
-      <EmptyState
+      <LoadError
         title="Could not load invitations"
         description={describeInvitationError(query.error, 'load')}
-        action={<Button label="Retry" variant="secondary" onPress={() => void query.refetch()} />}
+        onRetry={() => void query.refetch()}
       />
     );
   } else {
@@ -404,8 +436,9 @@ function InvitationsPanel({
   }
 
   return (
-    <Card style={styles.panel}>
+    <Card padding="default" style={styles.panel}>
       <SectionHeader
+        ref={heading}
         title="Invitations"
         detail={count}
         action={
@@ -430,11 +463,13 @@ function InvitationRow({
   first,
   collaboration,
   menu,
+  onActionsLost,
 }: {
   invitation: InvitationDto;
   first: boolean;
   collaboration: Collaboration;
   menu: MenuControl;
+  onActionsLost: () => void;
 }) {
   const { action, held } = collaboration;
   // The server's own (effective) status: never re-derived from the device clock.
@@ -494,6 +529,7 @@ function InvitationRow({
       </View>
       {open ? (
         <RowMenu
+          onLost={onActionsLost}
           label={invitationActionsLabel(invitee)}
           menu={menu}
           disabled={held || action !== null}
@@ -507,15 +543,7 @@ function InvitationRow({
 
 const styles = StyleSheet.create({
   page: { gap: spacing.lg },
-  panel: { padding: spacing.lg, gap: spacing.md },
-  header: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-  },
-  headerText: { flexGrow: 1, flexShrink: 1, gap: 2 },
+  panel: { gap: spacing.md },
   stack: { gap: spacing.md },
   row: {
     minHeight: MIN_TOUCH,

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Platform, StyleSheet, View, type TextInputInstance } from 'react-native';
 
+import { useFocusWhenEditable } from '@/components/useFocusWhenEditable';
 import type { Me } from '@/api/me';
 import { Button } from '@/components/Button';
 import { useToast } from '@/components/feedback';
+import { FormActions } from '@/components/FormActions';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { formatLongInstant } from '@/features/trips/format';
@@ -56,6 +58,17 @@ export function UsernameSection({ me, now }: Props) {
     };
   }, []);
 
+  const input = useRef<TextInputInstance>(null);
+  const focusField = useFocusWhenEditable(!isPending);
+  const change = useRef<ComponentRef<typeof View>>(null);
+  // The form is going: on the web its focus returns to the button that opened it.
+  const restore = useRef(false);
+  useEffect(() => {
+    if (editing || !restore.current) return;
+    restore.current = false;
+    if (Platform.OS === 'web') change.current?.focus();
+  }, [editing]);
+
   const username = me.username;
   const lockedAt = lockedUntil(me.usernameChangeableAt, now ?? new Date());
   const lockedDate = lockedAt ? formatLongInstant(lockedAt) : null;
@@ -65,6 +78,7 @@ export function UsernameSection({ me, now }: Props) {
   const unchanged = value.trim().toLowerCase() === username;
 
   function open() {
+    if (lockedAt !== null) return;
     setValue('');
     setError(null);
     setEditing(true);
@@ -72,6 +86,7 @@ export function UsernameSection({ me, now }: Props) {
 
   function close() {
     if (isPending) return;
+    restore.current = true;
     setEditing(false);
     setError(null);
   }
@@ -81,26 +96,34 @@ export function UsernameSection({ me, now }: Props) {
     const next = value.trim();
     if (next === '') {
       setError(EMPTY_USERNAME_MESSAGE);
+      input.current?.focus();
       return;
     }
     setError(null);
     try {
       await save(next);
       if (!mounted.current) return;
+      restore.current = true;
       setEditing(false);
       toast.success('Username updated', { id: 'username-updated' });
     } catch (e) {
-      if (mounted.current) setError(describeUsernameError(e));
+      if (!mounted.current) return;
+      setError(describeUsernameError(e));
+      focusField(input.current);
     }
   }
+
+  const heading = (
+    <Text variant="label" color="muted" accessibilityRole="header" aria-level={3}>
+      Username
+    </Text>
+  );
 
   if (username === null) {
     // The setup gate normally makes this impossible; nothing is invented and nothing can be changed here.
     return (
       <View style={styles.row}>
-        <Text variant="label" color="muted">
-          Username
-        </Text>
+        {heading}
         <Text>Not set</Text>
       </View>
     );
@@ -108,10 +131,27 @@ export function UsernameSection({ me, now }: Props) {
 
   return (
     <View style={styles.row}>
-      <Text variant="label" color="muted">
-        Username
-      </Text>
-      <Text selectable accessibilityLabel={`Username: ${username}`}>{`@${username}`}</Text>
+      {/* The action sits beside the name, or below it (still at the end) when both do not fit. */}
+      <View style={styles.summary}>
+        <View style={styles.current}>
+          {heading}
+          <Text selectable accessibilityLabel={`Username: ${username}`}>{`@${username}`}</Text>
+        </View>
+        {editing ? null : (
+          <View style={styles.change}>
+            <Button
+              ref={change}
+              label="Change"
+              accessibilityLabel="Change username"
+              variant="ghost"
+              onPress={open}
+              // Focusable while locked: the focus comes back here after a refused rename.
+              inactive={lockedAt !== null}
+              accessibilityHint={lockedText ?? undefined}
+            />
+          </View>
+        )}
+      </View>
       {lockedText ? (
         <Text variant="caption" color="muted">
           {lockedText}
@@ -120,6 +160,7 @@ export function UsernameSection({ me, now }: Props) {
       {editing ? (
         <View style={styles.form}>
           <TextField
+            ref={input}
             label="New username"
             value={value}
             onChangeText={(v) => {
@@ -137,39 +178,39 @@ export function UsernameSection({ me, now }: Props) {
             returnKeyType="done"
             onSubmitEditing={() => void submit()}
           />
-          <View style={styles.actions}>
-            <Button
-              label="Save username"
-              onPress={() => void submit()}
-              loading={isPending}
-              disabled={unchanged || lockedAt !== null}
-            />
-            <Button
-              label="Cancel"
-              variant="secondary"
-              onPress={close}
-              disabled={isPending}
-              accessibilityLabel="Cancel changing username"
-            />
-          </View>
-        </View>
-      ) : (
-        <>
-          <Button
-            label="Change username"
-            variant="secondary"
-            onPress={open}
-            disabled={lockedAt !== null}
-            accessibilityHint={lockedText ?? undefined}
+          <FormActions
+            // Stacked: the card is too narrow for both labels side by side on a phone.
+            stacked
+            primary={
+              <Button
+                label="Save username"
+                // Secondary: the page already has its primary action, "Save changes".
+                variant="secondary"
+                onPress={() => void submit()}
+                loading={isPending}
+                disabled={unchanged || lockedAt !== null}
+              />
+            }
+            cancel={
+              <Button
+                label="Cancel"
+                variant="ghost"
+                onPress={close}
+                disabled={isPending}
+                accessibilityLabel="Cancel changing username"
+              />
+            }
           />
-        </>
-      )}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { gap: spacing.xs },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.md },
+  current: { flexGrow: 1, flexShrink: 1, gap: spacing.xs },
+  change: { marginLeft: 'auto' },
   form: { gap: spacing.md, marginTop: spacing.xs },
-  actions: { gap: spacing.sm },
 });

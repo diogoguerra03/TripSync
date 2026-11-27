@@ -3,12 +3,11 @@ import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/Text';
-import { colors, spacing, useLayout } from '@/theme';
+import { colors, COMPACT_MAX_WIDTH, spacing, useLayout } from '@/theme';
 
 import { AuthHeroHeader, AuthHeroPanel } from './AuthHero';
 import { useKeyboardVisible } from './useKeyboardVisible';
 
-const FORM_MAX_WIDTH = 440;
 const SHEET_RADIUS = 28;
 /** Below this window height the tagline is dropped and the header stays slim. */
 const SMALL_HEIGHT = 700;
@@ -128,7 +127,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xxl,
   },
 
-  column: { width: '100%', maxWidth: FORM_MAX_WIDTH, gap: spacing.xl },
+  column: { width: '100%', maxWidth: COMPACT_MAX_WIDTH, gap: spacing.xl },
   header: { gap: spacing.sm },
   subtitle: { fontSize: 17, lineHeight: 26 },
   body: { gap: spacing.lg },

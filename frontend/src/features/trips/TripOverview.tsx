@@ -1,10 +1,11 @@
 import { Link } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
 import { Icon } from '@/components/Icon';
+import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
 import { useCachedActivityCount } from '@/features/itinerary/useCachedActivityCount';
 import { colors, focusRing, MIN_TOUCH, radii, spacing, useIsReady, useLayout } from '@/theme';
@@ -65,15 +66,15 @@ export function TripOverview({ trip, isOwner, busy, editHref, onOpen }: Props) {
         </View>
       </Card>
 
-      <Card style={styles.about}>
-        <View style={styles.aboutHeader}>
-          <Text variant="heading" accessibilityRole="header" aria-level={2} style={styles.grow}>
-            About this trip
-          </Text>
-          {isOwner && trip.description ? (
-            <TextLink href={editHref} text="Edit" label="Edit description" disabled={busy} />
-          ) : null}
-        </View>
+      <Card padding="default" style={styles.about}>
+        <SectionHeader
+          title="About this trip"
+          action={
+            isOwner && trip.description ? (
+              <TextLink href={editHref} text="Edit" label="Edit description" disabled={busy} />
+            ) : null
+          }
+        />
         {trip.description ? (
           <Text selectable>{trip.description}</Text>
         ) : (
@@ -163,7 +164,10 @@ function TextLink({
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // Link's Slot needs a plain style object (no array or function) on its child.
-      style={StyleSheet.flatten([styles.textLink, focused && styles.focused])}
+      style={StyleSheet.flatten([
+        styles.textLink,
+        focused && Platform.OS !== 'web' && styles.focused,
+      ])}
     >
       <Text variant="label" color={disabled ? 'muted' : 'primary'}>
         {text}
@@ -207,7 +211,7 @@ function Shortcut({
         styles.shortcut,
         wide && styles.shortcutWide,
         pressed && styles.shortcutPressed,
-        focused && styles.focused,
+        focused && Platform.OS !== 'web' && styles.focused,
       ]}
     >
       <View style={styles.shortcutIcon}>
@@ -248,8 +252,7 @@ const styles = StyleSheet.create({
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
   fact: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 130 },
   factText: { flexGrow: 1, flexShrink: 1, gap: 2 },
-  about: { padding: spacing.lg, gap: spacing.sm },
-  aboutHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  about: { gap: spacing.sm },
   emptyDescription: { gap: spacing.xs, alignItems: 'flex-start' },
   textLink: {
     minHeight: MIN_TOUCH,

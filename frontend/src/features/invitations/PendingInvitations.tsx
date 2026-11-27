@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import type { InviteeInvitationDto } from '@/api/invitations';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
 import { countryName } from '@/features/trips/countries';
 import { formatDateRange, formatInstant } from '@/features/trips/format';
@@ -55,7 +56,13 @@ function InvitationRow({ invitation }: { invitation: InviteeInvitationDto }) {
       onPress={() => router.push(invitationHref(invitation.id))}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed, focused && styles.focused]}
+      // The web draws its ring from the style sheet, inside the clipping card.
+      {...(Platform.OS === 'web' ? { dataSet: { focus: 'inset' } } : {})}
+      style={({ pressed }) => [
+        styles.row,
+        pressed && styles.rowPressed,
+        focused && Platform.OS !== 'web' && styles.focused,
+      ]}
     >
       <Text variant="heading" numberOfLines={1}>
         {name}
@@ -113,18 +120,21 @@ export function PendingInvitationsView({
     // Informational, not an error: nothing is broken that a retry would fix (or the server asked
     // to wait). Never replaces the trips; no automatic retry, no toast.
     return (
-      <View style={styles.errorBox}>
-        <Banner tone={note ? 'info' : 'error'} message={note ? note.text : inboxLoadError(error)} />
-        {!note || note.retry ? (
-          <Button
-            label={INBOX_RETRY_LABEL}
-            accessibilityLabel={INBOX_RETRY_ACCESSIBILITY_LABEL}
-            variant="secondary"
-            onPress={refetch}
-            disabled={isFetching || cooling}
-          />
-        ) : null}
-      </View>
+      <Banner
+        tone={note ? 'info' : 'error'}
+        message={note ? note.text : inboxLoadError(error)}
+        action={
+          !note || note.retry ? (
+            <Button
+              label={INBOX_RETRY_LABEL}
+              accessibilityLabel={INBOX_RETRY_ACCESSIBILITY_LABEL}
+              variant="secondary"
+              onPress={refetch}
+              disabled={isFetching || cooling}
+            />
+          ) : undefined
+        }
+      />
     );
   }
   if (items.length === 0) return null;
@@ -133,9 +143,7 @@ export function PendingInvitationsView({
   const shown = expanded || !collapsible ? items : items.slice(0, COLLAPSED_ROWS);
   return (
     <View style={styles.section}>
-      <Text variant="heading" accessibilityRole="header" aria-level={2}>
-        {inboxHeading(items.length)}
-      </Text>
+      <SectionHeader title={inboxHeading(items.length)} />
       <Card>
         {shown.map((invitation, index) => (
           <View key={invitation.id} style={index > 0 ? styles.divided : undefined}>
@@ -146,7 +154,7 @@ export function PendingInvitationsView({
       {collapsible ? (
         <Button
           label={expanded ? INBOX_SHOW_FEWER_LABEL : inboxShowAllLabel(items.length)}
-          variant="secondary"
+          variant="ghost"
           accessibilityHint={expanded ? INBOX_SHOW_FEWER_HINT : INBOX_SHOW_ALL_HINT}
           onPress={() => setExpanded(!expanded)}
         />
@@ -162,7 +170,6 @@ export function PendingInvitations() {
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
-  errorBox: { gap: spacing.md },
   row: {
     minHeight: MIN_TOUCH,
     padding: spacing.lg,

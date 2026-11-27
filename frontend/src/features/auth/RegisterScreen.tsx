@@ -36,6 +36,7 @@ export function RegisterScreen() {
       mounted.current = false;
     };
   }, []);
+  const nameRef = useRef<TextInputInstance>(null);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const passwordValid = isPasswordValid(password);
@@ -53,7 +54,10 @@ export function RegisterScreen() {
     };
     setErrors(next);
     setFormError(null);
-    if (next.name || next.email || next.password) return;
+    if (next.name || next.email || next.password) {
+      (next.name ? nameRef : next.email ? emailRef : passwordRef).current?.focus();
+      return;
+    }
 
     submitting.current = true;
     setPending(true);
@@ -78,6 +82,7 @@ export function RegisterScreen() {
     >
       {formError ? <Banner tone="error" message={formError} /> : null}
       <TextField
+        ref={nameRef}
         label="Display name"
         value={name}
         onChangeText={(v) => {

@@ -9,7 +9,7 @@ import {
   usePreventRemove,
 } from 'expo-router';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import {
   DELETE_ACCESSIBLE_MESSAGE,
@@ -24,6 +24,7 @@ import { ChipGroup } from '@/components/ChipGroup';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
+import { LoadError } from '@/components/LoadError';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -79,7 +80,10 @@ function Breadcrumb({ name, disabled }: { name?: string; disabled?: boolean }) {
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       // Link's Slot needs a plain style object (no array/function) on its child.
-      style={StyleSheet.flatten([styles.crumbLink, focused && styles.crumbFocused])}
+      style={StyleSheet.flatten([
+        styles.crumbLink,
+        focused && Platform.OS !== 'web' && styles.crumbFocused,
+      ])}
     >
       <Icon name="chevron-back" color={colors.primary} size={18} />
       <Text variant="label" color="primary">
@@ -422,16 +426,13 @@ function TripDetailsPage({ id, section, day }: { id: string; section: Section; d
     );
   } else if (result.error || !trip) {
     body = (
-      <EmptyState
+      <LoadError
         title="Could not load this trip"
         description="Check your connection and try again."
-        action={
-          <View style={styles.stack}>
-            <Button label="Try again" variant="secondary" onPress={result.refetch} />
-            <Button label="Back to My Trips" variant="secondary" onPress={backToList} />
-          </View>
-        }
-      />
+        onRetry={result.refetch}
+      >
+        <Button label="Back to My Trips" variant="secondary" onPress={backToList} />
+      </LoadError>
     );
   } else {
     name = trip.name;
@@ -453,27 +454,37 @@ function TripDetailsPage({ id, section, day }: { id: string; section: Section; d
       <>
         {result.isRefreshing ? <Banner tone="info" message="Refreshing this trip..." /> : null}
         {result.refreshFailed ? (
-          <View style={styles.stack}>
-            <Banner tone="error" message="Showing saved details. We couldn't refresh this trip." />
-            <Button label="Retry" variant="secondary" onPress={result.refetch} />
-          </View>
+          <Banner
+            tone="error"
+            message="Showing saved details. We couldn't refresh this trip."
+            action={<Button label="Try again" variant="secondary" onPress={result.refetch} />}
+          />
         ) : null}
         {del.status === 'deleting' ? <Banner tone="info" message="Deleting this trip..." /> : null}
         {del.status === 'verifying' ? (
           <Banner tone="info" message="Checking whether the trip still exists..." />
         ) : null}
         {del.status === 'unknown' ? (
-          <View style={styles.stack}>
-            <Banner tone="error" message={DELETE_UNCERTAIN_MESSAGE} />
-            <Button label="Check again" variant="secondary" onPress={() => void onCheck()} />
-          </View>
+          <Banner
+            tone="error"
+            message={DELETE_UNCERTAIN_MESSAGE}
+            action={
+              <Button label="Check again" variant="secondary" onPress={() => void onCheck()} />
+            }
+          />
         ) : null}
         {del.status === 'accessible' ? (
-          <View style={styles.stack}>
-            <Banner tone="info" message={DELETE_ACCESSIBLE_MESSAGE} />
-            <Button label="Check again" variant="secondary" onPress={() => void onCheck()} />
-            <Button label="Keep using this trip" variant="secondary" onPress={del.dismiss} />
-          </View>
+          <Banner
+            tone="info"
+            message={DELETE_ACCESSIBLE_MESSAGE}
+            announce
+            action={
+              <>
+                <Button label="Check again" variant="secondary" onPress={() => void onCheck()} />
+                <Button label="Keep using this trip" variant="ghost" onPress={del.dismiss} />
+              </>
+            }
+          />
         ) : null}
         {refusal ? <Banner tone="error" message={refusal} /> : null}
         {leaving.busy ? <Banner tone="info" message="Leaving this trip..." /> : null}
@@ -565,7 +576,6 @@ const styles = StyleSheet.create({
   },
   crumbFocused: focusRing,
   crumbCurrent: { flexShrink: 1 },
-  stack: { gap: spacing.md },
   // The same gap as the page's own, so wrapping a section changes nothing in how it looks.
   section: { gap: spacing.xl },
   hidden: { display: 'none' },

@@ -251,7 +251,7 @@ describe('My Trips', () => {
       expect(screen.queryByText(/Refreshing/)).toBeNull();
 
       listMock.mockResolvedValueOnce([TRIPS[0], NEW_TRIP]);
-      await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
       expect(await screen.findByText('Late arrival')).toBeTruthy();
       expect(screen.queryByText(/saved results/)).toBeNull();
     });
@@ -277,13 +277,13 @@ describe('My Trips', () => {
   });
 
   describe('created toast', () => {
-    const toasts = () => screen.queryAllByText('Trip created!');
+    const toasts = () => screen.queryAllByText('Trip created');
 
     it('shows one success toast naming the trip, then removes the parameter from the URL', async () => {
       (useLocalSearchParams as jest.Mock).mockReturnValue({ created: 'b' });
       listMock.mockResolvedValue(TRIPS);
       await renderScreen();
-      expect(await screen.findByText('Trip created!')).toBeTruthy();
+      expect(await screen.findByText('Trip created')).toBeTruthy();
       expect(screen.getAllByText('Cherry blossoms').length).toBeGreaterThan(0);
       expect(toasts()).toHaveLength(1);
       expect(screen.getByTestId('toast-trip-created:b')).toBeTruthy();
@@ -294,7 +294,7 @@ describe('My Trips', () => {
       (useLocalSearchParams as jest.Mock).mockReturnValue({ created: 'b' });
       listMock.mockResolvedValue(TRIPS);
       await renderScreen();
-      await screen.findByText('Trip created!');
+      await screen.findByText('Trip created');
       expect(screen.queryByText(/Trip "Cherry blossoms" created\./)).toBeNull();
       expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeTruthy();
@@ -304,7 +304,7 @@ describe('My Trips', () => {
       (useLocalSearchParams as jest.Mock).mockReturnValue({ created: 'b' });
       listMock.mockResolvedValue(TRIPS);
       await renderScreen();
-      await screen.findByText('Trip created!');
+      await screen.findByText('Trip created');
       (useLocalSearchParams as jest.Mock).mockReturnValue({});
       await fireEvent.press(screen.getByRole('button', { name: 'New trip' }));
       expect(toasts()).toHaveLength(1);
@@ -396,13 +396,13 @@ describe('My Trips', () => {
         jest.spyOn(console, 'error').mockImplementation(() => {});
         client = createQueryClient({ retryDelay: 0 });
         await render(<StrictMode>{tree(client)}</StrictMode>);
-        await screen.findByText('Trip created!');
+        await screen.findByText('Trip created');
         expect(toasts()).toHaveLength(1);
       });
 
       it('survives the list refreshing (a refetch is not a second creation)', async () => {
         await renderScreen();
-        await screen.findByText('Trip created!');
+        await screen.findByText('Trip created');
         await act(async () => {
           await client.invalidateQueries();
         });
@@ -411,7 +411,7 @@ describe('My Trips', () => {
 
       it('does not come back after it is dismissed, even if the parameter lingers or focus returns', async () => {
         await renderScreen();
-        await screen.findByText('Trip created!');
+        await screen.findByText('Trip created');
         await fireEvent.press(screen.getByRole('button', { name: 'Dismiss notification' }));
         await waitFor(() => expect(toasts()).toHaveLength(0));
         await act(async () => setFocused(false));
@@ -421,7 +421,7 @@ describe('My Trips', () => {
 
       it('a different trip id later shows its own toast, once', async () => {
         const first = await render(tree((client = createQueryClient({ retryDelay: 0 }))));
-        await screen.findByText('Trip created!');
+        await screen.findByText('Trip created');
         expect(screen.getByTestId('toast-trip-created:b')).toBeTruthy();
         (useLocalSearchParams as jest.Mock).mockReturnValue({ created: 'a' });
         await first.rerender(tree(client));

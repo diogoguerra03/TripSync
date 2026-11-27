@@ -315,7 +315,7 @@ describe('details states', () => {
     expect(screen.getByRole('header', { name: 'Old souks' })).toBeTruthy();
     expect(screen.getByText('Mint tea and spices.')).toBeTruthy();
     getMock.mockResolvedValue({ ...base, name: 'Old souks (updated)' });
-    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('header', { name: 'Old souks (updated)' })).toBeTruthy();
   });
 
@@ -1006,7 +1006,7 @@ describe('verifying the trip before saving', () => {
     expect(updateMock).not.toHaveBeenCalled();
 
     getMock.mockResolvedValue(base);
-    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(saveButton().props.accessibilityState.disabled).toBe(false));
     expect(screen.queryByText(/We couldn't check for the latest version/)).toBeNull();
     expect(field('Trip name').props.value).toBe('Changed');

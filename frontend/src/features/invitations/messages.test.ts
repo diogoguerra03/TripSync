@@ -349,7 +349,7 @@ describe('no false claim of email delivery or visibility', () => {
   it.each([
     "You've been invited to join this trip.",
     'Pending invitations (3)',
-    'You joined the trip.',
+    'You joined the trip',
     'This invitation was accepted. Check My Trips to find the trip.',
     'This invitation was already accepted.',
     'Verify your email address to manage trip invitations.',

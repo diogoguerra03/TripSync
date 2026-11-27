@@ -5,10 +5,11 @@ import { StyleSheet, View } from 'react-native';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadError } from '@/components/LoadError';
+import { SectionHeader } from '@/components/SectionHeader';
 import { useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { Screen } from '@/components/Screen';
-import { Text } from '@/components/Text';
 import { PendingInvitations } from '@/features/invitations/PendingInvitations';
 import { colors, spacing } from '@/theme';
 
@@ -36,10 +37,8 @@ function Section({
 }) {
   return (
     <View style={styles.section}>
-      <Text variant="heading" accessibilityRole="header" aria-level={2}>
-        {title}
-      </Text>
-      {trips.length === 0 ? <Text color="muted">{emptyText}</Text> : <TripGrid trips={trips} />}
+      <SectionHeader title={title} />
+      {trips.length === 0 ? <EmptyState compact title={emptyText} /> : <TripGrid trips={trips} />}
     </View>
   );
 }
@@ -68,10 +67,10 @@ export function MyTripsView({
     content = <EmptyState loading title="Loading your trips" />;
   } else if (error) {
     content = (
-      <EmptyState
+      <LoadError
         title="Could not load your trips"
         description="Check your connection and try again."
-        action={<Button label="Try again" variant="secondary" onPress={refetch} />}
+        onRetry={refetch}
       />
     );
   } else if (!hasTrips) {
@@ -111,10 +110,11 @@ export function MyTripsView({
           refresh failed, so they are never mistaken for an up-to-date list. */}
       {isRefreshing ? <Banner tone="info" message="Refreshing your trips..." /> : null}
       {refreshFailed ? (
-        <View style={styles.staleBox}>
-          <Banner tone="error" message="Showing saved results. We couldn't refresh your trips." />
-          <Button label="Retry" variant="secondary" onPress={refetch} />
-        </View>
+        <Banner
+          tone="error"
+          message="Showing saved results. We couldn't refresh your trips."
+          action={<Button label="Try again" variant="secondary" onPress={refetch} />}
+        />
       ) : null}
       {content}
     </Screen>
@@ -189,7 +189,7 @@ export function MyTripsScreen() {
   useEffect(() => {
     if (!createdId || createdName === undefined || announced.current.has(createdId)) return;
     announced.current.add(createdId);
-    toast.success('Trip created!', { description: createdName, id: `trip-created:${createdId}` });
+    toast.success('Trip created', { description: createdName, id: `trip-created:${createdId}` });
     setCreatedId(null);
   }, [createdId, createdName, toast]);
 
@@ -198,5 +198,4 @@ export function MyTripsScreen() {
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
-  staleBox: { gap: spacing.md },
 });

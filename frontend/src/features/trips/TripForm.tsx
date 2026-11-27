@@ -6,6 +6,7 @@ import type { CreateTripInput } from '@/api/trips';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { FormActions } from '@/components/FormActions';
 import { TextField } from '@/components/TextField';
 import { spacing, useLayout } from '@/theme';
 
@@ -456,38 +457,39 @@ export function TripForm({
   const footer = (
     <View style={styles.footer}>
       {notice ? (
-        <View style={styles.notice}>
-          <Banner tone="error" message={notice.message} />
-          {notice.kind === 'lost' && lostAction ? (
-            <Button
-              label={lostAction.label}
-              variant="secondary"
-              onPress={() => void runLostAction()}
-              loading={acting}
-              disabled={saving}
-            />
-          ) : null}
-        </View>
+        <Banner
+          tone="error"
+          message={notice.message}
+          action={
+            notice.kind === 'lost' && lostAction ? (
+              <Button
+                label={lostAction.label}
+                variant="secondary"
+                onPress={() => void runLostAction()}
+                loading={acting}
+                disabled={saving}
+              />
+            ) : undefined
+          }
+        />
       ) : null}
-      <View style={[styles.actions, isWide && styles.actionsWide]}>
-        <View style={isWide ? styles.actionWide : styles.action}>
-          <Button label="Cancel" variant="secondary" onPress={onCancel} disabled={saving} />
-        </View>
-        <View style={isWide ? styles.actionWide : styles.action}>
+      <FormActions
+        cancel={<Button label="Cancel" variant="secondary" onPress={onCancel} disabled={saving} />}
+        primary={
           <Button
             label={submitLabel}
             onPress={() => void submit()}
             loading={saving}
             disabled={submitBlocked || (requireDirty && !dirty) || acting}
           />
-        </View>
-      </View>
+        }
+      />
     </View>
   );
 
   if (children) return <>{children({ body, footer, saving, dirty })}</>;
   return (
-    <Card style={styles.card}>
+    <Card padding="spacious" style={styles.card}>
       {body}
       {footer}
     </Card>
@@ -495,15 +497,10 @@ export function TripForm({
 }
 
 const styles = StyleSheet.create({
-  card: { padding: spacing.xl, gap: spacing.lg, overflow: 'visible' },
+  card: { gap: spacing.lg, overflow: 'visible' },
   row: { gap: spacing.lg },
   rowWide: { flexDirection: 'row', alignItems: 'flex-start' },
   cellWide: { flex: 1, minWidth: 0 },
   body: { gap: spacing.lg },
-  notice: { gap: spacing.md },
   footer: { gap: spacing.md },
-  actions: { flexDirection: 'row', gap: spacing.md },
-  actionsWide: { justifyContent: 'flex-end' },
-  action: { flex: 1 },
-  actionWide: { minWidth: 140 },
 });

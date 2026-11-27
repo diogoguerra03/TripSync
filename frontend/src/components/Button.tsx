@@ -20,6 +20,11 @@ type ButtonProps = {
   disabled?: boolean;
   /** Shows a spinner, announces a busy state and ignores presses while an action is running. */
   loading?: boolean;
+  /**
+   * Cannot be used right now, but keeps the keyboard focus: for a button that stops being usable
+   * while it is the one being pressed (e.g. Save once everything is saved).
+   */
+  inactive?: boolean;
   /** For a button that shows or hides something: whether it is showing. */
   expanded?: boolean;
   accessibilityHint?: string;
@@ -35,13 +40,14 @@ export function Button({
   variant = 'primary',
   disabled: disabledProp = false,
   loading = false,
+  inactive = false,
   expanded,
   accessibilityHint,
   accessibilityLabel,
 }: ButtonProps) {
   const primary = variant === 'primary';
   const ghost = variant === 'ghost';
-  const off = disabledProp || loading;
+  const off = disabledProp || loading || inactive;
   const danger = primary && tone === 'danger';
   // While loading the element is NOT disabled, even if the caller says it is: on the web that
   // would throw the keyboard focus (often on this very button) back to the top of the page. It
@@ -49,7 +55,7 @@ export function Button({
   const blocked = disabledProp && !loading;
   const node = useRef<ComponentRef<typeof View>>(null);
   useImperativeHandle(ref, () => node.current as ComponentRef<typeof View>, []);
-  useWebBusy(node, loading, blocked);
+  useWebBusy(node, loading || inactive, blocked);
   return (
     <Pressable
       ref={node}
@@ -92,7 +98,8 @@ const styles = StyleSheet.create({
   base: {
     minHeight: MIN_TOUCH,
     paddingHorizontal: spacing.lg,
-    borderRadius: radii.pill,
+    // Pills are for badges and choices; an action is a rounded rectangle.
+    borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',

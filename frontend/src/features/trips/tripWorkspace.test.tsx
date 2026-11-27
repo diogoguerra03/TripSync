@@ -457,7 +457,7 @@ describe('requests under way while another section is shown', () => {
     handOver();
     await act(async () => answer.resolve());
 
-    expect(await screen.findByText('Ownership transferred.')).toBeTruthy();
+    expect(await screen.findByText('Ownership transferred')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Edit description' })).toBeNull();
     expect(await offersAction('Delete trip')).toBe(false);
     expect(await offersAction('Leave trip')).toBe(true);
@@ -501,7 +501,7 @@ describe('requests under way while another section is shown', () => {
     await tab('Itinerary');
     members = members.filter((m) => m.userId !== 'user-2');
     await act(async () => answer.resolve());
-    expect(await screen.findByText('Member removed.')).toBeTruthy();
+    expect(await screen.findByText('Member removed')).toBeTruthy();
     expect(removeMock).toHaveBeenCalledTimes(1);
     await tab('Members');
     expect(screen.queryByText('Bo')).toBeNull();

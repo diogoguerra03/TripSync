@@ -25,7 +25,7 @@ export const RESEND_UNCERTAIN_MESSAGE =
   "We couldn't confirm the send was recorded. The list was refreshed; check it before trying again.";
 export const REVOKE_UNCERTAIN_MESSAGE =
   "We couldn't confirm the invitation was revoked. The list was refreshed.";
-export const REVOKED_MESSAGE = 'Invitation revoked.';
+export const REVOKED_MESSAGE = 'Invitation revoked';
 
 export const PERMISSION_CHANGED_MESSAGE =
   'Your role on this trip has changed. You can no longer manage its invitations.';
@@ -101,7 +101,7 @@ export const REMOVE_CANCEL_LABEL = 'Cancel';
 export const removeConfirmDescription = (name: string) =>
   `${name} will lose access to the trip. They can only rejoin through a new invitation.`;
 export const removeMemberLabel = (name: string) => `Remove ${name} from the trip`;
-export const MEMBER_REMOVED_MESSAGE = 'Member removed.';
+export const MEMBER_REMOVED_MESSAGE = 'Member removed';
 export const REMOVE_FAILED_TITLE = 'Member not removed';
 export const REMOVE_NOT_CONFIRMED_TITLE = 'Removal not confirmed';
 export const REMOVE_UNCERTAIN_MESSAGE =
@@ -114,7 +114,7 @@ export const TRANSFER_CANCEL_LABEL = 'Cancel';
 export const transferConfirmDescription = (name: string) =>
   `${name} will become the owner of this trip. You'll remain a member and will lose owner-only controls.`;
 export const transferOwnershipLabel = (name: string) => `Transfer ownership to ${name}`;
-export const OWNERSHIP_TRANSFERRED_MESSAGE = 'Ownership transferred.';
+export const OWNERSHIP_TRANSFERRED_MESSAGE = 'Ownership transferred';
 export const TRANSFER_FAILED_TITLE = 'Ownership not transferred';
 export const TRANSFER_NOT_CONFIRMED_TITLE = 'Transfer not confirmed';
 /** A read that still shows the old owner does not prove the transfer failed: it may yet finish. */

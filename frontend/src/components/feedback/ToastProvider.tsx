@@ -202,8 +202,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       registerViewport,
       owner,
       live: liveTexts,
+      announce,
     }),
-    [state.active, dismiss, hold, registerViewport, owner, liveTexts],
+    [state.active, dismiss, hold, registerViewport, owner, liveTexts, announce],
   );
 
   return (

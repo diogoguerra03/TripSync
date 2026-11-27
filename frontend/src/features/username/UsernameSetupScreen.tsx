@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, type TextInputInstance } from 'react-native';
 
+import { useFocusWhenEditable } from '@/components/useFocusWhenEditable';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { spacing } from '@/theme';
+import { spacing, useLayout } from '@/theme';
 
 import {
   describeUsernameError,
@@ -27,12 +28,16 @@ export function UsernameSetupScreen() {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const input = useRef<TextInputInstance>(null);
+  const focusField = useFocusWhenEditable(!isPending);
+  const { isWide } = useLayout();
 
   async function submit() {
     if (isPending || signingOut) return;
     const username = value.trim();
     if (username === '') {
       setError(EMPTY_USERNAME_MESSAGE);
+      input.current?.focus();
       return;
     }
     setError(null);
@@ -41,6 +46,7 @@ export function UsernameSetupScreen() {
       // Success replaces the current-user entry, which removes this screen: nothing else to do.
     } catch (e) {
       setError(describeUsernameError(e));
+      focusField(input.current);
     }
   }
 
@@ -52,11 +58,13 @@ export function UsernameSetupScreen() {
 
   return (
     <Screen
+      width="compact"
       title="Choose your username"
       subtitle="Your username is how people find you in TripSync."
     >
-      <Card style={styles.form}>
+      <Card padding={isWide ? 'spacious' : 'default'} style={styles.form}>
         <TextField
+          ref={input}
           label="Username"
           value={value}
           onChangeText={(v) => {
@@ -75,16 +83,11 @@ export function UsernameSetupScreen() {
         />
         <Button label="Continue" onPress={() => void submit()} loading={isPending} />
       </Card>
-      <Button
-        label="Log out"
-        variant="secondary"
-        onPress={() => void logout()}
-        loading={signingOut}
-      />
+      <Button label="Log out" variant="ghost" onPress={() => void logout()} loading={signingOut} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { padding: spacing.xl, gap: spacing.lg },
+  form: { gap: spacing.lg },
 });

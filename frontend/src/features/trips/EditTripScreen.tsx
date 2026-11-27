@@ -15,6 +15,7 @@ import type { CreateTripInput, TripDto, UpdateTripInput } from '@/api/trips';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadError } from '@/components/LoadError';
 import { useToast } from '@/components/feedback';
 import { ModalSheet } from '@/components/ModalSheet';
 import { useLockTabBar } from '@/components/tabBarLock';
@@ -178,19 +179,21 @@ function EditTripForm({ first, live }: { first: TripDto; live: TripResult }) {
   let status = null;
   if (live.unavailable) {
     status = (
-      <>
-        <Banner tone="error" message={TRIP_INACCESSIBLE_MESSAGE} />
-        <Button label="Back to My Trips" variant="secondary" onPress={close} />
-      </>
+      <Banner
+        tone="error"
+        message={TRIP_INACCESSIBLE_MESSAGE}
+        action={<Button label="Back to My Trips" variant="secondary" onPress={close} />}
+      />
     );
   } else if (notOwner) {
     status = <Banner tone="error" message={OWNER_LOST_MESSAGE} />;
   } else if (!live.verified && live.refreshFailed) {
     status = (
-      <>
-        <Banner tone="error" message={VERIFY_FAILED_MESSAGE} />
-        <Button label="Retry" variant="secondary" onPress={live.refetch} />
-      </>
+      <Banner
+        tone="error"
+        message={VERIFY_FAILED_MESSAGE}
+        action={<Button label="Try again" variant="secondary" onPress={live.refetch} />}
+      />
     );
   } else if (!live.verified) {
     status = <Banner tone="info" message="Checking for the latest version of this trip..." />;
@@ -293,20 +296,13 @@ function EditTripLoader({ id }: { id: string }) {
     content = <OwnerOnly onClose={() => closeEmpty(id, false)} />;
   } else if (result.error || result.refreshFailed) {
     content = (
-      <EmptyState
+      <LoadError
         title="Could not load this trip"
         description="Check your connection and try again."
-        action={
-          <View style={styles.actions}>
-            <Button label="Try again" variant="secondary" onPress={result.refetch} />
-            <Button
-              label="Back to My Trips"
-              variant="secondary"
-              onPress={() => closeEmpty(id, true)}
-            />
-          </View>
-        }
-      />
+        onRetry={result.refetch}
+      >
+        <Button label="Back to My Trips" variant="secondary" onPress={() => closeEmpty(id, true)} />
+      </LoadError>
     );
   } else {
     content = <EmptyState loading title="Loading trip" />;
@@ -321,5 +317,4 @@ function EditTripLoader({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
-  actions: { gap: spacing.md, alignSelf: 'stretch' },
 });

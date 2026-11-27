@@ -3,7 +3,14 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/Text';
-import { colors, MAX_CONTENT_WIDTH, spacing, useLayout } from '@/theme';
+import {
+  colors,
+  COMPACT_MAX_WIDTH,
+  FORM_MAX_WIDTH,
+  MAX_CONTENT_WIDTH,
+  spacing,
+  useLayout,
+} from '@/theme';
 
 type ScreenProps = {
   /** Optional element above the header (e.g. a breadcrumb). */
@@ -13,10 +20,12 @@ type ScreenProps = {
   /** Optional element aligned to the right of the title (e.g. a button). */
   action?: ReactNode;
   children: ReactNode;
+  /** Narrows the column, header included, for a page that is a form. */
+  width?: 'form' | 'compact';
 };
 
 /** Scrollable page with a header and a centered, max-width content column. */
-export function Screen({ eyebrow, title, subtitle, action, children }: ScreenProps) {
+export function Screen({ eyebrow, title, subtitle, action, children, width }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const { isWide, padding } = useLayout();
 
@@ -35,7 +44,7 @@ export function Screen({ eyebrow, title, subtitle, action, children }: ScreenPro
         },
       ]}
     >
-      <View role="main" style={styles.column}>
+      <View role="main" style={[styles.column, width && styles[width]]}>
         {eyebrow}
         <View style={styles.header}>
           <View style={styles.headerText}>
@@ -60,6 +69,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   content: { alignItems: 'center' },
   column: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, gap: spacing.xl },
+  form: { maxWidth: FORM_MAX_WIDTH },
+  compact: { maxWidth: COMPACT_MAX_WIDTH },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

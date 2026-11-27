@@ -11,6 +11,7 @@ import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
 import { useSessionKey } from '@/components/feedback/useSessionKey';
+import { LoadError } from '@/components/LoadError';
 import { ModalSheet } from '@/components/ModalSheet';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -155,7 +156,7 @@ function Details({
         </Text>
       ) : null}
       {actionable && !notice ? <Text>{PENDING_INTRO}</Text> : null}
-      {joined ? <Banner tone="success" message={JOINED_MESSAGE} /> : null}
+      {joined ? <Banner tone="success" message={JOINED_MESSAGE} announce /> : null}
       {terminalMessage ? <Banner tone="info" message={terminalMessage} /> : null}
       {notice ? <Banner tone="error" message={notice} /> : null}
     </View>
@@ -427,20 +428,14 @@ function InvitationSheet({ id }: { id: string }) {
     return (
       <ModalSheet title={PREVIEW_TITLE} onClose={leave}>
         {query.isError ? (
-          <EmptyState
+          <LoadError
             title={LOAD_FAILED_TITLE}
             description={describeInviteeError(query.error, 'load')}
-            action={
-              <View style={styles.actions}>
-                <Button
-                  label={TRY_AGAIN_LABEL}
-                  variant="secondary"
-                  onPress={() => void query.refetch()}
-                />
-                <Button label={CLOSE_LABEL} variant="secondary" onPress={leave} />
-              </View>
-            }
-          />
+            retryLabel={TRY_AGAIN_LABEL}
+            onRetry={() => void query.refetch()}
+          >
+            <Button label={CLOSE_LABEL} variant="secondary" onPress={leave} />
+          </LoadError>
         ) : (
           <EmptyState loading title={PREVIEW_LOADING_TITLE} />
         )}
@@ -534,5 +529,4 @@ const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
   trip: { gap: spacing.xs },
   footer: { gap: spacing.sm },
-  actions: { gap: spacing.md, alignSelf: 'stretch' },
 });

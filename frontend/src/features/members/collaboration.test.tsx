@@ -240,7 +240,7 @@ describe('members', () => {
     expect(await screen.findByText('Could not load members')).toBeTruthy();
     await fireEvent.press(
       within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
-        name: 'Retry',
+        name: 'Try again',
       })[0],
     );
     expect(await screen.findByText('Ana')).toBeTruthy();
@@ -379,7 +379,7 @@ describe('empty invitation lists', () => {
     expect(await screen.findByText('Could not load invitations')).toBeTruthy();
     await fireEvent.press(
       within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
-        name: 'Retry',
+        name: 'Try again',
       })[0],
     );
     expect(await screen.findByText('cy@example.com')).toBeTruthy();
@@ -405,7 +405,7 @@ describe('revoke', () => {
     await chooseAction(revokeLabel('cy@example.com'));
     await screen.findByTestId('alert-dialog');
     await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
-    expect(await screen.findByText('Invitation revoked.')).toBeTruthy();
+    expect(await screen.findByText('Invitation revoked')).toBeTruthy();
     expect(revokeMock).toHaveBeenCalledTimes(1);
     expect(revokeMock).toHaveBeenCalledWith('t1', 'i1', undefined, 'user-1');
     expect(await screen.findByText('No pending invitations')).toBeTruthy();
@@ -607,7 +607,7 @@ describe('user-bound invitations', () => {
       dialog().getByText('@dee.d will no longer be able to join with this invitation.'),
     ).toBeTruthy();
     await fireEvent.press(dialog().getByRole('button', { name: 'Revoke invitation' }));
-    expect(await screen.findByText('Invitation revoked.')).toBeTruthy();
+    expect(await screen.findByText('Invitation revoked')).toBeTruthy();
     expect(revokeMock).toHaveBeenCalledWith('t1', 'u1', undefined, 'user-1');
   });
 
@@ -759,7 +759,7 @@ describe('losing access while the page is open', () => {
       invitationsMock.mockImplementation(async () => invitations);
       await fireEvent.press(
         within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
-          name: 'Retry',
+          name: 'Try again',
         })[0],
       );
       expect(await screen.findByText('cy@example.com')).toBeTruthy();
@@ -783,7 +783,7 @@ describe('losing access while the page is open', () => {
     invitationsMock.mockImplementation(async () => invitations);
     await fireEvent.press(
       within(screen.getByLabelText('Members and invitations')).getAllByRole('button', {
-        name: 'Retry',
+        name: 'Try again',
       })[0],
     );
     expect(await screen.findByText('cy@example.com')).toBeTruthy();

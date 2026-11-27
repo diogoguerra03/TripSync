@@ -1,13 +1,16 @@
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
+import { useFocusWhenEditable } from '@/components/useFocusWhenEditable';
 import { ApiError } from '@/api/client';
 import type { InviteeInput } from '@/api/collaboration';
 import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { FormActions } from '@/components/FormActions';
+import { LoadError } from '@/components/LoadError';
 import { useToast } from '@/components/feedback';
 import { ModalSheet } from '@/components/ModalSheet';
 import { useLockTabBar } from '@/components/tabBarLock';
@@ -16,7 +19,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { isTripOwner } from '@/features/trips/mapTrip';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { useTrip } from '@/features/trips/useTrip';
-import { spacing } from '@/theme';
+import { spacing, useLayout } from '@/theme';
 
 import { classifyInvitee } from './classifyInvitee';
 import { inviteHref } from './hrefs';
@@ -68,6 +71,8 @@ function backToDetails(id: string) {
 type Phase = 'idle' | 'sending' | 'checking' | 'unconfirmed';
 
 function InviteForm({ id }: { id: string }) {
+  const input = useRef<TextInputInstance>(null);
+  const { isWide } = useLayout();
   const toast = useToast();
   const { create, reconcile, markStale } = useCreateInvitation(id);
   const guard = useDiscardGuard(DISCARD, { returnTo: inviteHref(id) });
@@ -79,6 +84,7 @@ function InviteForm({ id }: { id: string }) {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
+  const focusField = useFocusWhenEditable(phase === 'idle');
   const [refused, setRefused] = useState<'role' | 'gone' | null>(null);
   const submitting = useRef(false);
   const mounted = useRef(true);
@@ -141,6 +147,7 @@ function InviteForm({ id }: { id: string }) {
     if (submitting.current || phase !== 'idle') return;
     const sent = classifyInvitee(value);
     if (!sent) {
+      input.current?.focus();
       setFieldError(INVALID_INVITEE_MESSAGE);
       setNotice(null); // a banner about the previous submit would contradict it
       return;
@@ -166,8 +173,10 @@ function InviteForm({ id }: { id: string }) {
           const message = describeInvitationError(outcome.error, 'create', by);
           if (isForbidden(outcome.error)) setRefused('role');
           else if (isTripGone(outcome.error)) setRefused('gone');
-          else if (isInviteeFieldError(outcome.error)) setFieldError(message);
-          else setNotice(message);
+          else if (isInviteeFieldError(outcome.error)) {
+            setFieldError(message);
+            focusField(input.current);
+          } else setNotice(message);
           return;
         }
         case 'ignored':
@@ -204,15 +213,18 @@ function InviteForm({ id }: { id: string }) {
       onClose={close}
       closeDisabled={busy}
       footer={
-        <View style={styles.footer}>
-          <Button
-            label="Create invitation"
-            onPress={() => void submit()}
-            loading={phase === 'sending'}
-            disabled={phase !== 'idle'}
-          />
-          <Button label="Cancel" variant="secondary" onPress={close} disabled={busy} />
-        </View>
+        <FormActions
+          stacked={!isWide}
+          primary={
+            <Button
+              label="Create invitation"
+              onPress={() => void submit()}
+              loading={phase === 'sending'}
+              disabled={phase !== 'idle'}
+            />
+          }
+          cancel={<Button label="Cancel" variant="secondary" onPress={close} disabled={busy} />}
+        />
       }
     >
       <View style={styles.stack}>
@@ -229,6 +241,7 @@ function InviteForm({ id }: { id: string }) {
         ) : null}
         {/* No autofill (it would offer the owner's own email), no suggestions, no lookup. */}
         <TextField
+          ref={input}
           label="Email or username"
           placeholder="name@example.com or @username"
           value={value}
@@ -297,16 +310,13 @@ function InviteLoader({ id }: { id: string }) {
     );
   } else if (result.error) {
     content = (
-      <EmptyState
+      <LoadError
         title="Could not load this trip"
         description="Check your connection and try again."
-        action={
-          <View style={styles.actions}>
-            <Button label="Try again" variant="secondary" onPress={result.refetch} />
-            <Button label="Close" variant="secondary" onPress={closeToDetails} />
-          </View>
-        }
-      />
+        onRetry={result.refetch}
+      >
+        <Button label="Close" variant="secondary" onPress={closeToDetails} />
+      </LoadError>
     );
   } else {
     content = <EmptyState loading title="Loading trip" />;
@@ -323,6 +333,4 @@ function InviteLoader({ id }: { id: string }) {
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
-  footer: { gap: spacing.sm },
-  actions: { gap: spacing.md, alignSelf: 'stretch' },
 });

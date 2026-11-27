@@ -10,12 +10,15 @@ const ring = (style: typeof focusRing) =>
 /**
  * One focus ring for every control reached with the keyboard. `:focus-visible` leaves pointer
  * presses alone, and dialogs (focusable only from code, tabindex -1) are not matched. Text inputs
- * draw their own (see TextField). The rules have no specificity (`:where`), so a component that
+ * draw their own (see TextField), so the browser's `outline: auto`, which ignores a width of 0,
+ * is switched off for them. The rules have no specificity (`:where`), so a component that
  * draws its own ring, such as an inset one inside a clipping card, wins.
  */
 export const FOCUS_RING_CSS = `
 :where(a[href], button, [role="button"], [role="link"], [role="tab"], [role="radio"], [tabindex="0"]):where(:focus-visible) { ${ring(focusRing)} }
 :where([role="menuitem"], [role="menuitemradio"]):where(:focus-visible) { ${ring(focusRingInset)} }
+:where([data-focus="inset"]):where(:focus-visible) { ${ring(focusRingInset)} }
+:where(input, textarea):where(:focus-visible) { outline: none; }
 `;
 
 /** Web: adds the focus ring's style sheet to the page. */

@@ -13,10 +13,10 @@ import { ToastViewport } from '@/components/feedback/ToastViewport';
 import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
 import { useWebDialog } from '@/components/webDialog';
-import { colors, radii, shadows, spacing, useLayout } from '@/theme';
+import { colors, FORM_MAX_WIDTH, radii, shadows, spacing, useLayout } from '@/theme';
 
 /** Widest the dialog gets on wide screens, in dp. */
-export const MODAL_MAX_WIDTH = 600;
+export const MODAL_MAX_WIDTH = FORM_MAX_WIDTH;
 
 type ModalSheetProps = {
   title: string;

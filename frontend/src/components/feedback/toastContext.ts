@@ -22,6 +22,8 @@ export type ToastInternal = {
   owner: string | null;
   /** Web: the text of the persistent live regions (see `LiveRegions`). */
   live: { polite: string; assertive: string };
+  /** Web: puts a message in those regions (for a message that is not a toast, see `Banner`). */
+  announce: (priority: 'polite' | 'assertive', text: string) => void;
 };
 
 export const ToastInternalContext = createContext<ToastInternal | null>(null);

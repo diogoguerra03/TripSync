@@ -2,8 +2,7 @@ import { SplashScreen, Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { Button } from '@/components/Button';
-import { EmptyState } from '@/components/EmptyState';
+import { LoadError } from '@/components/LoadError';
 import { useCurrentUser } from '@/features/profile/useCurrentUser';
 import { AccountSetupGate } from '@/features/username/AccountSetupGate';
 import { colors } from '@/theme';
@@ -49,10 +48,10 @@ export function RootNavigator() {
     // the login form nor the signed-in screens fit; the session is kept and retried.
     return (
       <View style={styles.loading}>
-        <EmptyState
+        <LoadError
           title="Can't reach TripSync"
           description="Check your connection. You are still signed in."
-          action={<Button label="Try again" onPress={retrySession} />}
+          onRetry={retrySession}
         />
       </View>
     );

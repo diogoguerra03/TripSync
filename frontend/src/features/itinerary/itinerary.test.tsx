@@ -398,6 +398,22 @@ describe('itinerary screen', () => {
 });
 
 describe('accessibility of the itinerary and its form', () => {
+  it('reads again from the "Try again" of the saved-itinerary banner', async () => {
+    await open();
+    // Every attempt: the client itself tries a failed read again.
+    listMock.mockRejectedValue(net());
+    await press('Reload itinerary');
+    await screen.findByText("Showing the saved itinerary. We couldn't refresh it.");
+    listMock.mockClear();
+    listMock.mockResolvedValue(server);
+
+    await press('Try again');
+    await waitFor(() =>
+      expect(screen.queryByText("Showing the saved itinerary. We couldn't refresh it.")).toBeNull(),
+    );
+    expect(listMock).toHaveBeenCalledTimes(1);
+  });
+
   it('names the day panel after the selected day tab', async () => {
     await open();
     const tab = screen.getByRole('tab', { selected: true, name: /^Day 1,/ });

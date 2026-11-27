@@ -8,6 +8,7 @@ import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
 import type { TripDto } from '@/api/trips';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadError } from '@/components/LoadError';
 import { ModalSheet } from '@/components/ModalSheet';
 import { useLockTabBar } from '@/components/tabBarLock';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -85,11 +86,7 @@ function Waiting({
 
 function LoadProblem({ title, onRetry }: { title: string; onRetry: () => void }) {
   return (
-    <EmptyState
-      title={title}
-      description="Check your connection and try again."
-      action={<Button label="Try again" variant="secondary" onPress={onRetry} />}
-    />
+    <LoadError title={title} description="Check your connection and try again." onRetry={onRetry} />
   );
 }
 

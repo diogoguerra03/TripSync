@@ -18,6 +18,7 @@ export function LoginScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
+  const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
 
   async function submit() {
@@ -28,7 +29,10 @@ export function LoginScreen() {
     };
     setErrors(next);
     setFormError(null);
-    if (next.email || next.password) return;
+    if (next.email || next.password) {
+      (next.email ? emailRef : passwordRef).current?.focus();
+      return;
+    }
 
     submitting.current = true;
     setPending(true);
@@ -49,6 +53,7 @@ export function LoginScreen() {
     >
       {formError ? <Banner tone="error" message={formError} /> : null}
       <TextField
+        ref={emailRef}
         label="Email"
         value={email}
         onChangeText={(v) => {

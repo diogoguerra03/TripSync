@@ -271,7 +271,7 @@ describe('the owner', () => {
 
     members = members.filter((m) => m.userId !== 'user-2');
     await act(async () => answer.resolve());
-    expect(await screen.findByText('Member removed.')).toBeTruthy();
+    expect(await screen.findByText('Member removed')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Bo')).toBeNull());
     expect(screen.getByText('2 members')).toBeTruthy();
     // They can be invited again.
@@ -290,7 +290,7 @@ describe('the owner', () => {
     expect(await screen.findByText(text)).toBeTruthy();
     expect(screen.getByText('Bo')).toBeTruthy();
     expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
-    expect(screen.queryByText('Member removed.')).toBeNull();
+    expect(screen.queryByText('Member removed')).toBeNull();
     await waitFor(() => expect(membersMock.mock.calls.length).toBeGreaterThan(reads));
   });
 
@@ -316,7 +316,7 @@ describe('the owner', () => {
 
     await act(async () => answer.resolve());
 
-    expect(screen.queryByText('Member removed.')).toBeNull();
+    expect(screen.queryByText('Member removed')).toBeNull();
     expect(client.getQueryData(memberKeys.list('user-2', 'old'))).toHaveLength(3);
   });
 });
@@ -668,7 +668,7 @@ describe('transferring ownership', () => {
     }
     commit();
     await act(async () => answer.resolve());
-    expect(await screen.findByText('Ownership transferred.')).toBeTruthy();
+    expect(await screen.findByText('Ownership transferred')).toBeTruthy();
     // And nothing stays held back afterwards.
     await expectMemberPage();
   });
@@ -700,7 +700,7 @@ describe('transferring ownership', () => {
 
     await transferToBo();
 
-    expect(await screen.findByText('Ownership transferred.')).toBeTruthy();
+    expect(await screen.findByText('Ownership transferred')).toBeTruthy();
     await expectMemberPage();
     expect(getMock.mock.calls.length).toBeGreaterThan(reads[0]);
     expect(membersMock.mock.calls.length).toBeGreaterThan(reads[1]);
@@ -724,7 +724,7 @@ describe('transferring ownership', () => {
     });
     await openTrip();
     await transferToBo();
-    await screen.findByText('Ownership transferred.');
+    await screen.findByText('Ownership transferred');
     await expectMemberPage();
   });
 
@@ -753,7 +753,7 @@ describe('transferring ownership', () => {
     expect(screen.getByText('Ownership not transferred')).toBeTruthy();
     expect(screen.queryByText('Transfer not confirmed')).toBeNull();
     expect(screen.queryByText('Permissions changed')).toBeNull();
-    expect(screen.queryByText('Ownership transferred.')).toBeNull();
+    expect(screen.queryByText('Ownership transferred')).toBeNull();
     expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
     await waitFor(() => expect(membersMock.mock.calls.length).toBeGreaterThan(reads));
     await expectOwnerPage();
@@ -771,7 +771,7 @@ describe('transferring ownership', () => {
       await transferToBo();
       expect(await screen.findByText(STILL_OWNER)).toBeTruthy();
       expect(screen.getByText('Transfer not confirmed')).toBeTruthy();
-      expect(screen.queryByText('Ownership transferred.')).toBeNull();
+      expect(screen.queryByText('Ownership transferred')).toBeNull();
       expect(screen.queryByText('Ownership not transferred')).toBeNull();
       expect(screen.queryByText(/RAW SERVER TEXT|boom/)).toBeNull();
       expect(transferMock).toHaveBeenCalledTimes(1);
@@ -788,7 +788,7 @@ describe('transferring ownership', () => {
     });
     await openTrip();
     await transferToBo();
-    expect(await screen.findByText('Ownership transferred.')).toBeTruthy();
+    expect(await screen.findByText('Ownership transferred')).toBeTruthy();
     expect(screen.queryByText('Transfer not confirmed')).toBeNull();
     expect(transferMock).toHaveBeenCalledTimes(1);
     await expectMemberPage();
@@ -806,14 +806,14 @@ describe('transferring ownership', () => {
     expect(await screen.findByText(UNKNOWN)).toBeTruthy();
     expect(screen.queryByText(/refreshed/)).toBeNull();
     expect(screen.queryByText(STILL_OWNER)).toBeNull();
-    expect(screen.queryByText('Ownership transferred.')).toBeNull();
+    expect(screen.queryByText('Ownership transferred')).toBeNull();
     expect(screen.queryByText('Ownership not transferred')).toBeNull();
     expect(disabled(TRIGGER)).toBeFalsy();
   });
 
   it.each([
-    ['confirmed', false, 'Ownership transferred.'],
-    ['unconfirmed', true, 'Ownership transferred.'],
+    ['confirmed', false, 'Ownership transferred'],
+    ['unconfirmed', true, 'Ownership transferred'],
   ])(
     'a refused invitation read during a %s transfer adds no second message',
     async (_, lost, message) => {
@@ -854,7 +854,7 @@ describe('transferring ownership', () => {
 
     members = members.filter((m) => m.userId !== 'user-2');
     await act(async () => answer.resolve());
-    await screen.findByText('Member removed.');
+    await screen.findByText('Member removed');
     expect(disabled('Transfer ownership to Cy')).toBeFalsy();
   });
 
@@ -956,7 +956,7 @@ describe('transferring ownership', () => {
     await openTrip();
     await transferToBo();
     expect(await screen.findByText('Trip not found')).toBeTruthy();
-    expect(screen.queryByText('Ownership transferred.')).toBeNull();
+    expect(screen.queryByText('Ownership transferred')).toBeNull();
   });
 
   it('a 403 means someone else owns it now: the controls go', async () => {
@@ -1008,7 +1008,7 @@ describe('transferring ownership', () => {
 
     await act(async () => (error ? answer.reject(error) : answer.resolve()));
 
-    expect(screen.queryByText('Ownership transferred.')).toBeNull();
+    expect(screen.queryByText('Ownership transferred')).toBeNull();
     expect(screen.queryByText('Ownership not transferred')).toBeNull();
     expect(screen.queryByText('Transfer not confirmed')).toBeNull();
     expect(screen).toHavePathname('/trips/old');

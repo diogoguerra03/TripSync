@@ -10,6 +10,8 @@ import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
 import { IconButton } from '@/components/IconButton';
+import { LoadError } from '@/components/LoadError';
+import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { formatIsoParts, parseIsoParts, todayParts } from '@/features/trips/dates';
@@ -348,10 +350,10 @@ export function ItinerarySection({
   }
   if (result.failed) {
     return (
-      <EmptyState
+      <LoadError
         title="Could not load the itinerary"
         description="Check your connection and try again."
-        action={<Button label="Try again" variant="secondary" onPress={result.refetch} />}
+        onRetry={result.refetch}
       />
     );
   }
@@ -418,17 +420,7 @@ export function ItinerarySection({
   );
   /** A section's title and count, with its one action beside it (below it when too narrow). */
   const heading = (title: string, count: number, action?: ReactNode) => (
-    <View style={styles.headingRow}>
-      <View style={styles.heading}>
-        <Text variant="heading" accessibilityRole="header" aria-level={2}>
-          {title}
-        </Text>
-        <Text variant="caption" color="muted">
-          {countLabel(count)}
-        </Text>
-      </View>
-      {action}
-    </View>
+    <SectionHeader title={title} detail={countLabel(count)} action={action} />
   );
 
   return (
@@ -447,7 +439,22 @@ export function ItinerarySection({
         />
       </View>
       {result.refreshFailed ? (
-        <Banner tone="error" message="Showing the saved itinerary. We couldn't refresh it." />
+        <Banner
+          tone="error"
+          message="Showing the saved itinerary. We couldn't refresh it."
+          action={
+            <Button
+              label="Try again"
+              variant="secondary"
+              onPress={() => {
+                // This banner goes as the read starts: the focus moves to the button that stays.
+                keepFocus();
+                setNotice(null);
+                result.refetch();
+              }}
+            />
+          }
+        />
       ) : null}
       {notice && notice.user === userId ? (
         <Banner tone={notice.tone} message={notice.message} />
@@ -463,6 +470,7 @@ export function ItinerarySection({
             onSelect={(date) => router.setParams({ day: date })}
           />
           <Card
+            padding="dense"
             style={styles.panel}
             role="tabpanel"
             id={dayPanel}
@@ -479,7 +487,7 @@ export function ItinerarySection({
               />,
             )}
             {countOf(day) === 0 ? (
-              <Text color="muted">Nothing planned for this day yet.</Text>
+              <EmptyState compact title="Nothing planned for this day yet." />
             ) : null}
             {day.timed.length > 0 ? list('Timed activities', day.timed) : null}
             {day.untimed.length > 0 ? (
@@ -494,7 +502,7 @@ export function ItinerarySection({
         </>
       ) : null}
 
-      <Card style={styles.panel}>
+      <Card padding="dense" style={styles.panel}>
         {heading(
           'Unscheduled',
           itinerary.unscheduled.length,
@@ -507,14 +515,14 @@ export function ItinerarySection({
           />,
         )}
         {itinerary.unscheduled.length === 0 ? (
-          <Text color="muted">Ideas without a day yet will appear here.</Text>
+          <EmptyState compact title="Ideas without a day yet will appear here." />
         ) : (
           list('Unscheduled activities', itinerary.unscheduled)
         )}
       </Card>
 
       {outsideCount > 0 ? (
-        <Card style={styles.panel}>
+        <Card padding="dense" style={styles.panel}>
           {heading('Outside trip dates', outsideCount)}
           <Text color="muted">
             The trip dates changed. Use Move to day to bring these back into the trip.
@@ -538,15 +546,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
   },
-  panel: { padding: spacing.md, gap: spacing.md },
-  headingRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  // Wide enough for a day's title before the button wraps under it.
-  heading: { flexGrow: 1, flexShrink: 1, flexBasis: 180, gap: 2 },
+  panel: { gap: spacing.md },
   list: { gap: spacing.sm },
 });

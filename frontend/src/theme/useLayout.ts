@@ -5,6 +5,10 @@ import { spacing } from './spacing';
 
 export const SIDEBAR_WIDTH = 248;
 export const MAX_CONTENT_WIDTH = 1120;
+/** The widest a form gets: the trip and activity dialogs, and the Profile. */
+export const FORM_MAX_WIDTH = 600;
+/** The widest a short form or a question gets: sign in, account setup, confirmations. */
+export const COMPACT_MAX_WIDTH = 440;
 /** Window width from which the sidebar replaces the bottom tab bar. */
 const WIDE_BREAKPOINT = 768;
 /** Window height assumed on the server and during hydration (a typical phone). */

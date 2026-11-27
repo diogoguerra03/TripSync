@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
@@ -41,7 +41,10 @@ export function TripCard({ trip }: { trip: TripWithStatus }) {
         accessibilityHint="Opens the trip details"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        style={StyleSheet.flatten([styles.link, focused && styles.linkFocused])}
+        style={StyleSheet.flatten([
+          styles.link,
+          focused && Platform.OS !== 'web' && styles.linkFocused,
+        ])}
       >
         <Card>
           <View style={[styles.cover, { backgroundColor: trip.coverColor }]}>

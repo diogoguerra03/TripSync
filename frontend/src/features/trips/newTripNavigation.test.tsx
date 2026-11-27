@@ -206,7 +206,7 @@ describe('navigation to and from the New trip form', () => {
     await fillAndCreate();
 
     expect(createMock).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText('Trip created!')).toBeTruthy();
+    expect(await screen.findByText('Trip created')).toBeTruthy();
     expect(screen).toHavePathname('/');
     // The one-time parameter is removed from the URL.
     await waitFor(() => expect(screen).not.toHaveSearchParams({ created: 'new-1' }));
@@ -327,7 +327,7 @@ describe('a creation whose outcome is unknown', () => {
     expect(screen.getByText('Old souks')).toBeTruthy();
 
     listMock.mockResolvedValueOnce([existing, made]);
-    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Spring in Lisbon')).toBeTruthy();
     expect(screen.queryByText(/saved results/)).toBeNull();
     expect(createMock).toHaveBeenCalledTimes(1);
@@ -372,7 +372,7 @@ describe('leaving the form or switching account while the request runs', () => {
     listMock.mockResolvedValue([existing, made]);
     await act(async () => finish(made));
     await waitFor(() => expect(screen).toHavePathname('/'));
-    expect(await screen.findByText('Trip created!')).toBeTruthy();
+    expect(await screen.findByText('Trip created')).toBeTruthy();
   });
 
   it('signing out mid-request lands on Sign in, and a late answer does not navigate to My Trips', async () => {
@@ -574,7 +574,7 @@ describe('unsaved changes', () => {
     await openForm();
     await fillAndCreate();
     await waitFor(() => expect(screen).toHavePathname('/'));
-    expect(await screen.findAllByText('Trip created!')).toHaveLength(1);
+    expect(await screen.findAllByText('Trip created')).toHaveLength(1);
     expect(question()).toHaveLength(0);
     expect(screen.queryByText(/created\./)).toBeNull();
   });
@@ -584,11 +584,11 @@ describe('unsaved changes', () => {
     await openForm();
     await fillAndCreate();
     expect(await screen.findByText(/We couldn't confirm the trip was created/)).toBeTruthy();
-    expect(screen.queryByText('Trip created!')).toBeNull();
+    expect(screen.queryByText('Trip created')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'View My Trips' }));
     expect(question()).toHaveLength(0);
     await waitFor(() => expect(screen).toHavePathname('/'));
-    expect(screen.queryByText('Trip created!')).toBeNull();
+    expect(screen.queryByText('Trip created')).toBeNull();
   });
 
   it('after an unknown outcome the form still asks before closing (the input is still there)', async () => {

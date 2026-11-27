@@ -2,7 +2,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { describeError } from '@/api/describeError';
 import { Button } from '@/components/Button';
-import { EmptyState } from '@/components/EmptyState';
+import { LoadError } from '@/components/LoadError';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useCurrentUser } from '@/features/profile/useCurrentUser';
 import { colors, spacing } from '@/theme';
@@ -28,16 +28,13 @@ export function AccountSetupGate() {
   if (isError && !isFetching) {
     return (
       <View style={styles.center}>
-        <EmptyState
+        <LoadError
           title="Could not load your account"
           description={describeError(error)}
-          action={
-            <View style={styles.actions}>
-              <Button label="Try again" onPress={() => void refetch()} />
-              <Button label="Log out" variant="secondary" onPress={() => void signOut()} />
-            </View>
-          }
-        />
+          onRetry={() => void refetch()}
+        >
+          <Button label="Log out" variant="ghost" onPress={() => void signOut()} />
+        </LoadError>
       </View>
     );
   }
@@ -49,7 +46,7 @@ export function AccountSetupGate() {
       </View>
       {/* Also while loading: a request that never answers (paused offline) must not trap the user. */}
       <View style={styles.actions}>
-        <Button label="Log out" variant="secondary" onPress={() => void signOut()} />
+        <Button label="Log out" variant="ghost" onPress={() => void signOut()} />
       </View>
     </View>
   );

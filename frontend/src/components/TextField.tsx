@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 
 import { Text } from '@/components/Text';
-import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
+import { colors, focusRing, MIN_TOUCH, radii, spacing } from '@/theme';
 
 type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
   label: string;
@@ -74,6 +74,7 @@ export function TextField({
           styles.inputRow,
           focused && styles.focused,
           error ? styles.invalid : null,
+          focused && error ? styles.invalidFocused : null,
           !editable && styles.disabled,
         ]}
       >
@@ -154,6 +155,8 @@ const styles = StyleSheet.create({
   },
   focused: { borderColor: colors.primary, borderWidth: 2 },
   invalid: { borderColor: colors.error },
+  // The red border stays (it is still wrong); a ring says where the keyboard is.
+  invalidFocused: focusRing,
   disabled: { backgroundColor: colors.surfaceMuted },
   input: {
     flex: 1,

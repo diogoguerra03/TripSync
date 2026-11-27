@@ -14,7 +14,7 @@ import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Text } from '@/components/Text';
 import { useWebDialog } from '@/components/webDialog';
-import { colors, radii, shadows, spacing, useLayout } from '@/theme';
+import { colors, COMPACT_MAX_WIDTH, radii, shadows, spacing, useLayout } from '@/theme';
 
 import type { DialogEntry } from './alertState';
 import { initialFocusOf } from './alertTypes';
@@ -25,7 +25,6 @@ const FADE_MS = 150;
 /** The exit: a fade and a small shrink, short enough never to be in the way. */
 const EXIT_MS = 140;
 const EXIT_SCALE = 0.96;
-const ALERT_MAX_WIDTH = 440;
 const useNativeDriver = Platform.OS !== 'web';
 
 type AlertDialogProps = {
@@ -238,7 +237,7 @@ const styles = StyleSheet.create({
   frame: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   card: {
     width: '100%',
-    maxWidth: ALERT_MAX_WIDTH,
+    maxWidth: COMPACT_MAX_WIDTH,
     maxHeight: '100%',
     alignItems: 'center',
     gap: spacing.lg,
