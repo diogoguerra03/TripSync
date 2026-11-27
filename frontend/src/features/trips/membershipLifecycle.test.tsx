@@ -25,11 +25,13 @@ import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { deleteTrip, getTrip, listTrips, type TripDto } from '@/api/trips';
 import { unstable_settings } from '@/app/_layout';
 import MyTrips from '@/app/(tabs)/index';
+import TabsLayout from '@/app/(tabs)/_layout';
 import TripLayout, { unstable_settings as tripSettings } from '@/app/(tabs)/trips/[id]/_layout';
 import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
 import TripInvite from '@/app/(tabs)/trips/[id]/invite';
 import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
+import { afterAccepted } from '@/features/invitations/invitationCache';
 import { memberKeys } from '@/features/members/memberKeys';
 import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
@@ -75,6 +77,9 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
 jest.mock('@/api/invitations', () => ({ listMyInvitations: async () => [] }));
+jest.mock('@/api/useApiHealth', () => ({
+  useApiHealth: () => ({ status: 'online', recheck: jest.fn() }),
+}));
 jest.mock('@/api/collaboration', () => ({
   listMembers: jest.fn(),
   listInvitations: jest.fn(async () => []),
@@ -190,8 +195,8 @@ const dialog = () => within(screen.getByTestId('alert-dialog'));
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const noButton = (name: string | RegExp) => screen.queryByRole('button', { name });
 /** From My Trips to the trip's page, as a user would. */
-async function openTrip() {
-  await renderRouter(routes, { initialUrl: '/' });
+async function openTrip(map: Parameters<typeof renderRouter>[0] = routes) {
+  await renderRouter(map, { initialUrl: '/' });
   await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
   await screen.findByRole('header', { name: 'Old souks' });
   await openMembers();
@@ -461,6 +466,49 @@ describe('a member', () => {
     expect(await screen.findByText('Mint tea and spices.')).toBeTruthy();
     await openMembers();
     expect(disabled('Leave trip')).toBeFalsy();
+  });
+
+  it.each([
+    ['after the page was closed', slot],
+    // The app's own tabs keep a trip page mounted behind the others, its reads disabled.
+    ['with the page still mounted behind My Trips', TabsLayout],
+  ])('joining again after being removed shows nothing of it, %s', async (_name, tabs) => {
+    const detail = tripKeys.detail('user-2', 'old');
+    const list = memberKeys.list('user-2', 'old');
+    await openTrip({ ...routes, '(tabs)/_layout': tabs });
+    gone();
+    // Coming back to the page reads again and finds the access gone, for the trip and its members.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: detail });
+      await client.invalidateQueries({ queryKey: list });
+    });
+    await screen.findByText('Trip not found');
+    expect(client.getQueryState(detail)?.status).toBe('error');
+    expect(client.getQueryState(list)?.status).toBe('error');
+    // Whether the loss was also announced depends on which answer came first.
+    const notice = screen.queryByRole('button', { name: 'Dismiss notification' });
+    if (notice) await fireEvent.press(notice);
+    await waitFor(() => expect(screen.queryByText('Trip no longer accessible')).toBeNull());
+    await act(async () => router.navigate('/'));
+    const watching = client.getQueryCache().find({ queryKey: detail })?.getObserversCount() ?? 0;
+    expect(watching > 0).toBe(tabs === TabsLayout);
+
+    // Invited again and accepted. The trip is slow to answer.
+    server = [joined];
+    const answer = deferred();
+    getMock.mockImplementation(async () => {
+      await answer.promise;
+      return joined;
+    });
+    await act(async () => afterAccepted(client, 'user-2', 'inv-1', 'old'));
+    await act(async () => router.navigate('/trips/old'));
+    expect(screen).toHavePathname('/trips/old');
+    expect(screen.queryByText('Trip not found')).toBeNull();
+
+    await act(async () => answer.resolve());
+    expect(await screen.findByText('Mint tea and spices.')).toBeTruthy();
+    await openMembers();
+    expect(screen.queryByText('Trip no longer accessible')).toBeNull();
   });
 
   it('when neither the answer nor the check arrives, nothing is claimed', async () => {

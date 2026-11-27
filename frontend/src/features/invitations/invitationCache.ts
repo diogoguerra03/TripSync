@@ -39,8 +39,9 @@ export function markStale(client: QueryClient, owner: string | null) {
 
 /**
  * The invitation was accepted: the trip list and the inbox are read again, and the joined trip's
- * own entries are marked stale so its page loads fresh. Membership is never created locally.
- * This invitation's own entry is only marked (the preview is about to be left).
+ * own entries are marked stale so its page loads fresh (those left holding a failure are dropped).
+ * Membership is never created locally. This invitation's own entry is only marked (the preview is
+ * about to be left).
  */
 export function afterAccepted(
   client: QueryClient,
@@ -54,6 +55,11 @@ export function afterAccepted(
     refetchType: 'none',
   });
   refreshLists(client, owner);
+  // A "not found" kept from when access was lost would stay on screen (and be announced again)
+  // while the entry is merely read again. The members prefix takes the invitation lists too.
+  for (const queryKey of [tripKeys.detail(owner, tripId), memberKeys.list(owner, tripId)]) {
+    client.removeQueries({ queryKey, type: 'inactive', predicate: (q) => q.state.error !== null });
+  }
   void client.invalidateQueries({ queryKey: tripKeys.detail(owner, tripId) });
   void client.invalidateQueries({ queryKey: memberKeys.list(owner, tripId), exact: true });
   // Nothing kept from an earlier membership is shown again.
