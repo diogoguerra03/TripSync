@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 const APP = 'TripSync';
@@ -31,11 +31,47 @@ function pageName(pathname: string, section?: string): string | null {
   return section === 'itinerary' ? 'Itinerary' : section === 'members' ? 'Members' : 'Trip';
 }
 
-/** Web: keeps the browser's title in step with the address. */
+/**
+ * Writes the title so that the browser takes note even when `document.title` already reads that:
+ * setting the same text again is ignored, and the tab may be showing another one (see below).
+ */
+function write(title: string) {
+  document.title = '';
+  document.title = title;
+}
+
+/**
+ * Web: keeps the browser's title in step with the address.
+ *
+ * The browser keeps a title for each history entry, and a title written now belongs to the entry it
+ * is on now. The router moves the history after React has rendered the new address: it pushes a
+ * moment later, and going back (closing a dialog) only arrives with `popstate`. Written at once,
+ * a dialog's title would rename the page under it, and that name would come back when the dialog
+ * closes. So the title is written after the router's turn, and again on every arrival at an entry.
+ */
 export function usePageTitle(pathname: string, section?: string) {
   const title = pageTitle(pathname, section);
+  const latest = useRef(title);
+
   useEffect(() => {
+    latest.current = title;
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    document.title = title;
-  }, [title]);
+    const timer = setTimeout(() => write(title), 0);
+    return () => clearTimeout(timer);
+  }, [title, pathname]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arrived = () => {
+      clearTimeout(timer);
+      // After the router, which may be answering the same event.
+      timer = setTimeout(() => write(latest.current), 0);
+    };
+    window.addEventListener('popstate', arrived);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('popstate', arrived);
+    };
+  }, []);
 }
