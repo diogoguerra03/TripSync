@@ -66,14 +66,18 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
   change it (30-day wait between changes). This gate is in the **frontend**: the API does not reject every request
   from a user without a username.
 - **Trips:** My Trips (Upcoming and Past), create, view, edit and delete.
-- **Collaboration:** members (leave and remove) and owner-managed invitations, which the invitee can preview, accept
-  or decline in the app.
+- **Trip workspace:** a trip's page has three sections, **Overview**, **Itinerary** and **Members**, kept in the
+  address (`/trips/{id}`, `?section=itinerary&day=YYYY-MM-DD`, `?section=members`). The Overview summarises the trip
+  and links to the other two. Whole-trip actions are in a menu in the header: edit and delete for the owner, leave
+  for a member.
+- **Collaboration:** the Members section lists members and, for the owner, invitations (Pending or All); actions on a
+  member or an invitation are in its row's menu. The invitee can preview, accept or decline an invitation in the app.
 - **Invitations by email or username:** a username is resolved once, to the immutable user ID the invitation is
   bound to. It is a mutable public identifier; authorization uses the user ID (or, for email invitations, the
   Supabase-verified email), never the username. There is no username search or autocomplete.
 - **No invitation email is sent.** Email invitations can be resent (the send is only recorded); user-bound
   invitations cannot.
-- **Itinerary:** a trip has an Overview and an Itinerary section. Any member can add, edit, delete and mark
+- **Itinerary:** any member can add, edit, delete and mark
   activities as planned, completed or cancelled, scheduled on a day (local time of the destination, never converted
   between time zones) or left unscheduled. Activities left outside the trip dates are listed apart. If someone else
   changed an activity meanwhile, the app reloads it and keeps what you typed for review. From a card's menu you can

@@ -310,7 +310,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
 - **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
-### Fase 5 — Itinerário e atividades (arquitetura aprovada; implementadas 5.1–5.7; faltam a 5.8 e a 5.9)
+### Fase 5 — Itinerário e atividades (arquitetura aprovada; implementadas 5.1–5.8; falta a 5.9)
 
 **Modelo**
 
@@ -360,7 +360,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | 5.5 | Navegação por secções e itinerário em leitura | Concluída (por validar manualmente) |
 | 5.6 | Criar, editar, estado e apagar na app | Concluída (por validar manualmente) |
 | 5.7 | Reordenar e mover para dia na app | Concluída (por validar manualmente) |
-| 5.8 | Members em secção própria | Por fazer |
+| 5.8 | Espaço da viagem: Members em secção própria, Overview simplificado, ações em menus | Concluída (por validar manualmente) |
 | 5.9 | Endurecimento, documentação e QA manual | Por fazer |
 
 **Ordem de execução:** a 5.5 e a 5.6 foram feitas antes da 5.4, para haver um frontend com que validar a API manualmente; a 5.4 e a 5.7 foram depois entregues em conjunto. Não há arrastar.
@@ -375,13 +375,22 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 
 **App implementada (5.5 e 5.6)**
 
-- Secções **Overview** e **Itinerary** na página da viagem (`/trips/{id}` e `/trips/{id}?section=itinerary&day=AAAA-MM-DD`). Trocar de secção ou de dia não cria entradas no histórico. Membros e convites continuam em Overview (secção própria só na 5.8).
+- Secções **Overview** e **Itinerary** na página da viagem (`/trips/{id}` e `/trips/{id}?section=itinerary&day=AAAA-MM-DD`). Trocar de secção ou de dia não cria entradas no histórico. Membros e convites têm secção própria desde a 5.8 (abaixo).
 - Um dia de cada vez (só alguns dias à volta do escolhido são desenhados, com calendário para saltar), atividades com hora por início e depois as sem hora, **Unscheduled** e, quando aplicável, **Outside trip dates**.
 - Criar e editar em diálogos (`/trips/{id}/activities/new` e `/trips/{id}/activities/{activityId}`); no cartão, um seletor de estado e um menu com editar e apagar. `OWNER` e `MEMBER` têm os mesmos controlos.
 - **Atualizar a página na web** mantém o endereço (viagem, secção e dia): o navegador da app só é montado depois de lida a sessão e de a conta estar completa; até lá mostra-se o carregamento ou o passo do nome de utilizador, sem nenhum ecrã protegido. Não se guarda o endereço de uma visita sem sessão: depois de entrar abre-se "As minhas viagens".
 - Cache `['itinerary', userId, 'trip', tripId]`: sem atualizações otimistas nem repetição automática de escritas; um resultado incerto é seguido de uma leitura. É apagada ao apagar ou sair da viagem, ao perder o acesso e ao voltar a entrar.
 - Conflito (`409 activity_changed`): os campos não mexidos tomam os valores novos, o texto escrito mantém-se, o formulário diz o que mudou e só grava com um novo clique.
 - `POST` sem chave de idempotência: após um resultado incerto o itinerário é relido, nada é repetido nem dado como criado, e voltar a adicionar pede confirmação.
+
+**Espaço da viagem (5.8)** — só frontend: sem endpoints, migrações, regras de autorização ou dependências novas.
+
+- Três secções, escolhidas por `?section=`: **Overview** (`/trips/{id}`), **Itinerary** (`?section=itinerary&day=AAAA-MM-DD`) e **Members** (`?section=members`). A troca substitui o endereço, sem entradas no histórico; o dia só aparece no itinerário e é lembrado ao voltar. Uma secção futura (por exemplo despesas) é mais uma entrada em `features/trips/sections.ts`.
+- **Overview:** resumo (destino, datas, duração, estado, número de membros), capa compacta sem imagens, "About this trip" (com estado vazio; só o dono edita) e atalhos. O número de atividades vem apenas de uma leitura do itinerário já em cache e fiável; o Overview não faz pedidos próprios.
+- **Cabeçalho:** menu da viagem (dono: editar e apagar; membro: sair), em vez dos cartões no fundo da página.
+- **Members:** linhas compactas com iniciais, papel e "You"; para o dono, menu por membro (transferir, remover) e **Invite**. Convites com filtro Pending/All e menu por convite (reenviar só em convites por email pendentes; revogar em qualquer pendente). O intervalo de reenvio continua a ser imposto só pelo servidor.
+- O estado de membros e convites (pedidos em curso, recusas 403, limpeza da cache ao deixar de ser dono) pertence à página (`useCollaboration`) e não à secção: mudar de secção não liberta bloqueios nem perde respostas.
+- Fora da 5.8: ecrã de definições da viagem, imagens, mapas, despesas, notificações, tempo real, modo escuro. A **5.9** (endurecimento e QA manual) e uma futura **revisão do design system** de toda a app ficam à parte.
 
 **Fundações implementadas (5.2B)**
 
