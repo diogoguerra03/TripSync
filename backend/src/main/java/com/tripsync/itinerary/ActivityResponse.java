@@ -9,9 +9,11 @@ import java.util.UUID;
 /**
  * An activity as the API returns it. date is yyyy-MM-dd and the times HH:mm, both the destination's local wall
  * clock; the author is an id and a display name, never an email.
+ * place is the whole location or null.
  */
 record ActivityResponse(UUID id, UUID tripId, String title, String description, String category, LocalDate date,
-        String startTime, String endTime, String locationName, String address, String status, int position,
+        String startTime, String endTime, String locationName, String address, Place place, String status,
+        int position,
         int version, Author createdBy, Instant createdAt, Instant updatedAt) {
 
     record Author(UUID userId, String displayName) {
@@ -28,7 +30,8 @@ record ActivityResponse(UUID id, UUID tripId, String title, String description, 
         Activity a = row.activity();
         return new ActivityResponse(a.getId(), a.getTripId(), a.getTitle(), a.getDescription(),
                 a.getCategory().name(), a.getDate(), format(a.getStartTime()), format(a.getEndTime()),
-                a.getLocationName(), a.getAddress(), a.getStatus().name(), a.getPosition(), a.getVersion(),
+                a.getLocationName(), a.getAddress(), a.getPlace(), a.getStatus().name(), a.getPosition(),
+                a.getVersion(),
                 new Author(a.getCreatedBy(), row.authorName()), a.getCreatedAt(), a.getUpdatedAt());
     }
 

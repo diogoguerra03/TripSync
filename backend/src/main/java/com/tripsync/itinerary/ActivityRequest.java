@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -24,7 +25,12 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Absent and explicit null differ in a PATCH (keep, or clear). Any JSON object is accepted; unknown properties
  * (id, tripId, createdBy, position, timestamps...) are ignored, so no client sets them; a repeated property or
  * anything after the object is a malformed body. Types are strict: text, dates, times and enum names are JSON
- * strings, version is a JSON integer. Errors name the field and never repeat the input.
+ * strings, version is a JSON integer, coordinates are JSON numbers. Errors name the field and never repeat the
+ * input.
+ *
+ * <p>"place" is one value: absent, null, or a whole {@link Place} (latitude, longitude and source required, placeId
+ * and attribution optional). It is never merged with the stored one. Its values are refused when wrong, not
+ * trimmed or corrected; only the accepted coordinates are rounded.
  */
 final class ActivityRequest {
 
@@ -36,6 +42,7 @@ final class ActivityRequest {
     static final String END_TIME = "endTime";
     static final String LOCATION_NAME = "locationName";
     static final String ADDRESS = "address";
+    static final String PLACE = "place";
     static final String STATUS = "status";
     static final String VERSION = "version";
 
@@ -57,6 +64,7 @@ final class ActivityRequest {
     private LocalTime endTime;
     private String locationName;
     private String address;
+    private Place place;
     private ActivityStatus status;
     private int version;
 
@@ -70,6 +78,7 @@ final class ActivityRequest {
         endTime = read(END_TIME, text -> time(END_TIME, text));
         locationName = read(LOCATION_NAME, TextRules::normalizeOptionalLine);
         address = read(ADDRESS, TextRules::normalizeOptionalLine);
+        place = readPlace();
         status = read(STATUS, text -> name(STATUS, ActivityStatus.class, text));
     }
 
@@ -134,6 +143,90 @@ final class ActivityRequest {
         return convert.apply(value.asString());
     }
 
+    private Place readPlace() {
+        JsonNode value = root.get(PLACE);
+        if (value == null) {
+            return null;
+        }
+        present.add(PLACE);
+        if (value.isNull()) {
+            return null;
+        }
+        if (!value.isObject()) {
+            error(PLACE, "must be an object");
+            return null;
+        }
+        Double latitude = coordinate(value, "latitude", Place.MAX_LATITUDE);
+        Double longitude = coordinate(value, "longitude", Place.MAX_LONGITUDE);
+        PlaceSource source = placeSource(value);
+        String placeId = placeText(value, "placeId", Place.MAX_PLACE_ID);
+        String attribution = placeText(value, "attribution", Place.MAX_ATTRIBUTION);
+        if (latitude == null || longitude == null || source == null) {
+            return null; // the reason is among the errors
+        }
+        return new Place(latitude, longitude, source, placeId, attribution);
+    }
+
+    /** A required JSON number from -limit to limit, checked before any rounding; null (with an error) otherwise. */
+    private Double coordinate(JsonNode of, String name, double limit) {
+        String field = PLACE + "." + name;
+        JsonNode value = of.get(name);
+        if (value == null || value.isNull()) {
+            error(field, "is required");
+            return null;
+        }
+        if (!value.isNumber()) {
+            error(field, "must be a number");
+            return null;
+        }
+        double number;
+        try {
+            number = value.doubleValue();
+        } catch (JacksonException e) {
+            number = Double.NaN; // an integer too large for a double
+        }
+        // Also false for NaN and for the infinity that a huge decimal becomes.
+        if (!(number >= -limit && number <= limit)) {
+            error(field, "must be between -" + (int) limit + " and " + (int) limit);
+            return null;
+        }
+        return number;
+    }
+
+    private PlaceSource placeSource(JsonNode of) {
+        String field = PLACE + ".source";
+        JsonNode value = of.get("source");
+        if (value == null || value.isNull()) {
+            error(field, "is required");
+            return null;
+        }
+        if (!value.isString()) {
+            error(field, "must be a string");
+            return null;
+        }
+        return name(field, PlaceSource.class, value.asString());
+    }
+
+    /** An optional line of text kept exactly as sent: what the rules refuse is an error, never cleaned. */
+    private String placeText(JsonNode of, String name, int max) {
+        String field = PLACE + "." + name;
+        JsonNode value = of.get(name);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isString()) {
+            error(field, "must be a string");
+            return null;
+        }
+        String text = value.asString();
+        String problem = text.isEmpty() ? "must not be empty" : TextRules.lineProblem(text, max);
+        if (problem != null) {
+            error(field, problem);
+            return null;
+        }
+        return text;
+    }
+
     private <E extends Enum<E>> E name(String field, Class<E> type, String text) {
         for (E constant : type.getEnumConstants()) {
             if (constant.name().equals(text)) {
@@ -196,11 +289,17 @@ final class ActivityRequest {
     /** The activity a creation asks for. */
     ActivityDraft toNewDraft() {
         return new ActivityDraft(title, description, category == null ? ActivityCategory.OTHER : category, date,
-                startTime, endTime, locationName, address, status == null ? ActivityStatus.PLANNED : status);
+                startTime, endTime, locationName, address, place,
+                status == null ? ActivityStatus.PLANNED : status);
     }
 
-    /** {@code current} with the properties that were sent replaced (null clears). */
+    /**
+     * {@code current} with the properties that were sent replaced (null clears). The location also depends on the
+     * text: see {@link #placeAfter}.
+     */
     ActivityDraft applyTo(ActivityDraft current) {
+        String newLocationName = pick(LOCATION_NAME, locationName, current.locationName());
+        String newAddress = pick(ADDRESS, address, current.address());
         return new ActivityDraft(
                 pick(TITLE, title, current.title()),
                 pick(DESCRIPTION, description, current.description()),
@@ -208,9 +307,24 @@ final class ActivityRequest {
                 pick(DATE, date, current.date()),
                 pick(START_TIME, startTime, current.startTime()),
                 pick(END_TIME, endTime, current.endTime()),
-                pick(LOCATION_NAME, locationName, current.locationName()),
-                pick(ADDRESS, address, current.address()),
+                newLocationName,
+                newAddress,
+                placeAfter(current, newLocationName, newAddress),
                 pick(STATUS, status, current.status()));
+    }
+
+    /**
+     * A place that was sent (null included) wins. Otherwise the stored one is dropped when this change makes it
+     * doubtful: the normalised address is different, or the name was removed and no address is left. Renaming alone
+     * keeps it, and so does a change of anything else, even of an activity that has a place and no text at all.
+     */
+    private Place placeAfter(ActivityDraft current, String newLocationName, String newAddress) {
+        if (present.contains(PLACE)) {
+            return place;
+        }
+        boolean addressChanged = !Objects.equals(newAddress, current.address());
+        boolean lastTextRemoved = current.locationName() != null && newLocationName == null && newAddress == null;
+        return addressChanged || lastTextRemoved ? null : current.place();
     }
 
     private <T> T pick(String field, T sent, T current) {

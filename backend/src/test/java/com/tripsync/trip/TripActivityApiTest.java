@@ -51,14 +51,15 @@ class TripActivityApiTest extends TripActivityTestSupport {
         JsonNode a = body(result.andExpect(status().isCreated()));
         result.andExpect(header().string("Location", url(p.trip()) + "/" + id(a)));
         assertThat(a.propertyNames()).containsExactlyInAnyOrder("id", "tripId", "title", "description", "category",
-                "date", "startTime", "endTime", "locationName", "address", "status", "position", "version",
+                "date", "startTime", "endTime", "locationName", "address", "place", "status", "position", "version",
                 "createdBy", "createdAt", "updatedAt");
         assertThat(a.get("tripId").asString()).isEqualTo(p.trip().toString());
         assertThat(a.get("category").asString()).isEqualTo("OTHER");
         assertThat(a.get("status").asString()).isEqualTo("PLANNED");
         assertThat(a.get("version").intValue()).isZero();
         assertThat(a.get("position").intValue()).isZero();
-        for (String empty : List.of("description", "date", "startTime", "endTime", "locationName", "address")) {
+        for (String empty : List.of("description", "date", "startTime", "endTime", "locationName", "address",
+                "place")) {
             assertThat(a.get(empty).isNull()).as(empty).isTrue();
         }
         assertThat(a.get("createdBy").propertyNames()).containsExactlyInAnyOrder("userId", "displayName");

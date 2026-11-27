@@ -102,7 +102,10 @@ interface ActivityRepository extends Repository<Activity, UUID> {
             UPDATE activities SET title = :title, description = CAST(:description AS varchar), category = :category,
                 activity_date = CAST(:date AS date), start_time = CAST(:startTime AS time),
                 end_time = CAST(:endTime AS time), location_name = CAST(:locationName AS varchar),
-                address = CAST(:address AS varchar), status = :status, position = :position,
+                address = CAST(:address AS varchar), latitude = CAST(:latitude AS double precision),
+                longitude = CAST(:longitude AS double precision),
+                location_source = CAST(:locationSource AS varchar), place_id = CAST(:placeId AS varchar),
+                place_attribution = CAST(:placeAttribution AS varchar), status = :status, position = :position,
                 version = version + 1, updated_at = clock_timestamp()
             WHERE id = :id AND trip_id = :tripId AND version = :version
             """, nativeQuery = true)
@@ -111,7 +114,10 @@ interface ActivityRepository extends Repository<Activity, UUID> {
             @Param("category") String category, @Param("date") LocalDate date,
             @Param("startTime") LocalTime startTime, @Param("endTime") LocalTime endTime,
             @Param("locationName") String locationName, @Param("address") String address,
-            @Param("status") String status, @Param("position") int position);
+            @Param("latitude") Double latitude, @Param("longitude") Double longitude,
+            @Param("locationSource") String locationSource, @Param("placeId") String placeId,
+            @Param("placeAttribution") String placeAttribution, @Param("status") String status,
+            @Param("position") int position);
 
     /** @return 1, or 0 if there is no such activity in this trip */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -70,7 +70,7 @@ class ActivityControllerTest {
     private static ActivityRow row() {
         Activity activity = new Activity(TRIP, ME, "secret-title", "secret-notes", ActivityCategory.NATURE,
                 LocalDate.of(2027, 5, 2), LocalTime.of(9, 5), LocalTime.of(0, 0), "secret-place", "secret-address",
-                ActivityStatus.PLANNED, 3);
+                null, ActivityStatus.PLANNED, 3);
         return new ActivityRow(activity, "Ann");
     }
 

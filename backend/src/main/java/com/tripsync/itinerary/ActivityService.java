@@ -68,7 +68,7 @@ public class ActivityService {
             }
             Activity saved = activities.save(new Activity(tripId, caller, draft.title(), draft.description(),
                     draft.category(), draft.date(), draft.startTime(), draft.endTime(), draft.locationName(),
-                    draft.address(), draft.status(), endOf(tripId, draft)));
+                    draft.address(), draft.place(), draft.status(), endOf(tripId, draft)));
             return row(tripId, saved.getId());
         });
     }
@@ -100,9 +100,13 @@ public class ActivityService {
             boolean moves = !Objects.equals(after.date(), before.date())
                     || (after.startTime() == null) != (before.startTime() == null);
             int position = moves ? endOf(tripId, after) : current.getPosition();
+            Place place = after.place();
             int changed = activities.updateIfUnchanged(tripId, activityId, request.version(), after.title(),
                     after.description(), after.category().name(), after.date(), after.startTime(), after.endTime(),
-                    after.locationName(), after.address(), after.status().name(), position);
+                    after.locationName(), after.address(), place == null ? null : place.latitude(),
+                    place == null ? null : place.longitude(), place == null ? null : place.source().name(),
+                    place == null ? null : place.placeId(), place == null ? null : place.attribution(),
+                    after.status().name(), position);
             if (changed != 1) {
                 throw ActivityConflictException.changed(); // cannot happen under the lock; never overwrite
             }

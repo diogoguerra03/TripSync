@@ -15,7 +15,7 @@ import org.hibernate.annotations.Generated;
 import org.hibernate.generator.EventType;
 
 /**
- * One activity of a trip's itinerary (table activities, V9).
+ * One activity of a trip's itinerary (table activities: V9, location columns V10).
  *
  * <p><b>Date and times are the local wall clock of the destination</b>: {@link LocalDate} and {@link LocalTime},
  * never instants, never converted. No date means unscheduled (and then no times). An end earlier than the start
@@ -36,8 +36,7 @@ import org.hibernate.generator.EventType;
  * bumps it, and a version set by hand is ignored). Writes of one trip are serialised by the trip row lock, so
  * nothing else is needed against concurrent writers.
  *
- * <p>This class validates nothing: the database refuses what V9 forbids, and {@link ActivityService} validates
- * input first.
+ * <p>This class validates nothing: the database refuses what V9 and V10 forbid, and the input is validated first.
  */
 @Entity
 @Table(name = "activities")
@@ -76,6 +75,24 @@ class Activity {
     @Column(length = 300, updatable = false)
     private String address;
 
+    // The location (see Place): latitude, longitude and locationSource are all null or all present, and the other
+    // two exist only with them.
+    @Column(updatable = false)
+    private Double latitude;
+
+    @Column(updatable = false)
+    private Double longitude;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "location_source", length = 20, updatable = false)
+    private PlaceSource locationSource;
+
+    @Column(name = "place_id", length = 512, updatable = false)
+    private String placeId;
+
+    @Column(name = "place_attribution", length = 300, updatable = false)
+    private String placeAttribution;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false)
     private ActivityStatus status;
@@ -104,7 +121,7 @@ class Activity {
 
     /** A new activity: version 0. A null category is OTHER and a null status PLANNED, as in the table. */
     Activity(UUID tripId, UUID createdBy, String title, String description, ActivityCategory category,
-            LocalDate date, LocalTime startTime, LocalTime endTime, String locationName, String address,
+            LocalDate date, LocalTime startTime, LocalTime endTime, String locationName, String address, Place place,
             ActivityStatus status, int position) {
         this.tripId = tripId;
         this.createdBy = createdBy;
@@ -116,6 +133,13 @@ class Activity {
         this.endTime = endTime;
         this.locationName = locationName;
         this.address = address;
+        if (place != null) {
+            this.latitude = place.latitude();
+            this.longitude = place.longitude();
+            this.locationSource = place.source();
+            this.placeId = place.placeId();
+            this.placeAttribution = place.attribution();
+        }
         this.status = status == null ? ActivityStatus.PLANNED : status;
         this.position = position;
     }
@@ -158,6 +182,12 @@ class Activity {
 
     String getAddress() {
         return address;
+    }
+
+    /** The location, or null. */
+    Place getPlace() {
+        return locationSource == null ? null
+                : new Place(latitude, longitude, locationSource, placeId, placeAttribution);
     }
 
     ActivityStatus getStatus() {

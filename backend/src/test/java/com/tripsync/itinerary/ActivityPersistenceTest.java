@@ -86,7 +86,7 @@ class ActivityPersistenceTest {
     }
 
     private Activity activity(String title, LocalDate date, LocalTime start, LocalTime end) {
-        return new Activity(trip, author, title, null, null, date, start, end, null, null, null, 0);
+        return new Activity(trip, author, title, null, null, date, start, end, null, null, null, null, 0);
     }
 
     private UUID save(Activity activity) {
@@ -108,7 +108,7 @@ class ActivityPersistenceTest {
     void everyColumnRoundTrips() {
         Activity written = new Activity(trip, author, "Dinner", "Book\nahead", ActivityCategory.FOOD_AND_DRINK,
                 LocalDate.of(2027, 5, 2), LocalTime.of(19, 30), LocalTime.of(21, 0), "Trattoria", "Via Roma 1",
-                ActivityStatus.COMPLETED, 7);
+                null, ActivityStatus.COMPLETED, 7);
 
         UUID id = save(written);
         Activity read = load(id);
@@ -168,12 +168,13 @@ class ActivityPersistenceTest {
     @Test
     void everyCategoryAndStatusIsStoredByNameAndReadBack() {
         for (ActivityCategory category : ActivityCategory.values()) {
-            UUID id = save(new Activity(trip, author, "c", null, category, null, null, null, null, null, null, 0));
+            UUID id = save(new Activity(trip, author, "c", null, category, null, null, null, null, null, null,
+                    null, 0));
             assertThat(raw(id)).containsEntry("category", category.name());
             assertThat(load(id).getCategory()).isEqualTo(category);
         }
         for (ActivityStatus status : ActivityStatus.values()) {
-            UUID id = save(new Activity(trip, author, "s", null, null, null, null, null, null, null, status, 0));
+            UUID id = save(new Activity(trip, author, "s", null, null, null, null, null, null, null, null, status, 0));
             assertThat(raw(id)).containsEntry("status", status.name());
             assertThat(load(id).getStatus()).isEqualTo(status);
         }
@@ -247,6 +248,27 @@ class ActivityPersistenceTest {
     }
 
     @Test
+    void savingAStaleDetachedCopyWritesNoLocationColumnOverANewerOne() {
+        Place old = new Place(1, 2, PlaceSource.GEOAPIFY, "old", "old");
+        UUID id = save(new Activity(trip, author, "t", null, null, null, null, null, null, null, old, null, 0));
+        Activity stale = load(id);
+        assertThat(stale.getPlace()).isEqualTo(old);
+        jdbc.update("UPDATE activities SET latitude = 3, longitude = 4, place_id = 'newer', "
+                + "place_attribution = 'newer', version = 1 WHERE id = ?", id);
+
+        tx.executeWithoutResult(s -> activities.save(stale));
+
+        assertThat(load(id).getPlace()).isEqualTo(new Place(3, 4, PlaceSource.GEOAPIFY, "newer", "newer"));
+
+        // The source has one value today, so "kept" is shown by clearing the location.
+        jdbc.update("UPDATE activities SET latitude = NULL, longitude = NULL, location_source = NULL, "
+                + "place_id = NULL, place_attribution = NULL WHERE id = ?", id);
+        tx.executeWithoutResult(s -> activities.save(stale));
+
+        assertThat(load(id).getPlace()).isNull();
+    }
+
+    @Test
     void theDatabaseSetsBothTimestampsAndSaveReturnsThem() {
         Instant before = databaseNow();
         Activity saved = tx.execute(s -> activities.save(activity("t", null, null, null)));
@@ -298,7 +320,7 @@ class ActivityPersistenceTest {
 
     private int update(UUID inTrip, UUID id, int version) {
         return tx.execute(s -> activities.updateIfUnchanged(inTrip, id, version, "changed", null, "NATURE", null, null,
-                null, null, null, "COMPLETED", 9));
+                null, null, null, null, null, null, null, null, "COMPLETED", 9));
     }
 
     @Test
@@ -323,7 +345,7 @@ class ActivityPersistenceTest {
         tx.executeWithoutResult(s -> {
             assertThat(activities.findByTripIdAndId(trip, id).orElseThrow().getTitle()).isEqualTo("original");
             activities.updateIfUnchanged(trip, id, 0, "newer", null, "OTHER", null, null, null, null, null,
-                    "PLANNED", 0);
+                    null, null, null, null, null, "PLANNED", 0);
             Activity again = activities.findByTripIdAndId(trip, id).orElseThrow();
             assertThat(again.getTitle()).isEqualTo("newer");
             assertThat(again.getVersion()).isOne();
@@ -368,7 +390,7 @@ class ActivityPersistenceTest {
         UUID visitor = UUID.randomUUID(); // never a member of the trip
         jdbc.update("INSERT INTO users (id, email, display_name) VALUES (?, ?, 'V')", visitor, visitor + "@example.com");
         try {
-            UUID id = save(new Activity(trip, visitor, "x", null, null, null, null, null, null, null, null, 0));
+            UUID id = save(new Activity(trip, visitor, "x", null, null, null, null, null, null, null, null, null, 0));
             assertThat(load(id).getCreatedBy()).isEqualTo(visitor);
 
             // Removing the row through JPA touches neither the trip nor the author.

@@ -45,7 +45,7 @@ class ActivityServiceTest {
             new ActivityService(activities, participation, new JsonMapper(), transactions);
 
     private final Activity stored = new Activity(TRIP, ME, "t", null, ActivityCategory.OTHER, null, null, null, null,
-            null, ActivityStatus.PLANNED, 4);
+            null, null, ActivityStatus.PLANNED, 4);
 
     @BeforeEach
     void setUp() {
@@ -102,8 +102,8 @@ class ActivityServiceTest {
     @Test
     void everyWriteLocksBeforeTouchingActivitiesInAReadCommittedTransaction() {
         when(activities.deleteFromTrip(TRIP, ID)).thenReturn(1);
-        when(activities.updateIfUnchanged(any(), any(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), anyInt())).thenReturn(1);
+        when(activities.updateIfUnchanged(any(), any(), anyInt(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), anyInt())).thenReturn(1);
 
         service.create(token(ME.toString()), TRIP, bytes("{\"title\":\"x\"}"));
         update("{\"version\":0,\"title\":\"x\"}");
@@ -148,21 +148,33 @@ class ActivityServiceTest {
                 .isInstanceOf(ActivityNotFoundException.class);
 
         verify(activities, never()).updateIfUnchanged(any(), any(), anyInt(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), anyInt());
+                any(), any(), any(), any(), any(), any(), any(), any(), anyInt());
         verify(activities, never()).save(any());
     }
 
     @Test
     void anUpdateComparesTheClientVersionKeepsThePositionAndTreatsALostRowAsAConflict() {
-        when(activities.updateIfUnchanged(any(), any(), anyInt(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), anyInt())).thenReturn(0);
+        when(activities.updateIfUnchanged(any(), any(), anyInt(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), anyInt())).thenReturn(0);
 
         assertThatThrownBy(() -> update("{\"version\":0,\"title\":\"new\"}"))
                 .isInstanceOf(ActivityConflictException.class);
 
         verify(activities).updateIfUnchanged(TRIP, ID, 0, "new", null, "OTHER", null, null, null, null, null,
-                "PLANNED", 4);
+                null, null, null, null, null, "PLANNED", 4);
         verify(activities, never()).save(any());
+    }
+
+    @Test
+    void anUpdatePassesEachPartOfThePlaceToItsOwnParameter() {
+        when(activities.updateIfUnchanged(any(), any(), anyInt(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), anyInt())).thenReturn(1);
+
+        update("{\"version\":0,\"place\":{\"latitude\":1.5,\"longitude\":2.5,\"source\":\"GEOAPIFY\","
+                + "\"placeId\":\"the-id\",\"attribution\":\"the-credit\"}}");
+
+        verify(activities).updateIfUnchanged(TRIP, ID, 0, "t", null, "OTHER", null, null, null, null, null,
+                1.5, 2.5, "GEOAPIFY", "the-id", "the-credit", "PLANNED", 4);
     }
 
     private void reorder(String date, UUID... ids) {

@@ -118,20 +118,20 @@ class ActivityRequestTest {
                 "{\"title\":\"t\",\"category\":null,\"status\":null,\"version\":\"junk\",\"id\":5,\"position\":-1}"}) {
             ActivityDraft draft = create(json).toNewDraft();
             assertThat(draft).isEqualTo(new ActivityDraft("t", null, ActivityCategory.OTHER, null, null, null, null,
-                    null, ActivityStatus.PLANNED));
+                    null, null, ActivityStatus.PLANNED));
         }
     }
 
     @Test
     void aPatchKeepsAbsentPropertiesAndClearsNullOnes() {
         ActivityDraft current = new ActivityDraft("t", "d", ActivityCategory.NATURE, LocalDate.of(2027, 5, 2),
-                LocalTime.of(9, 0), LocalTime.of(10, 0), "l", "a", ActivityStatus.COMPLETED);
+                LocalTime.of(9, 0), LocalTime.of(10, 0), "l", "a", null, ActivityStatus.COMPLETED);
 
         assertThat(patch("{\"version\":0,\"title\":\"t\"}").applyTo(current)).isEqualTo(current);
         assertThat(patch("{\"version\":0,\"description\":null,\"locationName\":\" \",\"endTime\":null}")
                 .applyTo(current))
                 .isEqualTo(new ActivityDraft("t", null, ActivityCategory.NATURE, LocalDate.of(2027, 5, 2),
-                        LocalTime.of(9, 0), null, null, "a", ActivityStatus.COMPLETED));
+                        LocalTime.of(9, 0), null, null, "a", null, ActivityStatus.COMPLETED));
         assertThat(patch("{\"version\":0,\"date\":null}").applyTo(current).startTime()).isEqualTo(LocalTime.of(9, 0));
         assertThat(patch("{\"version\":0,\"title\":null}").applyTo(current).title()).isNull();
     }

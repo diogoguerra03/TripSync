@@ -15,7 +15,8 @@ import java.util.Objects;
  * equal is what makes an edit a no-op.
  */
 record ActivityDraft(String title, String description, ActivityCategory category, LocalDate date,
-        LocalTime startTime, LocalTime endTime, String locationName, String address, ActivityStatus status) {
+        LocalTime startTime, LocalTime endTime, String locationName, String address, Place place,
+        ActivityStatus status) {
 
     static final int MAX_TITLE = 100;
     static final int MAX_DESCRIPTION = 2000;
@@ -24,7 +25,7 @@ record ActivityDraft(String title, String description, ActivityCategory category
 
     static ActivityDraft of(Activity a) {
         return new ActivityDraft(a.getTitle(), a.getDescription(), a.getCategory(), a.getDate(), a.getStartTime(),
-                a.getEndTime(), a.getLocationName(), a.getAddress(), a.getStatus());
+                a.getEndTime(), a.getLocationName(), a.getAddress(), a.getPlace(), a.getStatus());
     }
 
     /**
