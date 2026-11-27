@@ -24,6 +24,7 @@ const activity: ActivityDto = {
   endTime: '01:00',
   locationName: null,
   address: null,
+  place: null,
   status: 'PLANNED',
   position: 0,
   version: 3,
@@ -73,6 +74,51 @@ describe('activities API', () => {
   ])('rejects an answer with %s as unreadable', async (_name, body) => {
     fetchMock.mockResolvedValue(json(200, body));
     await expect(listActivities('t1')).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
+  const place = {
+    latitude: 38.691584,
+    longitude: -9.215977,
+    source: 'GEOAPIFY' as const,
+    placeId: 'abc123',
+    attribution: 'GeoNames (CC BY 4.0)',
+  };
+
+  it.each([
+    ['no place property (an older server)', undefined, null],
+    ['a null place', null, null],
+    ['a whole place', place, place],
+    [
+      'a place without id or attribution at the limits',
+      { ...place, latitude: -90, longitude: 180, placeId: null, attribution: null },
+      { ...place, latitude: -90, longitude: 180, placeId: null, attribution: null },
+    ],
+  ])('reads an activity with %s', async (_name, sentPlace, read) => {
+    fetchMock.mockResolvedValue(json(200, { items: [{ ...activity, place: sentPlace }] }));
+    const [item] = await listActivities('t1');
+    expect(item.place).toStrictEqual(read);
+  });
+
+  it.each([
+    ['not an object', 'Lisbon'],
+    ['empty', {}],
+    ['half a pair', { ...place, longitude: undefined }],
+    ['a text coordinate', { ...place, latitude: '38.7' }],
+    ['a latitude out of range', { ...place, latitude: 90.5 }],
+    ['a longitude out of range', { ...place, longitude: -181 }],
+    ['an unknown source', { ...place, source: 'GOOGLE' }],
+    ['a numeric id', { ...place, placeId: 5 }],
+    ['a missing attribution key', { ...place, attribution: undefined }],
+  ])('rejects a place that is %s as unreadable', async (_name, bad) => {
+    fetchMock.mockResolvedValue(json(200, { items: [{ ...activity, place: bad }] }));
+    await expect(listActivities('t1')).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
+  it('gives a write answer without a place property the same null', async () => {
+    fetchMock.mockResolvedValue(json(200, { ...activity, place: undefined }));
+    await expect(updateActivity('t1', 'a1', { version: 3 }, 'user-1')).resolves.toStrictEqual(
+      activity,
+    );
   });
 
   it('creates with exactly the given body', async () => {

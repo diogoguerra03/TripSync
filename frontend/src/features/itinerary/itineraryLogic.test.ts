@@ -25,6 +25,7 @@ const activity = (id: string, over: Partial<ActivityDto> = {}): ActivityDto => (
   endTime: null,
   locationName: null,
   address: null,
+  place: null,
   status: 'PLANNED',
   position: 0,
   version: 0,
@@ -192,6 +193,30 @@ describe('request bodies', () => {
       buildChanges(base, { ...toValues(base), description: '  ', category: 'FOOD_AND_DRINK' }),
     ).toEqual({ description: null, category: 'FOOD_AND_DRINK' });
     expect(buildChanges(base, { ...toValues(base), endTime: '' })).toEqual({ endTime: null });
+  });
+
+  it('never sends the place, and sends no address that was not edited', () => {
+    const placed = {
+      ...base,
+      locationName: 'Tower',
+      address: 'Av. Brasilia',
+      place: {
+        latitude: 38.691584,
+        longitude: -9.215977,
+        source: 'GEOAPIFY' as const,
+        placeId: null,
+        attribution: null,
+      },
+    };
+
+    expect(buildChanges(placed, toValues(placed))).toBeNull();
+    expect(buildChanges(placed, { ...toValues(placed), title: 'New' })).toStrictEqual({
+      title: 'New',
+    });
+    // The server decides what a new address does to the place.
+    expect(buildChanges(placed, { ...toValues(placed), address: 'Rua Augusta' })).toStrictEqual({
+      address: 'Rua Augusta',
+    });
   });
 
   it('clears the times when unscheduling', () => {

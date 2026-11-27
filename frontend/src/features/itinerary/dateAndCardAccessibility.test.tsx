@@ -201,6 +201,7 @@ describe('activity card on a narrow screen', () => {
     endTime: '01:00',
     locationName: 'Alfama',
     address: null,
+    place: null,
     description: null,
     position: 0,
     version: 1,

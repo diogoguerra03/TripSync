@@ -145,6 +145,7 @@ const activity = (id: string, title: string, over: Partial<ActivityDto> = {}): A
   endTime: null,
   locationName: null,
   address: null,
+  place: null,
   status: 'PLANNED',
   position: 0,
   version: 0,
@@ -618,6 +619,60 @@ describe('edit', () => {
       'user-1',
     );
     expect(await screen.findByRole('button', { name: 'Actions for Dinner' })).toBeTruthy();
+  });
+
+  const pin = {
+    latitude: 38.711,
+    longitude: -9.13,
+    source: 'GEOAPIFY' as const,
+    placeId: 'p1',
+    attribution: null,
+  };
+
+  it('leaves a place out of an edit of other fields', async () => {
+    onServer('dinner', { place: pin });
+    updateMock.mockImplementation(async () => onServer('dinner', { title: 'Dinner' }));
+    await openEdit('Fado dinner');
+    await type('Title', 'Dinner');
+    await press('Save changes');
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+    expect(updateMock.mock.calls[0][2]).toStrictEqual({ title: 'Dinner', version: 1 });
+    expect(cached()?.find((a) => a.id === 'dinner')?.place).toEqual(pin);
+  });
+
+  it('recognises an unanswered address save although the server dropped the place', async () => {
+    onServer('dinner', { address: 'Rua Velha', place: pin });
+    updateMock.mockImplementation(async () => {
+      onServer('dinner', { address: 'Rua Nova', place: null });
+      throw net();
+    });
+    await openEdit('Fado dinner');
+    await type('Address (optional)', 'Rua Nova');
+    await press('Save changes');
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock.mock.calls[0][2]).toStrictEqual({ address: 'Rua Nova', version: 1 });
+  });
+
+  it('after a conflict over a place set elsewhere, sends the typed change and no place', async () => {
+    updateMock.mockImplementationOnce(async () => {
+      onServer('dinner', { place: pin });
+      throw changed();
+    });
+    updateMock.mockImplementation(async () => onServer('dinner', { title: 'Dinner' }));
+    await openEdit('Fado dinner');
+    await type('Title', 'Dinner');
+    await press('Save changes');
+    expect(await screen.findByText(CONFLICT_MESSAGE)).toBeTruthy();
+    expect(screen.getByLabelText('Title').props.value).toBe('Dinner');
+    // Nothing visible changes (only the place did): let the read reach the form before saving.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await press('Save changes');
+    await waitFor(() => expect(screen).toHavePathname('/trips/t1'));
+    expect(updateMock.mock.calls[1][2]).toStrictEqual({ title: 'Dinner', version: 1 });
+    expect(cached()?.find((a) => a.id === 'dinner')?.place).toEqual(pin);
   });
 
   it('confirms before unscheduling a timed activity, then clears the times', async () => {

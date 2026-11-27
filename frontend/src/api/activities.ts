@@ -13,9 +13,26 @@ export const ACTIVITY_CATEGORIES = [
   'OTHER',
 ] as const;
 export const ACTIVITY_STATUSES = ['PLANNED', 'COMPLETED', 'CANCELLED'] as const;
+export const PLACE_SOURCES = ['GEOAPIFY'] as const;
 
 export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
 export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
+
+/**
+ * The optional location of an activity. The server writes it whole or not at all. A PATCH that omits
+ * `place` keeps it, except that changing the address (or removing the last of name and address)
+ * clears it. `source` and the two texts are what the client that set it claimed.
+ *
+ * Nothing sends `place` yet. Deploy order for when something does: the backend first, because one
+ * without this field ignores it silently.
+ */
+export type PlaceDto = {
+  latitude: number;
+  longitude: number;
+  source: (typeof PLACE_SOURCES)[number];
+  placeId: string | null;
+  attribution: string | null;
+};
 
 /**
  * An activity as the backend returns it. `date` (`yyyy-MM-dd`) and the times (`HH:mm`) are the
@@ -33,6 +50,8 @@ export type ActivityDto = {
   endTime: string | null;
   locationName: string | null;
   address: string | null;
+  /** `null` also for an answer without the property (a server from before locations). */
+  place: PlaceDto | null;
   status: ActivityStatus;
   position: number;
   version: number;
@@ -78,7 +97,24 @@ function unreadable(): ApiError {
 
 const textOrNull = (value: unknown) => value === null || typeof value === 'string';
 
-function isActivity(value: unknown): value is ActivityDto {
+const isDegrees = (value: unknown, limit: number) =>
+  typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
+
+function isPlace(value: unknown): value is PlaceDto {
+  if (typeof value !== 'object' || value === null) return false;
+  const p = value as Record<string, unknown>;
+  return (
+    isDegrees(p.latitude, 90) &&
+    isDegrees(p.longitude, 180) &&
+    (PLACE_SOURCES as readonly unknown[]).includes(p.source) &&
+    textOrNull(p.placeId) &&
+    textOrNull(p.attribution)
+  );
+}
+
+function isActivity(value: unknown): value is Omit<ActivityDto, 'place'> & {
+  place?: PlaceDto | null;
+} {
   if (typeof value !== 'object' || value === null) return false;
   const a = value as Record<string, unknown>;
   return (
@@ -92,6 +128,7 @@ function isActivity(value: unknown): value is ActivityDto {
     textOrNull(a.endTime) &&
     textOrNull(a.locationName) &&
     textOrNull(a.address) &&
+    (a.place === undefined || a.place === null || isPlace(a.place)) &&
     (ACTIVITY_STATUSES as readonly unknown[]).includes(a.status) &&
     typeof a.position === 'number' &&
     typeof a.version === 'number'
@@ -100,7 +137,7 @@ function isActivity(value: unknown): value is ActivityDto {
 
 function asActivity(value: unknown): ActivityDto {
   if (!isActivity(value)) throw unreadable();
-  return value;
+  return { ...value, place: value.place ?? null };
 }
 
 const base = (tripId: string) => `/trips/${encodeURIComponent(tripId)}/activities`;
