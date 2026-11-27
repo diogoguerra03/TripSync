@@ -127,6 +127,29 @@ class ActivityControllerTest {
         assertThat(body.getValue()).hasSize(ActivityRequest.MAX_BODY_BYTES + 1);
     }
 
+    /**
+     * Spring Boot's FormContentFilter, on by default, would read a PUT, PATCH or DELETE form body whole into memory,
+     * before authentication and past the limit above. It is turned off, so a form body reaches the bounded read.
+     */
+    @Test
+    void aFormContentTypeDoesNotGetTheBodyReadBeforeTheBoundedRead() throws Exception {
+        when(service.update(any(), eq(TRIP), eq(ID), any())).thenThrow(ActivityValidationException.malformedBody());
+        doThrow(ActivityValidationException.malformedBody()).when(service).reorder(any(), eq(TRIP), any());
+        String sent = "x".repeat(500_000);
+
+        mockMvc.perform(patch(URL + "/" + ID).with(token())
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED).content(sent)).andExpect(status().isBadRequest());
+        mockMvc.perform(put(URL + "/order").with(token())
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED).content(sent)).andExpect(status().isBadRequest());
+
+        ArgumentCaptor<byte[]> updated = ArgumentCaptor.forClass(byte[].class);
+        verify(service).update(any(), eq(TRIP), eq(ID), updated.capture());
+        assertThat(updated.getValue()).hasSize(ActivityRequest.MAX_BODY_BYTES + 1);
+        ArgumentCaptor<byte[]> reordered = ArgumentCaptor.forClass(byte[].class);
+        verify(service).reorder(any(), eq(TRIP), reordered.capture());
+        assertThat(reordered.getValue()).hasSize(ActivityRequest.MAX_BODY_BYTES + 1);
+    }
+
     /** What Spring MVC would print at DEBUG is the toString of what it writes: none of it carries user text. */
     @Test
     void nothingTheControllerReturnsPrintsUserText() {

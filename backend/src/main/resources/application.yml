@@ -6,6 +6,12 @@ spring:
     name: tripsync
   profiles:
     default: dev
+  mvc:
+    formcontent:
+      filter:
+        # No endpoint takes form data. The filter would read a PUT/PATCH/DELETE form body whole into memory, before
+        # authentication and past the endpoints' own body limits.
+        enabled: false
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${POSTGRES_DB:tripsync}
     username: ${POSTGRES_USER:tripsync}
