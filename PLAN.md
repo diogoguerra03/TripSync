@@ -30,19 +30,19 @@
 
 ### MVP (obrigatório)
 
-- [ ] Registo e início de sessão.
-- [ ] Perfil básico de utilizador.
-- [ ] Criar, consultar, editar e arquivar viagens.
-- [ ] Definir destino, datas, descrição e imagem de capa opcional.
-- [ ] Convidar participantes por email ou @username, com validade.
-- [ ] Aceitar convite e consultar viagens partilhadas.
-- [ ] Gerir papéis iniciais: **OWNER** e **MEMBER**.
-- [ ] Criar, editar, mover e remover atividades num itinerário por dia.
-- [ ] Guardar título, data/hora, local, notas e ordem de cada atividade.
+- [x] Registo e início de sessão.
+- [x] Perfil básico de utilizador.
+- [ ] Criar, consultar, editar e arquivar viagens. *(criar, consultar, editar e apagar feitos; arquivar não)*
+- [ ] Definir destino, datas, descrição e imagem de capa opcional. *(falta a imagem de capa)*
+- [x] Convidar participantes por email ou @username, com validade. *(sem envio de email)*
+- [x] Aceitar convite e consultar viagens partilhadas.
+- [x] Gerir papéis iniciais: **OWNER** e **MEMBER**.
+- [x] Criar, editar, mover e remover atividades num itinerário por dia.
+- [x] Guardar título, data/hora, local, notas e ordem de cada atividade.
 - [ ] Consultar locais num mapa (funcionalidade simples, sem otimização de trajetos).
-- [ ] Interface responsiva em Android, iOS e Web.
-- [ ] Validações, mensagens de erro, estados de carregamento e estados vazios.
-- [ ] Testes automáticos das regras de negócio essenciais.
+- [ ] Interface responsiva em Android, iOS e Web. *(Web feita; Android e iOS por validar em dispositivo)*
+- [x] Validações, mensagens de erro, estados de carregamento e estados vazios.
+- [x] Testes automáticos das regras de negócio essenciais.
 - [ ] Publicação da Web + API + base de dados em serviços gratuitos, sujeitos às quotas dos fornecedores.
 - [ ] README com screenshots, arquitetura, instruções de execução e ligação à demo.
 
@@ -280,7 +280,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 
 **Deploy:** a V6 e a V7 acompanham o backend, que é publicado antes do frontend que depende dele. O backend com o formato de resposta B3 (V7) tem de estar publicado antes do frontend F4, e o B4 antes do F5. O B4 não pode coexistir com instâncias B3 (aceitariam sem a limpeza acima): atualizar todas em conjunto. Depois de existirem convites ligados a utilizadores, não reverter para código anterior ao B3 (não sabe lê-los); reverter para B3 perde a limpeza ao aceitar.
 
-**Adiado (por fazer):** correção duradoura de `users.email` desatualizado; fornecedor real de email; return-to/deep link depois da escolha do username; throttle distribuído; pesquisa/autocomplete de usernames; deduplicação entre identidades através de uma fonte de confiança; eliminação de contas e ciclo de vida da conta.
+**Adiado (por fazer; prioridades na secção 15):** correção duradoura de `users.email` desatualizado; fornecedor real de email; throttle distribuído; pesquisa/autocomplete de usernames; deduplicação entre identidades através de uma fonte de confiança; eliminação de contas e ciclo de vida da conta.
 
 ---
 
@@ -310,7 +310,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - Se a resposta da transferência se perder, a app lê a viagem uma vez (sem repetir o `POST`): só diz que transferiu se o alvo já for o dono; caso contrário diz que não conseguiu confirmar, sem afirmar que falhou nem que atualizou os dados.
 - **Deploy:** atualizar todas as instâncias em conjunto; uma instância antiga apaga sem reler o papel. O backend é publicado antes do frontend.
 
-### Fase 5 — Itinerário e atividades (arquitetura aprovada; implementadas 5.1–5.8; falta a 5.9)
+### Fase 5 — Itinerário e atividades (concluída: 5.1–5.9)
 
 **Modelo**
 
@@ -356,12 +356,19 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 | 5.1 | Arquitetura e domínio | Concluída |
 | 5.2 | **5.2A:** migração V9 e testes de base de dados. **5.2B:** fachada de associação no pacote `trip`, regras de texto partilhadas e persistência de `Activity` | Concluída |
 | 5.3 | Criar, listar, editar e apagar atividades (API), incluindo a verificação de `version` no `PATCH` | Concluída |
-| 5.4 | Agendamento, reordenação e concorrência | Concluída (por validar manualmente) |
-| 5.5 | Navegação por secções e itinerário em leitura | Concluída (por validar manualmente) |
-| 5.6 | Criar, editar, estado e apagar na app | Concluída (por validar manualmente) |
-| 5.7 | Reordenar e mover para dia na app | Concluída (por validar manualmente) |
-| 5.8 | Espaço da viagem: Members em secção própria, Overview simplificado, ações em menus | Concluída (por validar manualmente) |
-| 5.9 | Endurecimento, documentação e QA manual | Por fazer |
+| 5.4 | Agendamento, reordenação e concorrência | Concluída |
+| 5.5 | Navegação por secções e itinerário em leitura | Concluída |
+| 5.6 | Criar, editar, estado e apagar na app | Concluída |
+| 5.7 | Reordenar e mover para dia na app | Concluída |
+| 5.8 | Espaço da viagem: Members em secção própria, Overview simplificado, ações em menus | Concluída |
+| 5.9 | Revisão final de integração, documentação e QA | Concluída |
+
+A validação manual da aplicação e a aprovação da direção visual foram feitas antes de fechar a 5.9; Android e iOS em dispositivo continuam por validar (secção 15).
+
+**5.9 (fecho)** — sem funcionalidades, migrações nem endpoints novos. Duas correções:
+
+- O filtro de formulários do Spring (`spring.mvc.formcontent.filter`) foi desligado: lia por inteiro, antes da autenticação, o corpo de um `PUT`/`PATCH`/`DELETE` enviado como formulário, contornando os limites de corpo.
+- Voltar a entrar numa viagem depois de perder o acesso (ao aceitar um convite novo) já não mostra o "Trip not found" antigo nem o aviso falso de viagem inacessível.
 
 **Ordem de execução:** a 5.5 e a 5.6 foram feitas antes da 5.4, para haver um frontend com que validar a API manualmente; a 5.4 e a 5.7 foram depois entregues em conjunto. Não há arrastar.
 
@@ -390,7 +397,7 @@ Depois de um convite ser aceite/consumido com sucesso (mesmo por quem já era me
 - **Cabeçalho:** menu da viagem (dono: editar e apagar; membro: sair), em vez dos cartões no fundo da página.
 - **Members:** linhas compactas com iniciais, papel e "You"; para o dono, menu por membro (transferir, remover) e **Invite**. Convites com filtro Pending/All e menu por convite (reenviar só em convites por email pendentes; revogar em qualquer pendente). O intervalo de reenvio continua a ser imposto só pelo servidor.
 - O estado de membros e convites (pedidos em curso, recusas 403, limpeza da cache ao deixar de ser dono) pertence à página (`useCollaboration`) e não à secção: mudar de secção não liberta bloqueios nem perde respostas.
-- Fora da 5.8: ecrã de definições da viagem, imagens, mapas, despesas, notificações, tempo real, modo escuro. A **5.9** (endurecimento e QA manual) e uma futura **revisão do design system** de toda a app ficam à parte.
+- Fora da 5.8: ecrã de definições da viagem, imagens, mapas, despesas, notificações, tempo real, modo escuro. A revisão do design system de toda a app é a **5.10** (secção 16).
 
 **Fundações implementadas (5.2B)**
 
@@ -429,7 +436,7 @@ GET    /trips
 POST   /trips
 GET    /trips/{tripId}
 PATCH  /trips/{tripId}
-POST   /trips/{tripId}/archive
+POST   /trips/{tripId}/archive            # não implementado
 
 GET    /trips/{tripId}/members
 DELETE /trips/{tripId}/members/{userId}
@@ -474,6 +481,8 @@ PUT    /trips/{tripId}/activities/order
 
 > Estimativas aproximadas para trabalho individual em part-time. **MVP: 6–8 semanas**; funcionalidades avançadas fora deste prazo. Ajustar depois da primeira semana de implementação.
 
+> Plano inicial: as caixas das semanas 1–3 e 5–8 não são mantidas. O estado atual está nas secções 2, 6 e 15; o roadmap atual na 16.
+
 ### Semana 1 — Fundação
 
 - [ ] Criar monorepo GitHub e estrutura base.
@@ -509,8 +518,8 @@ PUT    /trips/{tripId}/activities/order
 Detalhado nas Fases 5.2 a 5.9 (secção 6, "Fase 5").
 
 - [x] CRUD de atividades e associação a dias.
-- [x] Ordenação por hora e reordenação de atividades (por validar manualmente).
-- [x] Ecrã de itinerário mobile e desktop (por validar manualmente).
+- [x] Ordenação por hora e reordenação de atividades.
+- [x] Ecrã de itinerário mobile e desktop (dispositivos nativos por validar).
 - [x] Estados vazios, loading, erros e confirmação de ações.
 
 **Entrega:** viagem com itinerário utilizável de ponta a ponta.
@@ -669,3 +678,68 @@ O **TripSync v1.0** estará pronto para o portefólio quando:
 - Neon — Free plan: https://neon.com/blog/neon-free-plan-1-gb-per-project
 
 > **Nota:** planos gratuitos, quotas, preços e requisitos de publicação podem mudar. Confirmar novamente antes de criar recursos de produção.
+
+---
+
+## 15. Limitações e dívida técnica (revisão da Fase 5.9)
+
+Lista única e priorizada, verificada contra o código na 5.9. As secções por fase (6) guardam o contexto de cada decisão. Estar listado não implica implementar já.
+
+### Necessário antes de produção
+
+1. **Validação em Android e iOS reais.** Não há builds nativas (`ios/`, `android/`, `eas.json`) nem validação em dispositivo; inclui teclado, diálogos, menus ancorados e deep links.
+2. **Entrega real de emails de convite** (hoje `NoopInvitationNotifier`: nada é enviado).
+3. **CI.** Não existe nenhum workflow; as suites só correm localmente.
+4. **PostgreSQL 17.** O Docker Compose e o Testcontainers usam `postgres:17-alpine`, mas a validação da 5.9 foi feita em PostgreSQL 18, sem Docker. Correr a suite completa em 17.
+5. **Limite de corpo dos pedidos.** Só as atividades e a criação de convites limitam o corpo. Os restantes (`@RequestBody` em viagens, perfil, username e transferência) não têm limite explícito para um utilizador autenticado; limitar no proxy ou na aplicação. O suporte multipart do Spring continua ligado por omissão, sem nenhum endpoint de upload: um utilizador autenticado pode fazê-lo ler até aos limites por omissão antes do controlador (apontado na revisão, não reproduzido); desligar (`spring.servlet.multipart.enabled`).
+6. **Throttles distribuídos** antes de haver mais de uma instância (hoje contadores em memória, por instância).
+7. **Eliminação de contas e ciclo de vida da conta:** não existe; as FKs para `users` não têm cascade (`trips`, `trip_members`, convites, `activities.created_by`).
+8. **`users.email` desatualizado** após mudança de email no Supabase (afeta só a verificação `already_member` do dono; ver 4.3B-3).
+9. **Publicação:** não há Dockerfile, deployment nem documentação OpenAPI.
+
+### Melhorias de produto
+
+- Voltar ao endereço pedido depois de iniciar sessão (um link aberto sem sessão, incluindo de convite, leva a "As minhas viagens").
+- Colaboração em tempo real (Fase 10): sem polling; os dados atualizam ao focar, ao remontar após 30 s ou ao recarregar.
+- Idempotência na criação de atividades: após um resultado incerto, repetir à mão pode duplicar (a app pede confirmação).
+- Arquivar viagens e imagem de capa.
+- Pesquisa de usernames e deduplicação de convites entre identidades.
+- Paginação (viagens até 200, convites recebidos até 100, membros até 50).
+
+### Dívida técnica não bloqueante
+
+- **Desempenho do itinerário perto das 500 atividades:** nada é virtualizado; "Unscheduled" e "Outside trip dates" desenham todos os cartões, `ActivityCard` não é memoizado e o cálculo de subir/descer é quadrático num grupo grande. Não medido.
+- **Os bloqueios de membros e convites perdem-se se a página da viagem for substituída** (abrir outra viagem e voltar) com um pedido em curso: o botão volta a ficar ativo. O servidor continua a validar cada pedido; as escritas do itinerário, apagar e sair não têm este problema.
+- Apagar uma viagem não remove da cache os membros e convites (sair remove); ficam só em memória, na mesma conta.
+- Faixas de erro do itinerário e da recusa ao apagar mantêm-se ao trocar de secção ou de dia, até à ação seguinte.
+- Voltar a entrar sem passar por um "Aceitar" confirmado nesta app (outro dispositivo ou separador, ou uma resposta de aceitação perdida) pode ainda mostrar o "Trip not found" guardado até à nova leitura e, na secção Members, o aviso de viagem inacessível. Passa após uma leitura com êxito. O mesmo pode acontecer, numa janela muito estreita, se uma leitura iniciada antes de aceitar responder `404` depois.
+- Os testes de corrida entre escritas de atividades e saída/remoção de membros simulam a remoção em SQL em vez de chamar os endpoints.
+- Aviso do Jest sobre um worker que não termina. Causa provável, não confirmada: `logoutNavigation.test.tsx` não limpa o `QueryClient`.
+- O filtro de formulários está desligado (5.9): um endpoint futuro que aceite formulários em `PUT`/`PATCH`/`DELETE` tem de tratar o corpo explicitamente.
+
+### Acessibilidade e consistência visual (entrada para a Fase 5.10)
+
+- Nativo: os menus não movem nem devolvem o foco; leitores de ecrã por validar.
+- Três implementações de separadores/filtros (`ChipGroup`, filtro de convites, `DayPicker`), sem navegação por setas nem ligação ao painel.
+- Calendário sem semântica de grelha, com um ponto de tabulação por dia; alguns alvos abaixo de 44 px.
+- Na Web, um menu fechado por mudança de dados ou permissões não devolve o foco; há anéis de foco próprios só em alguns controlos.
+- Padrões duplicados: cabeçalhos de secção, distintivos redondos (`Avatar` e variantes), botões de ícone fora de `IconButton`, padding de cartões, opacidade de desativado e apresentação de falhas de atualização.
+
+---
+
+## 16. Direção de produto e roadmap proposto
+
+**Direção:** o Wanderlog como referência de produto e UX (sem o clonar), identidade visual própria do TripSync, mobile-first e responsivo, interfaces minimalistas e planeamento colaborativo, sobretudo para grupos de amigos.
+
+As fases seguintes são **provisórias, não estão implementadas** e precisam de aprovação antes de começar. Substituem a ordem indicada em V1.1, V1.2 e V2 (secção 2) e nas semanas 5–8 (secção 8).
+
+| Fase | Tema |
+| --- | --- |
+| 5.10 | Refinamento do design system |
+| 6 | Mapas e locais |
+| 7 | Despesas e orçamento |
+| 8 | Checklists colaborativas |
+| 9 | Reservas e marcações |
+| 10 | Colaboração em tempo real |
+| 11 | Planeamento inteligente de viagens |
+| 12 | Produção e lançamento |

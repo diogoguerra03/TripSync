@@ -3,9 +3,9 @@
 Collaborative group trip planning for Android, iOS and Web. See [PLAN.md](PLAN.md) for the full
 product plan and roadmap (written in Portuguese).
 
-> Status: in development. Accounts (Supabase authentication), trips, usernames and trip collaboration work end to
-> end between the app and the API, as does the itinerary (manual reordering and scheduling are not yet validated by
-> hand). Drag and drop, maps and real invitation email delivery are not implemented.
+> Status: in development. Accounts (Supabase authentication), trips, usernames, trip collaboration and the itinerary
+> (Phase 5, closed) work end to end between the app and the API. Drag and drop, maps and real invitation email delivery
+> are not implemented. Android and iOS have not been validated on devices, and there is no CI or deployment yet.
 
 ## Stack
 
@@ -88,7 +88,24 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
 owner can transfer ownership to an existing member and then becomes a member; nobody is removed by a transfer, and a
 trip always has exactly one owner. The owner cannot leave without transferring first. Known limitations and what is
-deferred are listed in [PLAN.md](PLAN.md), section 6.
+deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 6 (by phase).
+
+## Roadmap
+
+TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
+and responsive, minimalist, and built for planning together, especially with friends. These phases are **proposed and not
+implemented**:
+
+| Phase | Theme                     |
+| ----- | ------------------------- |
+| 5.10  | Design system refinement  |
+| 6     | Maps and places           |
+| 7     | Expenses and budget       |
+| 8     | Collaborative checklists  |
+| 9     | Bookings and reservations |
+| 10    | Real-time collaboration   |
+| 11    | Smart travel planning     |
+| 12    | Production and launch     |
 
 ## Makefile shortcuts
 
