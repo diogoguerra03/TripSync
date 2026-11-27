@@ -159,6 +159,8 @@ export function PlaceSearchField({
       <TextField
         label="Search for a place"
         hint="Search for a place or enter the location manually."
+        placeholder="Search landmarks, restaurants, hotels..."
+        left={<Icon name="search-outline" size={18} color={colors.muted} />}
         value={text}
         onChangeText={change}
         editable={editable}

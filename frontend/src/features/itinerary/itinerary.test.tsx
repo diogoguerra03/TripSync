@@ -1919,6 +1919,71 @@ describe('place search in the activity form', () => {
     await done();
   });
 
+  it('is laid out as what, where, when and the rest', async () => {
+    await openNew();
+    const dialog = within(screen.getByTestId('modal-dialog', { includeHiddenElements: true }));
+    const wanted =
+      /^(Activity details|Title|Category|Location|Search for a place|Location name \(optional\)|Address \(optional\)|Schedule|When|Date|Start time \(optional\)|End time \(optional\)|Additional details|Description \(optional\))$/;
+    // The visible texts, in the order they are on screen.
+    const shown = dialog.getAllByText(wanted).map((node) => node.props.children);
+    expect(shown).toEqual([
+      'Activity details',
+      'Title',
+      'Category',
+      'Location',
+      'Search for a place',
+      'Location name (optional)',
+      'Address (optional)',
+      'Schedule',
+      'When',
+      'Date',
+      'Start time (optional)',
+      'End time (optional)',
+      'Additional details',
+      'Description (optional)',
+    ]);
+    expect(screen.getByLabelText('Search for a place').props.placeholder).toBe(
+      'Search landmarks, restaurants, hotels...',
+    );
+  });
+
+  it.each<[string, [string, string][], string]>([
+    [
+      'the location before the schedule',
+      [
+        ['Date', 'soon'],
+        ['Location name (optional)', 'x'.repeat(201)],
+      ],
+      'Location name (optional)',
+    ],
+    [
+      'the schedule before the description',
+      [
+        ['Description (optional)', 'x'.repeat(2001)],
+        ['Start time (optional)', '99:99'],
+      ],
+      'Start time (optional)',
+    ],
+  ])('focuses the first invalid field on screen: %s', async (_, typed, first) => {
+    await openNew();
+    await type('Title', 'Lunch');
+    for (const [label, value] of typed) await type(label, value);
+    const focus = jest.spyOn(TextInput.prototype as unknown as { focus: () => void }, 'focus');
+    focus.mockClear();
+    try {
+      await press('Add activity');
+      expect(
+        focus.mock.contexts.map(
+          (node) =>
+            (node as unknown as { props: { accessibilityLabel: string } }).props.accessibilityLabel,
+        ),
+      ).toEqual([first]);
+      expect(createMock).not.toHaveBeenCalled();
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
   it('creates a manual activity while search is unavailable', async () => {
     searchMock.mockRejectedValue(
       new ApiError('http', 503, 'x', { code: 'place_search_unavailable' }),

@@ -24,6 +24,8 @@ type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
   counter?: string;
   /** Draws the counter as an error (over the limit). */
   counterInvalid?: boolean;
+  /** Decoration inside the input row before the text (e.g. a search icon). */
+  left?: ReactNode;
   /** Element inside the input row after the text (e.g. a calendar button). */
   right?: ReactNode;
   ref?: Ref<TextInputInstance>;
@@ -37,6 +39,7 @@ export function TextField({
   passwordToggle = false,
   counter,
   counterInvalid = false,
+  left,
   right,
   multiline,
   secureTextEntry,
@@ -78,6 +81,7 @@ export function TextField({
           !editable && styles.disabled,
         ]}
       >
+        {left ? <View style={styles.leading}>{left}</View> : null}
         <TextInput
           {...props}
           ref={(node) => {
@@ -102,7 +106,7 @@ export function TextField({
             setFocused(false);
             onBlur?.(e);
           }}
-          style={[styles.input, multiline && styles.multiline]}
+          style={[styles.input, left ? styles.afterLeading : null, multiline && styles.multiline]}
         />
         {passwordToggle ? (
           <Pressable
@@ -167,6 +171,9 @@ const styles = StyleSheet.create({
     // The row draws the focus ring, so drop the browser's own outline.
     outlineWidth: 0,
   },
+  leading: { paddingLeft: spacing.md },
+  // The input may be narrower than its placeholder: it must give way to what is beside it.
+  afterLeading: { minWidth: 0, paddingLeft: spacing.sm },
   multiline: { minHeight: 112, paddingVertical: spacing.md, textAlignVertical: 'top' },
   counter: { textAlign: 'right' },
   toggle: {

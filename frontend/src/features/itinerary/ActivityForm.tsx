@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Keyboard, Platform, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { useFocusWhenEditable } from '@/components/useFocusWhenEditable';
@@ -116,6 +116,38 @@ const locationOf = ({ locationName, address, pin }: LocationValues): LocationVal
 });
 
 const LOCATION_FIELDS: ActivityField[] = ['locationName', 'address'];
+
+/** The fields as they appear on screen: the first invalid one in this order takes the focus. */
+const SCREEN_ORDER: ActivityField[] = [
+  'title',
+  'category',
+  'locationName',
+  'address',
+  'date',
+  'startTime',
+  'endTime',
+  'description',
+];
+
+/** A titled part of the form, set apart from the one above by a line. */
+function FormSection({
+  title,
+  first = false,
+  children,
+}: {
+  title: string;
+  first?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <View style={[styles.section, !first && styles.divided]}>
+      <Text variant="heading" accessibilityRole="header" aria-level={3}>
+        {title}
+      </Text>
+      {children}
+    </View>
+  );
+}
 
 function describeValue(field: ActivityField, value: string | null): string {
   if (field === 'category') return CATEGORY[value as keyof typeof CATEGORY].label;
@@ -364,7 +396,7 @@ export function ActivityForm({
       const mapped = mapActivityFieldErrors(error.fieldErrors);
       setErrors(mapped.errors);
       setNotice({ message: mapped.other[0] ?? FIX_FIELDS_MESSAGE });
-      const invalid = ACTIVITY_FIELDS.find((field) => mapped.errors[field]);
+      const invalid = SCREEN_ORDER.find((field) => mapped.errors[field]);
       if (invalid) focusField(inputs.current[invalid]);
       return;
     }
@@ -466,7 +498,7 @@ export function ActivityForm({
     setValues(next);
     const found = validateActivity(next, context);
     setErrors(found);
-    const invalid = ACTIVITY_FIELDS.find((field) => found[field]);
+    const invalid = SCREEN_ORDER.find((field) => found[field]);
     if (invalid) {
       inputs.current[invalid]?.focus();
       return;
@@ -665,166 +697,178 @@ export function ActivityForm({
             ) : null}
           </View>
         ) : null}
-        {text('title', 'Title', { placeholder: 'e.g. Dinner by the river' })}
+        <FormSection title="Activity details" first>
+          {text('title', 'Title', { placeholder: 'e.g. Dinner by the river' })}
 
-        <View style={styles.group}>
-          <Text variant="label">Category</Text>
-          <ChipGroup
-            label="Category"
-            kind="choice"
-            value={values.category}
-            onChange={(v) => edit('category', v)}
-            disabled={saving}
-            options={ACTIVITY_CATEGORIES.map((value) => ({
-              value,
-              label: CATEGORY[value].label,
-              icon: CATEGORY[value].icon,
-            }))}
-          />
-        </View>
-
-        <View style={styles.group}>
-          <Text variant="label">When</Text>
-          <ChipGroup
-            label="When"
-            kind="choice"
-            value={scheduled ? 'day' : 'none'}
-            onChange={(v) => setScheduled(v === 'day')}
-            disabled={saving}
-            options={[
-              { value: 'day', label: 'On a day' },
-              { value: 'none', label: 'Unscheduled' },
-            ]}
-          />
-        </View>
-
-        {scheduled ? (
-          <>
-            <DateField
-              ref={(node) => {
-                inputs.current.date = node;
-              }}
-              label="Date"
-              value={values.date ?? ''}
-              onChange={(v) => edit('date', v)}
-              onBlur={() => leaveField('date')}
-              error={errors.date}
-              editable={!saving}
-              calendarOpen={calendar}
-              onToggleCalendar={() => {
-                Keyboard.dismiss();
-                setCalendar((open) => !open);
-              }}
+          <View style={styles.group}>
+            <Text variant="label">Category</Text>
+            <ChipGroup
+              label="Category"
+              kind="choice"
+              value={values.category}
+              onChange={(v) => edit('category', v)}
+              disabled={saving}
+              options={ACTIVITY_CATEGORIES.map((value) => ({
+                value,
+                label: CATEGORY[value].label,
+                icon: CATEGORY[value].icon,
+              }))}
             />
-            {calendar ? (
-              <DatePickerPanel
-                label="date"
-                value={values.date ?? ''}
-                min={parseIsoParts(trip.startDate) ?? MIN_DATE}
-                max={parseIsoParts(trip.endDate) ?? MAX_DATE}
-                onSelect={(date) => {
-                  edit('date', date);
-                  closeCalendar();
-                }}
-                onClose={closeCalendar}
-              />
-            ) : null}
-            {outsideKept ? (
-              <Banner
-                tone="info"
-                message="This date is outside the trip. You can keep it, or choose a day of the trip."
-              />
-            ) : null}
-            <View style={row}>
-              <View style={cell}>{time('startTime', 'Start time (optional)')}</View>
-              <View style={cell}>
-                {time(
-                  'endTime',
-                  'End time (optional)',
-                  overnight ? 'Ends the next day' : undefined,
-                )}
+          </View>
+        </FormSection>
+
+        <FormSection title="Location">
+          <PlaceSearchField
+            userId={userId}
+            tripId={tripId}
+            active={focused && !blocked && !saving && !done}
+            editable={!saving && !blocked}
+            onSelect={selectPlace}
+            onTripLost={tripLost}
+          />
+          {place ? (
+            <View style={styles.pin}>
+              <View style={styles.pinRow}>
+                <Icon name="location" size={18} color={colors.primary} />
+                <Text variant="label" style={styles.pinText}>
+                  Map location selected
+                </Text>
+                <Button
+                  label="Remove"
+                  accessibilityLabel="Remove map location"
+                  variant="ghost"
+                  onPress={() => setValues((current) => ({ ...current, pin: null }))}
+                  disabled={saving}
+                />
+              </View>
+              <PlaceAttribution credits={savedCredits([place.attribution])} />
+            </View>
+          ) : values.pin ? (
+            <Text variant="caption" color="accentStrong" role="status">
+              The location text changed, so the map location will be removed. Search again to pin
+              it.
+            </Text>
+          ) : null}
+          {choosing && !deleted ? (
+            <View style={styles.group}>
+              <Text variant="label">Another member changed the location too.</Text>
+              {theirLocation(baseValues).map((line) => (
+                <Text key={line} variant="caption">
+                  {line}
+                </Text>
+              ))}
+              <View style={styles.choices}>
+                <Button
+                  label="Keep my location"
+                  variant="secondary"
+                  onPress={() => {
+                    setLocationConflict(false);
+                    setNotice(null);
+                  }}
+                  disabled={saving}
+                />
+                <Button
+                  label="Use their location"
+                  variant="secondary"
+                  onPress={() => {
+                    if (base) setValues((v) => ({ ...v, ...locationOf(toValues(base)) }));
+                    setLocationConflict(false);
+                    setNotice(null);
+                  }}
+                  disabled={saving}
+                />
               </View>
             </View>
-          </>
-        ) : (
-          <Text color="muted">
-            {values.startTime || values.endTime
-              ? 'Times are not kept for unscheduled activities.'
-              : 'No day yet, so no times.'}
-          </Text>
-        )}
+          ) : null}
+          {text('locationName', 'Location name (optional)', {
+            placeholder: 'e.g. Time Out Market',
+          })}
+          {text('address', 'Address (optional)')}
+        </FormSection>
 
-        <PlaceSearchField
-          userId={userId}
-          tripId={tripId}
-          active={focused && !blocked && !saving && !done}
-          editable={!saving && !blocked}
-          onSelect={selectPlace}
-          onTripLost={tripLost}
-        />
-        {place ? (
-          <View style={styles.pin}>
-            <View style={styles.pinRow}>
-              <Icon name="location" size={18} color={colors.primary} />
-              <Text variant="label" style={styles.pinText}>
-                Map location selected
-              </Text>
-              <Button
-                label="Remove"
-                accessibilityLabel="Remove map location"
-                variant="ghost"
-                onPress={() => setValues((current) => ({ ...current, pin: null }))}
-                disabled={saving}
-              />
-            </View>
-            <PlaceAttribution credits={savedCredits([place.attribution])} />
-          </View>
-        ) : values.pin ? (
-          <Text variant="caption" color="accentStrong" role="status">
-            The location text changed, so the map location will be removed. Search again to pin it.
-          </Text>
-        ) : null}
-        {choosing && !deleted ? (
+        <FormSection title="Schedule">
           <View style={styles.group}>
-            <Text variant="label">Another member changed the location too.</Text>
-            {theirLocation(baseValues).map((line) => (
-              <Text key={line} variant="caption">
-                {line}
-              </Text>
-            ))}
-            <View style={styles.choices}>
-              <Button
-                label="Keep my location"
-                variant="secondary"
-                onPress={() => {
-                  setLocationConflict(false);
-                  setNotice(null);
-                }}
-                disabled={saving}
-              />
-              <Button
-                label="Use their location"
-                variant="secondary"
-                onPress={() => {
-                  if (base) setValues((v) => ({ ...v, ...locationOf(toValues(base)) }));
-                  setLocationConflict(false);
-                  setNotice(null);
-                }}
-                disabled={saving}
-              />
-            </View>
+            <Text variant="label">When</Text>
+            <ChipGroup
+              label="When"
+              kind="choice"
+              value={scheduled ? 'day' : 'none'}
+              onChange={(v) => setScheduled(v === 'day')}
+              disabled={saving}
+              options={[
+                { value: 'day', label: 'On a day' },
+                { value: 'none', label: 'Unscheduled' },
+              ]}
+            />
           </View>
-        ) : null}
-        {text('locationName', 'Location name (optional)', { placeholder: 'e.g. Time Out Market' })}
-        {text('address', 'Address (optional)')}
-        {text('description', 'Description (optional)', {
-          multiline: true,
-          counter:
-            descriptionLength >= COUNTER_FROM
-              ? `${descriptionLength} / ${ACTIVITY_DESCRIPTION_MAX}`
-              : undefined,
-          over: descriptionLength > ACTIVITY_DESCRIPTION_MAX,
-        })}
+
+          {scheduled ? (
+            <>
+              <DateField
+                ref={(node) => {
+                  inputs.current.date = node;
+                }}
+                label="Date"
+                value={values.date ?? ''}
+                onChange={(v) => edit('date', v)}
+                onBlur={() => leaveField('date')}
+                error={errors.date}
+                editable={!saving}
+                calendarOpen={calendar}
+                onToggleCalendar={() => {
+                  Keyboard.dismiss();
+                  setCalendar((open) => !open);
+                }}
+              />
+              {calendar ? (
+                <DatePickerPanel
+                  label="date"
+                  value={values.date ?? ''}
+                  min={parseIsoParts(trip.startDate) ?? MIN_DATE}
+                  max={parseIsoParts(trip.endDate) ?? MAX_DATE}
+                  onSelect={(date) => {
+                    edit('date', date);
+                    closeCalendar();
+                  }}
+                  onClose={closeCalendar}
+                />
+              ) : null}
+              {outsideKept ? (
+                <Banner
+                  tone="info"
+                  message="This date is outside the trip. You can keep it, or choose a day of the trip."
+                />
+              ) : null}
+              <View style={row}>
+                <View style={cell}>{time('startTime', 'Start time (optional)')}</View>
+                <View style={cell}>
+                  {time(
+                    'endTime',
+                    'End time (optional)',
+                    overnight ? 'Ends the next day' : undefined,
+                  )}
+                </View>
+              </View>
+            </>
+          ) : (
+            <Text color="muted">
+              {values.startTime || values.endTime
+                ? 'Times are not kept for unscheduled activities.'
+                : 'No day yet, so no times.'}
+            </Text>
+          )}
+        </FormSection>
+
+        <FormSection title="Additional details">
+          {text('description', 'Description (optional)', {
+            multiline: true,
+            counter:
+              descriptionLength >= COUNTER_FROM
+                ? `${descriptionLength} / ${ACTIVITY_DESCRIPTION_MAX}`
+                : undefined,
+            over: descriptionLength > ACTIVITY_DESCRIPTION_MAX,
+          })}
+        </FormSection>
       </View>
     </ModalSheet>
   );
@@ -832,6 +876,8 @@ export function ActivityForm({
 
 const styles = StyleSheet.create({
   body: { gap: spacing.lg },
+  section: { gap: spacing.lg },
+  divided: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.lg },
   group: { gap: spacing.sm },
   row: { gap: spacing.lg },
   rowWide: { flexDirection: 'row', alignItems: 'flex-start' },
