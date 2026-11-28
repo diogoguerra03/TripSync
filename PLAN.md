@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A e 6.6 concluídas; 6.7B à espera de aprovação; faltam 6.5B, 6.7C e 6.8)
+### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A, 6.6 e 6.7B concluídas; 6.7C à espera de aprovação; faltam 6.5B e 6.8)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -488,7 +488,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - Localização opcional diretamente em `activities`: sem catálogo partilhado de locais e sem PostGIS. Atividades manuais continuam a ser totalmente suportadas; locais repetidos numa viagem são permitidos.
 - As coordenadas enviadas pelo cliente são validadas, não confirmadas junto do fornecedor.
 - Mapa: por omissão o dia selecionado, com opção futura "viagem inteira"; atividades canceladas ficam no itinerário mas fora do mapa.
-- Capas de destino via Unsplash (backend na 6.7B; interface na 6.7C); fotografias de locais adiadas.
+- Capas de destino via Unsplash (6.7); fotografias de locais adiadas.
 - Orçamento para fornecedores: zero.
 
 **Resultados do spike de viabilidade (6.1B; código descartável, fora do repositório)**
@@ -609,7 +609,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **6.7A — Arquitetura das capas (aprovada).** Unsplash como fornecedor inicial (orçamento zero, modo Demo), só a chave de acesso (sem Secret Key nem OAuth). Capa opcional por viagem, escolhida só pelo dono e vista por todos os membros; mudar o destino ou transferir a propriedade mantém-na. Pesquisa explícita, pré-preenchida com a cidade e o país. Sem upload de fotografias, sem fotografias de atividades.
 
-**6.7B — Backend das capas (implementada; à espera de aprovação; sem interface)**
+**6.7B — Backend das capas (aprovada)**
 
 - **V11** (`add_trip_cover`), aditiva, em `trips`: `cover_provider`, `cover_photo_id`, `cover_image_url`, `cover_photographer_name`, `cover_photographer_url`, `cover_photo_url`, `cover_alt_text` (a única opcional). CHECKs: tudo ou nada (`num_nulls`), só `UNSPLASH`, textos não vazios e prefixos `https://` dos hosts esperados (rede de segurança; a validação é na aplicação). Sem índices, binários nem respostas do fornecedor.
 - **Contratos (só o dono):** `POST /trips/{id}/cover/search` `{query (2..100), page (1..5)}` → `{items, page, totalPages}`; `PUT /trips/{id}/cover` `{photoId}` → viagem; `DELETE /trips/{id}/cover` → viagem. Todas as respostas de viagem passam a ter `cover` (nulo ou `{provider, photoId, imageUrl, altText, photographerName, photographerUrl, photoUrl, providerUrl}`). Membro: 403; estranho ou removido: 404; `409 cover_photo_unavailable`, `429 cover_search_throttled`, `503 cover_search_quota_exhausted` / `cover_busy` / `cover_unavailable`. Ler viagens nunca contacta o Unsplash; remover não precisa de chave.
@@ -624,7 +624,22 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Validação:** backend 2997 offline e 3671 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; fornecedor simulado e servidor HTTP local; PostgreSQL 17 por verificar. Frontend inalterado e não executado (última referência 2220). Revisões independentes do código e dos testes, com as correções feitas.
 - **Deploy:** backend (V11) antes do frontend. Clientes antigos ignoram `cover`. Validar os CHECKs percorre `trips` com a tabela bloqueada.
 
-**Por fazer:** 6.5B (nativo), 6.7C (interface das capas), 6.8 (integração e QA).
+**6.7C — Interface das capas (implementada; à espera de aprovação visual e funcional)**
+
+- **Teste real ao Unsplash (aprovado, 3 de 10 pedidos usados):** pesquisa, detalhe da fotografia e evento de download, pelo backend real, com um relay local que contava e limitava os pedidos, numa base de dados temporária. O contrato assumido na 6.7B confirmou-se, sem alterações no backend: JSON; `urls.raw` em `images.unsplash.com` com `ixid` e `ixlib`; perfis e páginas em `unsplash.com`; `download_location` em `api.unsplash.com/photos/{id}/download?ixid=…`; `x-ratelimit-limit: 50` e `remaining` a descer 49 → 48 → 47 (o evento de download conta). Repetir a escolha não fez pedidos. Um pedido de imagem redimensionada (480×270, 45 KB) confirmou o redimensionamento.
+- **Unsplash+ continua por esclarecer:** as respostas não trazem `premium` nem `plus`; trazem `asset_type` e `sponsorship`, que a documentação não descreve. **Não se afirma que as fotografias Unsplash+ são excluídas.** A escolha real foi feita numa fotografia publicada em 2017, antes do lançamento do Unsplash+ (5 de outubro de 2022), sem patrocínio; isto não vale como regra.
+- **Contrato no frontend:** `cover` opcional nas viagens (respostas antigas sem o campo continuam válidas). Uma capa com dados em falta, outro fornecedor ou um URL que não seja `https://` no host exato é ignorada: a viagem aparece sem fotografia, e o dono pode escolher outra (não pode removê-la enquanto a app a não reconhecer).
+- **My Trips:** a fotografia ocupa a área 16:9 do cartão; sem capa, mantêm-se a cor e a inicial. O crédito fica sobre a capa, fora da ligação do cartão.
+- **Overview:** a fotografia substitui o banner de rota (21:9 até 360 px de altura em ecrãs largos, 16:9 no telemóvel); o dono tem "Add cover" / "Change cover". Sem fotografia no cabeçalho partilhado, no itinerário nem em Members.
+- **Imagens:** `Image` do React Native, sempre do URL do Unsplash com `w`, `h`, `fit=crop`, `auto=format`, `q=75` (800 ou 1600 px; 400 nos resultados), mantendo `ixid`. A caixa tem a proporção antes de carregar. Se falhar, volta a cor/inicial ou o banner de rota, no mesmo espaço e sem crédito; um endereço novo tenta de novo.
+- **Atribuição:** "Photo by NOME on Unsplash" em cartões, Overview e resultados, com as duas ligações devolvidas pelo backend, nunca dentro de outro controlo.
+- **Diálogo** (`/trips/{id}/cover`): pesquisa pré-preenchida com cidade e país, só por "Search" ou Enter; até 5 páginas, sem repetidos; escolher é local; "Save cover" envia apenas o identificador. "Remove cover" pede confirmação e não precisa do Unsplash. Sem cache nem persistência dos resultados; mudar de conta ou viagem recomeça.
+- **Erros:** `Retry-After` é respeitado em memória: uma pesquisa recusada pára só a pesquisa; uma escolha recusada pára ambas. Depois de uma resposta incerta, a viagem é lida de novo; só há sucesso se tiver a capa pedida; nada é reenviado automaticamente. 403 e "Trip not found" atualizam as caches.
+- **Validação:** frontend 96 suites, 2324 testes (2250 no ambiente React Native, 74 DOM); typecheck, lint, formatação (ignorando fins de linha do checkout) e export Web sem erros. Backend inalterado (referência: 2997 offline, 3671 com PostgreSQL 18.1). Browser: Chrome sem interface, **API simulada e imagens desenhadas localmente**, de 320 a 1920 px. Revisões independentes do código e dos testes, com as correções feitas.
+- **Por validar:** utilização manual com o backend real; telemóveis reais, leitor de ecrã, Firefox e Safari; nativo (ligações do crédito no cartão de resumo e altura do banner). As imagens dos cartões carregam todas de uma vez (sem lazy loading). Em janelas muito baixas (640×360) o diálogo mostra pouca grelha de cada vez.
+- **Bloqueios para lançamento público (inalterados):** política de privacidade publicada, revisão de licenças (incluindo Unsplash+), confirmação escrita sobre guardar metadados, entrega fiável do evento de download e aprovação "Production".
+
+**Por fazer:** 6.5B (nativo), 6.8 (integração e QA).
 
 ---
 

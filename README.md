@@ -207,6 +207,9 @@ phase; its last validated results are 2822 offline and 3465 with PostgreSQL 18.1
 After the Phase 6.7B backend (awaiting approval): backend 2997 offline and 3671 with PostgreSQL 18.1 (0 skipped);
 frontend unchanged and not rerun.
 
+After Phase 6.7C (awaiting approval): frontend 96 suites, 2324 tests (2250 React Native environment, 74 web DOM);
+backend unchanged. Checked in headless Chrome with a mock API and drawn images, not yet by hand.
+
 Phase 6.6 is visually approved. Its browser checks ran in headless Chrome against a mock API; functional behaviour on
 real devices, touch gestures, screen readers, Firefox and Safari has not been manually validated.
 
@@ -238,6 +241,13 @@ Backend database tests need Docker (Testcontainers) or a `tripsync_test` databas
 - Web, wide: list (about 40%) and map side by side once the section is at least 900 px wide (a window of about 1211 px
   with a space-taking scrollbar), with the map staying on screen while the list scrolls. Web, narrow: a List/Map switch.
   Native apps show the list only.
+
+## Trip covers
+
+- The owner adds, changes or removes a cover from the trip's Overview. The search starts with the destination and runs
+  only when asked; choosing a photo changes nothing until "Save cover".
+- Covers show on My Trips cards and the Overview, each with "Photo by … on Unsplash". Without a cover, or when the image
+  does not load, the teal fallback shows. Images come straight from Unsplash at the size needed.
 
 ## Web maps
 
@@ -280,7 +290,7 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   They are in memory per instance, reset on restart, and are not a spending cap. Tests never see the key
   (`backend/src/test/resources/config/application.properties`). Before commercial use, get Geoapify's written
   confirmation on storing results and review privacy: what is searched for is sent to Geoapify.
-- Trip cover photos (`tripsync.unsplash.*`, Phase 6.7B, backend only so far): `UNSPLASH_ACCESS_KEY` is the Unsplash
+- Trip cover photos (`tripsync.unsplash.*`, Phases 6.7B and 6.7C): `UNSPLASH_ACCESS_KEY` is the Unsplash
   **Access Key**, a backend secret (no Secret Key or OAuth). Without it the application starts, saved covers are still
   served and can be removed, and search and choosing answer `503 cover_unavailable`. Owner only:
   `POST /api/v1/trips/{id}/cover/search` `{query, page}`, `PUT /api/v1/trips/{id}/cover` `{photoId}`,
@@ -288,9 +298,10 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   per rolling hour or minute: 45 in all (searches stop at 41), 20 per user per hour and 8 per minute, 2 operations at
   once; choosing costs two requests. They are in memory per instance, reset on restart, and are not a guaranteed cap
   (the Demo limit is 50 an hour). Choosing a cover sends Unsplash's download event once, after saving; if that fails the
-  cover stays and the event is lost. Wherever a photo is shown it must credit the photographer and Unsplash with the
-  links the API returns, and be loaded from the Unsplash URL. Tests never see the key. No real Unsplash request has been
-  made yet. Before any public release: a published privacy policy, a licensing review, written confirmation on storing
+  cover stays and the event is lost. Wherever a photo is shown it credits the photographer and Unsplash with the links
+  the API returns, and is loaded from the Unsplash URL. Tests never see the key. A live smoke test on 2026-11-28
+  (3 requests) confirmed the response format; whether Unsplash+ photos can be returned is still not established.
+  Before any public release: a published privacy policy, a licensing review, written confirmation on storing
   photo metadata, reliable download-event delivery and Unsplash Production approval.
 - Outbound HTTP: `main` sets `jdk.httpclient.redirects.retrylimit=1`, because the JDK client otherwise sends a GET
   again by itself when a connection closes before any answer. Set it yourself if you start the application any other way.
