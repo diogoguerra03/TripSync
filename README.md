@@ -6,7 +6,8 @@ product plan and roadmap (written in Portuguese).
 > Status: in development. Accounts (Supabase authentication), trips, usernames, trip collaboration and the itinerary
 > work end to end between the app and the API. Phase 5, including the design system refinement (5.10), is closed, with
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
-> activity, the activity form can search for places and pin them, and the web itinerary shows them on a map beside the list. Drag and drop and real invitation email
+> activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
+> and a trip can have an Unsplash cover photo. Drag and drop and real invitation email
 > delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -132,7 +133,8 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
 and responsive, minimalist, and built for planning together, especially with friends. Phase 6 is **in progress**
 (architecture, a feasibility spike, location storage, place search, the web map and the itinerary workspace (6.6,
-visually approved) are done; native maps, photos and the final integration and QA are not). The later phases are
+visually approved) and trip cover photos (6.7, visually approved) are done; native maps, place photos and the final
+integration and QA are not). The later phases are
 **proposed and not implemented**:
 
 | Phase | Theme                     |
@@ -204,11 +206,16 @@ After Phase 6.6 (final automated baseline, 2026-11-28): frontend 92 suites, 2220
 environment, 70 web DOM); typecheck, lint, formatting and web export clean. The backend was not changed or run in this
 phase; its last validated results are 2822 offline and 3465 with PostgreSQL 18.1 (0 skipped).
 
-After the Phase 6.7B backend (awaiting approval): backend 2997 offline and 3671 with PostgreSQL 18.1 (0 skipped);
+After the Phase 6.7B backend: backend 2997 offline and 3671 with PostgreSQL 18.1 (0 skipped);
 frontend unchanged and not rerun.
 
-After Phase 6.7C (awaiting approval): frontend 96 suites, 2324 tests (2250 React Native environment, 74 web DOM);
-backend unchanged. Checked in headless Chrome with a mock API and drawn images, not yet by hand.
+After Phase 6.7C (final baseline): backend 2997 offline and 3671 with PostgreSQL 18.1 (0 skipped); frontend 96 suites,
+2324 tests (2250 React Native environment, 74 web DOM). The backend was not changed in 6.7C. Its automated browser
+checks ran in headless Chrome with a mock API and drawn images.
+
+Phase 6.7C is visually approved. In the actual application the user confirmed real Unsplash search results, a saved
+cover on the Overview and the mobile presentation of My Trips. Changing and removing a cover, pagination, error and
+quota states, image load failure and the non-owner view have not been confirmed by hand.
 
 Phase 6.6 is visually approved. Its browser checks ran in headless Chrome against a mock API; functional behaviour on
 real devices, touch gestures, screen readers, Firefox and Safari has not been manually validated.
@@ -217,8 +224,17 @@ real devices, touch gestures, screen readers, Firefox and Safari has not been ma
 fails to load at 360 px, then switch to List) reports `usable:false`. The build from before the compact layout reports
 the same. The cause is not confirmed.
 
+Recorded for Phase 6.8 (not started):
+
+- Let owners remove a saved cover even when the app rejects its metadata (today they can only choose another).
+- Investigate the unresolved `failure 360` result above.
+- Review how maps, places and trip covers work together.
+- Keep every public-release blocker and item of technical debt on record.
+
 Still open before production:
 
+- Trip covers, before any public release: a published privacy policy, a licensing review, written confirmation on
+  storing photo metadata, reliable download-event delivery and Unsplash Production approval.
 - Geoapify's written confirmation, and a licence check for the map data and tiles (OpenFreeMap has no uptime
   guarantee).
 - A privacy review: search text goes to Geoapify, and the tile provider sees network data and the area viewed.

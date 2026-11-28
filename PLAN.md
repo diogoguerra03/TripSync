@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A, 6.6 e 6.7B concluídas; 6.7C à espera de aprovação; faltam 6.5B e 6.8)
+### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A, 6.6 e 6.7 concluídas; faltam 6.5B e 6.8)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -624,7 +624,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Validação:** backend 2997 offline e 3671 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; fornecedor simulado e servidor HTTP local; PostgreSQL 17 por verificar. Frontend inalterado e não executado (última referência 2220). Revisões independentes do código e dos testes, com as correções feitas.
 - **Deploy:** backend (V11) antes do frontend. Clientes antigos ignoram `cover`. Validar os CHECKs percorre `trips` com a tabela bloqueada.
 
-**6.7C — Interface das capas (implementada; à espera de aprovação visual e funcional)**
+**6.7C — Interface das capas (implementada; aprovada visualmente em 2026-11-28)**
 
 - **Teste real ao Unsplash (aprovado, 3 de 10 pedidos usados):** pesquisa, detalhe da fotografia e evento de download, pelo backend real, com um relay local que contava e limitava os pedidos, numa base de dados temporária. O contrato assumido na 6.7B confirmou-se, sem alterações no backend: JSON; `urls.raw` em `images.unsplash.com` com `ixid` e `ixlib`; perfis e páginas em `unsplash.com`; `download_location` em `api.unsplash.com/photos/{id}/download?ixid=…`; `x-ratelimit-limit: 50` e `remaining` a descer 49 → 48 → 47 (o evento de download conta). Repetir a escolha não fez pedidos. Um pedido de imagem redimensionada (480×270, 45 KB) confirmou o redimensionamento.
 - **Unsplash+ continua por esclarecer:** as respostas não trazem `premium` nem `plus`; trazem `asset_type` e `sponsorship`, que a documentação não descreve. **Não se afirma que as fotografias Unsplash+ são excluídas.** A escolha real foi feita numa fotografia publicada em 2017, antes do lançamento do Unsplash+ (5 de outubro de 2022), sem patrocínio; isto não vale como regra.
@@ -636,10 +636,21 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Diálogo** (`/trips/{id}/cover`): pesquisa pré-preenchida com cidade e país, só por "Search" ou Enter; até 5 páginas, sem repetidos; escolher é local; "Save cover" envia apenas o identificador. "Remove cover" pede confirmação e não precisa do Unsplash. Sem cache nem persistência dos resultados; mudar de conta ou viagem recomeça.
 - **Erros:** `Retry-After` é respeitado em memória: uma pesquisa recusada pára só a pesquisa; uma escolha recusada pára ambas. Depois de uma resposta incerta, a viagem é lida de novo; só há sucesso se tiver a capa pedida; nada é reenviado automaticamente. 403 e "Trip not found" atualizam as caches.
 - **Validação:** frontend 96 suites, 2324 testes (2250 no ambiente React Native, 74 DOM); typecheck, lint, formatação (ignorando fins de linha do checkout) e export Web sem erros. Backend inalterado (referência: 2997 offline, 3671 com PostgreSQL 18.1). Browser: Chrome sem interface, **API simulada e imagens desenhadas localmente**, de 320 a 1920 px. Revisões independentes do código e dos testes, com as correções feitas.
-- **Por validar:** utilização manual com o backend real; telemóveis reais, leitor de ecrã, Firefox e Safari; nativo (ligações do crédito no cartão de resumo e altura do banner). As imagens dos cartões carregam todas de uma vez (sem lazy loading). Em janelas muito baixas (640×360) o diálogo mostra pouca grelha de cada vez.
+- **Aprovação:** o utilizador aprovou visualmente a 6.7C e confirmou resultados satisfatórios na aplicação real: resultados de pesquisa reais do Unsplash, uma capa gravada no Overview e a apresentação de My Trips em formato móvel. O design atual mantém-se, sem mais refinamentos visuais.
+- **Sem confirmação manual:** mudar ou remover uma capa, a paginação, os estados de erro e de quota, a falha ao carregar a imagem e a vista de um membro que não é dono.
+- **Por validar:** telemóveis reais, leitor de ecrã, Firefox e Safari; nativo (ligações do crédito no cartão de resumo e altura do banner). As imagens dos cartões carregam todas de uma vez (sem lazy loading). Em janelas muito baixas (640×360) o diálogo mostra pouca grelha de cada vez.
 - **Bloqueios para lançamento público (inalterados):** política de privacidade publicada, revisão de licenças (incluindo Unsplash+), confirmação escrita sobre guardar metadados, entrega fiável do evento de download e aprovação "Production".
 
+**Referência final da 6.7:** backend 2997 offline e 3671 com PostgreSQL 18.1 (0 ignorados); frontend 96 suites, 2324 testes (2250 no ambiente React Native, 74 DOM na Web).
+
 **Por fazer:** 6.5B (nativo), 6.8 (integração e QA).
+
+**Pendentes registados para a 6.8 (não iniciada)**
+
+- Permitir que o dono remova uma capa gravada mesmo quando o frontend recusa os seus metadados (hoje só pode escolher outra).
+- Investigar o resultado por resolver `failure 360` do script de browser do mapa (ver 6.6).
+- Rever a integração entre mapas, locais e capas de viagem.
+- Mantêm-se todos os bloqueios para lançamento público e a dívida técnica (secção 15).
 
 ---
 
@@ -904,7 +915,7 @@ O **TripSync v1.0** estará pronto para o portefólio quando:
 
 ---
 
-## 15. Limitações e dívida técnica (revisão da Fase 5.9, atualizada no fecho da Fase 5 e da 6.6)
+## 15. Limitações e dívida técnica (revisão da Fase 5.9, atualizada no fecho da Fase 5, da 6.6 e da 6.7C)
 
 Lista única e priorizada, verificada contra o código na 5.9. As secções por fase (6) guardam o contexto de cada decisão. Estar listado não implica implementar já.
 
@@ -929,7 +940,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Voltar ao endereço pedido depois de iniciar sessão (um link aberto sem sessão, incluindo de convite, leva a "As minhas viagens").
 - Colaboração em tempo real (Fase 10): sem polling; os dados atualizam ao focar, ao remontar após 30 s ou ao recarregar.
 - Idempotência na criação de atividades: após um resultado incerto, repetir à mão pode duplicar (a app pede confirmação).
-- Arquivar viagens e imagem de capa.
+- Arquivar viagens.
 - Pesquisa de usernames e deduplicação de convites entre identidades.
 - Paginação (viagens até 200, convites recebidos até 100, membros até 50).
 
@@ -944,6 +955,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Com a cache do Jest vazia, o primeiro teste de alguns ficheiros (`ToastProvider`, `AlertProvider`) pode passar o limite de 5 s; acontece também sem a 5.10C e passa na execução seguinte.
 - Script de browser da 6.6: `failure 360` devolve `usable:false`, causa não confirmada (ver 6.6, secção 6).
 - Teste possivelmente instável em `usernameChange.test.tsx` (uma falha única, não reproduzida).
+- Capas (6.7C): o dono não consegue remover uma capa gravada cujos metadados o frontend recusa (para a 6.8).
 - Capas (6.7B): o evento de download do Unsplash pode perder-se (uma tentativa, sem repetição) e os contadores de quota são em memória; ver 6.7B, secção 6.
 - Aviso do Jest sobre um worker que não termina. Causa provável, não confirmada: `logoutNavigation.test.tsx` não limpa o `QueryClient`.
 - O filtro de formulários está desligado (5.9): um endpoint futuro que aceite formulários em `PUT`/`PATCH`/`DELETE` tem de tratar o corpo explicitamente.
