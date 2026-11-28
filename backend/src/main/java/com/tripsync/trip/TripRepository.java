@@ -94,6 +94,39 @@ public interface TripRepository extends Repository<Trip, UUID> {
             @Param("end") LocalDate end, @Param("description") String description);
 
     /**
+     * Writes the whole cover and moves updated_at. Call it only under {@link #lockById} with the role already read
+     * again (see {@link TripCovers}); the OWNER predicate is defence in depth.
+     *
+     * @return 1, or 0 if the row is gone or the caller is not its OWNER
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = """
+            UPDATE trips SET cover_provider = :provider, cover_photo_id = :photoId, cover_image_url = :imageUrl,
+                cover_photographer_name = :photographerName, cover_photographer_url = :photographerUrl,
+                cover_photo_url = :photoUrl, cover_alt_text = CAST(:altText AS varchar),
+                updated_at = clock_timestamp()
+            WHERE id = :id AND EXISTS (
+                SELECT 1 FROM trip_members m WHERE m.trip_id = trips.id AND m.user_id = :userId AND m.role = 'OWNER')
+            """, nativeQuery = true)
+    int setCoverAsOwner(@Param("id") UUID id, @Param("userId") UUID userId, @Param("provider") String provider,
+            @Param("photoId") String photoId, @Param("imageUrl") String imageUrl,
+            @Param("photographerName") String photographerName, @Param("photographerUrl") String photographerUrl,
+            @Param("photoUrl") String photoUrl, @Param("altText") String altText);
+
+    /** As {@link #setCoverAsOwner}, leaving the trip without a cover. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = """
+            UPDATE trips SET cover_provider = NULL, cover_photo_id = NULL, cover_image_url = NULL,
+                cover_photographer_name = NULL, cover_photographer_url = NULL, cover_photo_url = NULL,
+                cover_alt_text = NULL, updated_at = clock_timestamp()
+            WHERE id = :id AND EXISTS (
+                SELECT 1 FROM trip_members m WHERE m.trip_id = trips.id AND m.user_id = :userId AND m.role = 'OWNER')
+            """, nativeQuery = true)
+    int clearCoverAsOwner(@Param("id") UUID id, @Param("userId") UUID userId);
+
+    /**
      * Deletes the trip (its member rows go with it, ON DELETE CASCADE) if the caller is its OWNER. Call it
      * only under {@link #lockById} with the role already read again: after waiting for a lock, this statement's
      * own EXISTS can still see the roles from before the wait.

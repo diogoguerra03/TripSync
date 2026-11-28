@@ -8,6 +8,7 @@ import com.tripsync.invitation.InvitationRepository;
 import com.tripsync.invitation.InvitationService;
 import com.tripsync.invitation.InviteeInvitationService;
 import com.tripsync.trip.TripAccess;
+import com.tripsync.trip.TripCovers;
 import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripParticipation;
@@ -30,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
         "tripsync.auth.email-verification.publishable-key=", // explicitly unset, whatever the local .env says
         // Stands for a developer's real key, present or not: src/test/resources/config must win over it.
         "GEOAPIFY_API_KEY=sentinel-not-a-key",
+        "UNSPLASH_ACCESS_KEY=sentinel-not-a-key",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration,"
@@ -64,6 +66,9 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private TripJoiner tripJoiner;
+
+    @MockitoBean
+    private TripCovers tripCovers; // needs TripRepository (JPA)
 
     @MockitoBean
     private TripParticipation tripParticipation;
@@ -117,6 +122,14 @@ class ApplicationContextSecurityTest {
         // A boolean on purpose: a failure must not print what it found.
         assertThat(key == null || key.isEmpty()).as("no provider key is visible to tests").isTrue();
         assertThat(context.getBean("placeProvider").getClass().getSimpleName()).isEqualTo("NotConfiguredPlaceProvider");
+    }
+
+    @Test
+    void theApplicationStartsWithoutACoverProviderWhateverTheLocalEnvFileSays() {
+        String key = environment.getProperty("tripsync.unsplash.access-key");
+        // A boolean on purpose: a failure must not print what it found.
+        assertThat(key == null || key.isEmpty()).as("no provider key is visible to tests").isTrue();
+        assertThat(context.getBean("coverProvider").getClass().getSimpleName()).isEqualTo("NotConfiguredCoverProvider");
     }
 
     @Test

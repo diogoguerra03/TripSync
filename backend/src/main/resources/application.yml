@@ -72,6 +72,23 @@ tripsync:
     global-concurrent: 4     # allowed 1..100
     daily-budget: 2500       # allowed 1..100000 (the provider's free plan gives 3000 credits a day)
 
+  unsplash:
+    # Trip cover photographs (backend only; env UNSPLASH_ACCESS_KEY, the Access Key; no Secret Key or OAuth). Blank, or
+    # a placeholder, disables search and choice (503 cover_unavailable); saved covers are still served and can be
+    # removed. The provider's address is fixed in code.
+    access-key: ${UNSPLASH_ACCESS_KEY:}
+    connect-timeout: 2s      # allowed 100ms..10s
+    request-timeout: 4s      # overall deadline, response body included; allowed 100ms..10s
+    max-response-bytes: 524288   # allowed 1024..2097152
+    # Limits on OUTBOUND provider requests, per any rolling hour or minute. In memory and PER INSTANCE: they reset on
+    # restart and do not see other users of the key, so they are not a guaranteed cap (the provider's demo limit is
+    # 50 an hour). A search is one request; choosing a cover is two.
+    global-per-hour: 45      # allowed 2..5000
+    search-ceiling: 41       # searches stop here, leaving room to choose; allowed 1..global-per-hour
+    per-user-per-hour: 20    # allowed 2..5000
+    per-user-per-minute: 8   # allowed 2..300
+    concurrent: 2            # operations talking to the provider at once; allowed 1..20
+
   username:
     # Local throttle of username operations (claim/change and invitation by username, one shared budget), per application instance.
     # Violations answer 429 username_throttled + Retry-After. Validated at startup; per-user x max-tracked-users <= 1000000.

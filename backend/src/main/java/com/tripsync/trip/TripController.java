@@ -41,10 +41,11 @@ import org.springframework.web.bind.annotation.RestController;
  *                           yet (to be added)
  * TripResponse: { id, name, destinationCity, destinationCountry, startDate, endDate, description (nullable),
  *                 ownerId, createdAt, updatedAt, role ("OWNER"|"MEMBER": the caller's), memberCount (owner
- *                 included) }
+ *                 included), cover (nullable: { provider ("UNSPLASH"), photoId, imageUrl, altText (nullable),
+ *                 photographerName, photographerUrl, photoUrl, providerUrl }, see TripCoverResponse) }
  * </pre>
  *
- * <p>Members: see {@link TripMemberController}.
+ * <p>Members: see {@link TripMemberController}. Cover photographs (search, choose, remove): the cover package.
  *
  * <p>Validation (400 problem+json with {@code errors:[{field, message}]}; messages never echo input):
  * name and destinationCity 1..100 characters after trimming (Unicode spaces become plain spaces; no control

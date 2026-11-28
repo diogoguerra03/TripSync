@@ -45,6 +45,30 @@ public class Trip {
     @Column(length = 2000)
     private String description;
 
+    // The cover photograph, all absent or all but the alternative text present (see V11). Only read here: it is
+    // written by explicit statements (TripRepository), so no other write of a trip can touch it.
+
+    @Column(name = "cover_provider", length = 20, insertable = false, updatable = false)
+    private String coverProvider;
+
+    @Column(name = "cover_photo_id", length = 64, insertable = false, updatable = false)
+    private String coverPhotoId;
+
+    @Column(name = "cover_image_url", length = 1000, insertable = false, updatable = false)
+    private String coverImageUrl;
+
+    @Column(name = "cover_photographer_name", length = 200, insertable = false, updatable = false)
+    private String coverPhotographerName;
+
+    @Column(name = "cover_photographer_url", length = 500, insertable = false, updatable = false)
+    private String coverPhotographerUrl;
+
+    @Column(name = "cover_photo_url", length = 500, insertable = false, updatable = false)
+    private String coverPhotoUrl;
+
+    @Column(name = "cover_alt_text", length = 300, insertable = false, updatable = false)
+    private String coverAltText;
+
     @Generated(event = EventType.INSERT)
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
@@ -97,6 +121,12 @@ public class Trip {
 
     public String getDescription() {
         return description;
+    }
+
+    /** Null when the trip has no cover photograph. */
+    public TripCover getCover() {
+        return coverProvider == null ? null : new TripCover(coverProvider, coverPhotoId, coverImageUrl,
+                coverPhotographerName, coverPhotographerUrl, coverPhotoUrl, coverAltText);
     }
 
     public Instant getCreatedAt() {

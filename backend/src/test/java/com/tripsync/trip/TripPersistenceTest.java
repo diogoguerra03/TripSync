@@ -214,14 +214,19 @@ class TripPersistenceTest {
                 """);
         assertThat(columns).extracting(c -> c.get("column_name")).containsExactly(
                 "id", "owner_id", "name", "destination_city", "destination_country", "start_date", "end_date",
-                "description", "created_at", "updated_at", "owner_role");
+                "description", "created_at", "updated_at", "owner_role", "cover_provider", "cover_photo_id",
+                "cover_image_url", "cover_photographer_name", "cover_photographer_url", "cover_photo_url",
+                "cover_alt_text");
         assertThat(columns).extracting(c -> c.get("data_type")).containsExactly(
                 "uuid", "uuid", "character varying", "character varying", "character varying", "date", "date",
-                "character varying", "timestamp with time zone", "timestamp with time zone", "character varying");
+                "character varying", "timestamp with time zone", "timestamp with time zone", "character varying",
+                "character varying", "character varying", "character varying", "character varying", "character varying",
+                "character varying", "character varying");
         assertThat(columns).extracting(c -> c.get("character_maximum_length"))
-                .containsExactly(null, null, 100, 100, 2, null, null, 2000, null, null, 10);
+                .containsExactly(null, null, 100, 100, 2, null, null, 2000, null, null, 10, 20, 64, 1000, 200, 500, 500, 300);
         assertThat(columns).extracting(c -> c.get("is_nullable"))
-                .containsExactly("NO", "NO", "NO", "NO", "NO", "NO", "NO", "YES", "NO", "NO", "YES");
+                .containsExactly("NO", "NO", "NO", "NO", "NO", "NO", "NO", "YES", "NO", "NO", "YES", "YES", "YES", "YES",
+                        "YES", "YES", "YES", "YES");
         Integer index = jdbc.queryForObject("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() "
                 + "AND tablename = 'trips' AND indexname = 'trips_owner_start_idx'", Integer.class);
         assertThat(index).isEqualTo(1);
@@ -581,7 +586,7 @@ class TripPersistenceTest {
 
         String response = patchTrip(me, id, "{\"name\":\"  Lisboa  \",\"destinationCountry\":\"pt\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(12))
+                .andExpect(jsonPath("$.length()").value(13))
                 .andExpect(jsonPath("$.role").value("OWNER"))
                 .andExpect(jsonPath("$.memberCount").value(1))
                 .andExpect(jsonPath("$.name").value("Lisboa"))

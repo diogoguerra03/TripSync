@@ -155,7 +155,7 @@ class TripControllerTest {
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-02T03:04:05Z"))
                 .andExpect(jsonPath("$.role").value("OWNER"))
                 .andExpect(jsonPath("$.memberCount").value(1))
-                .andExpect(jsonPath("$.length()").value(12))
+                .andExpect(jsonPath("$.length()").value(13))
                 .andExpect(jsonPath("$.participantsCount").doesNotExist())
                 .andExpect(jsonPath("$.status").doesNotExist());
     }
@@ -543,7 +543,7 @@ class TripControllerTest {
                 + "\"updatedAt\":\"1999-01-01T00:00:00Z\"}")
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.length()").value(12))
+                .andExpect(jsonPath("$.length()").value(13))
                 .andExpect(jsonPath("$.role").value("OWNER"))
                 .andExpect(jsonPath("$.memberCount").value(1))
                 .andExpect(jsonPath("$.id").value(TRIP_ID.toString()))

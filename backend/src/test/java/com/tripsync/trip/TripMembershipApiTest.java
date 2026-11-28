@@ -84,7 +84,7 @@ class TripMembershipApiTest extends TripDbTestSupport {
                 .andExpect(jsonPath("$.ownerId").value(owner.toString()))
                 .andExpect(jsonPath("$.role").value("MEMBER"))
                 .andExpect(jsonPath("$.memberCount").value(3))
-                .andExpect(jsonPath("$.length()").value(12));
+                .andExpect(jsonPath("$.length()").value(13));
         getTrip(owner, trip).andExpect(jsonPath("$.role").value("OWNER")).andExpect(jsonPath("$.memberCount").value(3));
         mockMvc.perform(get("/api/v1/trips").with(token(guest))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
