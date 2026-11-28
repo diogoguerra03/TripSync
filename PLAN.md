@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1, 6.1B, 6.2, 6.3 e 6.4 concluídas)
+### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A concluídas; 6.6 à espera de aprovação)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -558,7 +558,51 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Validação:** frontend 87 suites, 2103 testes (2064 + 39 DOM); backend (não alterado nem executado neste refinamento) 2822 offline e 3465 com PostgreSQL 18.1 (0 ignorados). Verificação em Chrome sem interface com API simulada a 320, 360, 390 e 1280 px.
 - **Em aberto (dívida técnica e produção):** confirmação escrita do Geoapify (incluindo o crédito agrupado) e revisão de privacidade; origem não registada do nome e da morada depois de perder o pin; a propriedade JVM do reenvio; PostgreSQL 17 por verificar; leitor de ecrã, Firefox, Safari e dispositivos por testar.
 
-**Por fazer:** 6.5A (mapa Web), 6.5B (nativo), 6.6 (itinerário e mapa), 6.7 (capas), 6.8 (integração e QA).
+**Fecho da 6.4 (aprovada em 2026-11-27)**
+
+- Aprovada funcional e visualmente, incluindo a captura do formulário no desktop. A validação manual funcional foi feita pelo utilizador com o backend e o Geoapify reais. O deslize necessário em ecrãs pequenos e o placeholder cortado foram aceites; o seletor de categoria não muda. **Não houve validação manual nativa nem em telemóveis pequenos.**
+- Referência final: frontend 87 suites, 2103 testes (2064 + 39 DOM); backend 2822 offline e 3465 com PostgreSQL 18.1 (0 ignorados).
+- **Possível teste instável:** uma falha única em `usernameChange.test.tsx` numa execução completa, não reproduzida. Sem alterações.
+
+**6.5A — Mapa Web interativo (implementada; sem espaço de trabalho final)**
+
+- **Dependência:** `maplibre-gl` **6.19.0** (versão exata, BSD-3). É a testada no spike; está acima da correção do único aviso conhecido (XSS no sanitizador da atribuição, GHSA-jrc7-96c5-q579, corrigido na 6.4.1). A 6.20.0, publicada no próprio dia, reforça essa sanitização: rever na próxima atualização. Sem biblioteca React por cima.
+- **Worker:** `scripts/map-worker.js`, chamado pelo `metro.config.js` (arranque e export), copia o worker do pacote instalado para `public/maplibre-gl/maplibre-gl-worker-<versão>.mjs` (ignorado pelo git); `setWorkerUrl` aponta para lá. Servido na raiz do site: um `baseUrl` obrigaria a mudar o URL.
+- **Estilo:** OpenFreeMap **Positron**, sem chave nem SLA; `EXPO_PUBLIC_MAP_STYLE_URL` (só https, lido no build) substitui-o. Sem troca automática de fornecedor. A atribuição do estilo ("OpenFreeMap © OpenMapTiles Data from OpenStreetMap") fica sempre escrita dentro do mapa; os créditos dos locais guardados continuam no fundo do itinerário.
+- **Arquitetura:** `features/maps/` — `markers.ts` (puro), `types.ts` (contrato), `TripMap.web.tsx` (estados e carregamento), `MapLibreCanvas.tsx` (único ficheiro que conhece o MapLibre), `TripMap.tsx` (nativo: sem mapa, nada do MapLibre é importado). `features/itinerary/ItineraryMap.tsx` é o painel.
+- **Carregamento:** o MapLibre é um bloco à parte (cerca de 300 KB comprimidos), pedido só quando há algo para mostrar. **O CSS (cerca de 10 KB comprimidos) fica ligado no `index.html`**: o Metro não o separa.
+- **Marcadores:** só coordenadas válidas das atividades já carregadas (sem endpoints novos, nada deduzido do texto). Canceladas ficam fora; concluídas esbatidas; sem data ou fora das datas com contorno tracejado. Numerados 1, 2, 3 pela ordem do itinerário entre as que estão no mapa. Coordenadas idênticas partilham um marcador "×N" com lista para escolher; sem clustering (pontos muito próximos podem sobrepor-se; a lista permite escolher). "Selected day" (omissão) ou "Whole trip" (dias, sem data, fora das datas).
+- **Seleção e câmara:** marcador e lista selecionam o mesmo; uma seleção que sai do mapa é esquecida; a câmara só se move até uma seleção fora de vista. Enquadra ao abrir, ao mudar de dia ou âmbito, depois de um mapa vazio e em "Show all places"; guardar um local não reenquadra. Um só local: zoom 15 (também é o máximo automático). Antimeridiano: usa o lado curto. Latitudes além de ±85,05° (Web Mercator) não são desenhadas, são contadas e ficam guardadas como estão.
+- **Integração:** botão "Show map" / "Hide map" no itinerário; só existe na Web. Sem mapa enquanto a secção está escondida ou se está noutro ecrã (fica por trás dos diálogos da própria viagem). Fecha ao mudar de conta.
+- **Falhas:** sem WebGL 2, mensagem sem nova tentativa; estilo, worker (após 20 s) ou bloco que não chega, mensagem e "Reload map"; um tile ou fonte que falha mantém o mapa com um aviso. Nunca há tentativas automáticas; o itinerário e a lista de locais continuam a funcionar.
+- **Gestos e acessibilidade:** Ctrl + roda e dois dedos movem o mapa (a roda e um dedo deslizam a página); sem rotação; marcadores são botões com nome; a lista é a alternativa por teclado. **Sem declaração de conformidade**; falta leitor de ecrã, Firefox, Safari e dispositivos reais.
+- **Privacidade:** o fornecedor de tiles recebe os dados normais de rede (IP, agente, origem da app) e pedidos que revelam a zona vista. Sem credenciais, identificadores de conta ou viagem, texto das atividades, localização do dispositivo ou analytics. A revisão de privacidade continua a ser requisito de produção.
+- **Validação:** frontend 90 suites, 2175 testes (2110 + 65 DOM). Chrome sem interface, MapLibre e OpenFreeMap reais, API simulada, no servidor de desenvolvimento e no export servido por HTTP. Com a cache do Jest vazia, o primeiro teste de `useToast` e de `confirm` pode passar o limite de 5 s.
+- **Em aberto:** os avisos de consola do próprio estilo Positron; validação manual pelo utilizador; e o que já estava em aberto (Geoapify por escrito, revisão de privacidade, origem não registada de nomes e moradas, PostgreSQL 17).
+- **Para a 6.6:** divisão no desktop e vista Lista/Mapa no telemóvel, controlo final do âmbito, ligação entre cartões e marcadores, altura e deslize do mapa.
+
+**Fecho da 6.5A (aprovada tecnicamente)**
+
+- O utilizador confirmou visualmente, com dados reais e num browser com largura de telemóvel: mapa real, marcadores numerados, atribuição visível e várias atividades no mapa. **Os restantes passos de QA manual da 6.5A não foram confirmados.**
+
+**6.6 — Espaço de trabalho itinerário e mapa (implementada; à espera de aprovação visual e funcional)**
+
+- **Desktop:** quando a própria secção mede pelo menos **900 px** (janela a partir de ~1196 px, com a barra lateral), itinerário à esquerda (~43%) e mapa à direita (~57%). A tira de dias encabeça a coluna do itinerário, para o mapa começar no topo. O mapa fica `sticky` enquanto a lista desliza. Altura pela janela (360 a 640 px).
+- **Estreito (Web):** "List" (omissão) ou "Map". Em Map: tira de dias, âmbito, mapa (280 a 520 px, para os créditos ficarem acima da barra de separadores), resumo da seleção, "Activities on the map" e "Show all places"; o itinerário completo não se repete. Mudar para Map desliza a página até lá.
+- **Nativo:** continua só com a lista (sem opção de mapa nem ação nos cartões); recebe a nova tira de dias.
+- **Tira de dias:** todos os dias (até 366, sem virtualização: cerca de 1 s a abrir uma viagem de um ano no Chrome sem interface) num `ScrollView` horizontal, com parte do dia seguinte visível. Deslizar não escolhe; só premir. Em ecrãs largos, setas que apenas deslizam. O dia selecionado é trazido para a vista ao abrir, pelo URL, pelo calendário e quando a tira volta a ser medida; nunca enquanto se percorre.
+- **Calendário:** o texto "Jump to a date" deu lugar ao mês e ano do dia selecionado com um botão de ícone (mesmo nome acessível, mesmo calendário e as limitações já registadas). Não há dica visual (tooltip): nenhum componente a suporta.
+- **Cartões:** "Show on map" nas atividades que o mapa pode desenhar (não canceladas, coordenadas válidas), com o número do marcador quando está no mapa atual. Fora do âmbito atual, o mapa passa a "Whole trip".
+- **Seleção:** partilhada entre lista e mapa, esquecida quando sai do mapa, e ao mudar de conta ou viagem. No desktop, um marcador destaca o cartão e desliza até ele (sem abrir nada nem mover o foco); em "Whole trip", um dia diferente da viagem passa a ser o selecionado; sem data ou fora das datas, o dia não muda. No estreito, o dia não muda: aparece o resumo com "Edit" e "Clear selection". Marcadores partilhados mantêm a lista de escolha.
+- **URL:** `view=map` (só no estreito tem efeito), preservado nos diálogos, nas secções da viagem e ao recarregar; sem entradas de histórico (Voltar sai da viagem). **O âmbito do mapa e a seleção são estado local**, perdidos ao recarregar.
+- **Ciclo de vida:** o painel do mapa é criado ao ser mostrado pela primeira vez e nunca remontado entre List/Map ou layouts. Escondido, não há instância MapLibre; a câmara é recordada e reposta. Voltar a mostrar cria o mapa de novo (pede o estilo outra vez; depois de uma falha, isso é uma nova tentativa). Noutra secção, o itinerário mantém o dia que tinha.
+- **Gestos:** inalterados (roda desliza a página; Ctrl + roda e dois dedos movem o mapa). **Dois dedos e telemóveis reais não foram testados.**
+- **Atribuição:** a do mapa mantém-se dentro dele; os créditos dos locais guardados ficam no fundo da secção em ambas as vistas.
+- **Limitações:** a 320 px os créditos ocupam duas linhas sobre o mapa; numa janela de ~700 px de altura, ou com a lista de atividades aberta, o painel `sticky` pode não caber todo; sem leitor de ecrã, Firefox, Safari ou dispositivos reais; sem declaração de conformidade.
+- **Validação:** frontend 92 suites, 2216 testes (2146 + 70 DOM). Chrome sem interface, MapLibre e OpenFreeMap reais, **API simulada**, no servidor de desenvolvimento e no export, de 320 a 1920 px. Sem pedidos ao Geoapify. Backend inalterado.
+- **Em aberto:** validação manual desta fase; teste possivelmente instável em `usernameChange.test.tsx`; com a cache do Jest vazia, primeiros testes de alguns ficheiros podem exceder 5 s; confirmação escrita do Geoapify, revisão de privacidade, origem não registada de nomes e moradas depois de perder o pin, PostgreSQL 17.
+
+**Por fazer:** 6.5B (nativo), 6.7 (capas), 6.8 (integração e QA).
 
 ---
 

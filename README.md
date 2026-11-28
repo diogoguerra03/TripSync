@@ -6,7 +6,7 @@ product plan and roadmap (written in Portuguese).
 > Status: in development. Accounts (Supabase authentication), trips, usernames, trip collaboration and the itinerary
 > work end to end between the app and the API. Phase 5, including the design system refinement (5.10), is closed, with
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
-> activity, and the activity form can search for places and pin them. There is no map yet. Drag and drop and real invitation email
+> activity, the activity form can search for places and pin them, and the web itinerary shows them on a map beside the list. Drag and drop and real invitation email
 > delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -102,6 +102,13 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
   map location, changing the address removes it (the form says so first). If someone else changed the location while
   you were editing, you choose whose to keep. Search results are kept in memory only. Geoapify and OpenStreetMap (and
   GeoNames where it applies) are credited with the results and with saved locations.
+- **Itinerary workspace:** on wide web screens the itinerary and the map sit side by side; on narrow ones a
+  "List" / "Map" switch (`view=map` in the address). The map shows the selected day or the whole trip, numbered in
+  itinerary order; cancelled activities are left out. "Show on map" on a card and a press on a marker select the same
+  activity. Ctrl + wheel and two fingers move the map; the wheel and one finger scroll the page. Native apps show the
+  list only.
+- **Days:** a strip that scrolls sideways (scrolling chooses nothing), the month with a calendar button above it, and
+  arrows on wide screens.
 - **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
@@ -124,7 +131,8 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
 and responsive, minimalist, and built for planning together, especially with friends. Phase 6 is **in progress**
-(architecture, a feasibility spike, location storage, place search and its UI are done; maps and photos are not). The later phases
+(architecture, a feasibility spike, location storage, place search, the web map and the itinerary workspace are done;
+native maps and photos are not). The later phases
 are **proposed and not implemented**:
 
 | Phase | Theme                     |
@@ -188,12 +196,29 @@ After Phase 6.4: backend 2822 offline and 3465 with PostgreSQL 18.1 (0 skipped);
 by the user, 2026-11-27), before the activity form was reordered. After the reordering: frontend 87 suites, 2103
 tests (2064 and 39); backend unchanged; the new layout is not manually validated yet.
 
+Phase 6.4 is closed (functionally and visually approved). One run once failed in `usernameChange.test.tsx` and was not
+reproduced (possibly flaky). After Phase 6.5A: frontend 90 suites, 2175 tests (2110 and 65); backend unchanged.
+With an empty Jest cache the first `useToast` and `confirm` tests can exceed the 5 s timeout.
+
+After Phase 6.6: frontend 92 suites, 2216 tests (2146 React Native environment, 70 web DOM); backend unchanged. The
+workspace was checked in headless Chrome against a mock API and is not manually validated yet.
+
 Still open before production: Geoapify's written confirmation and a privacy review; searched names and addresses kept
 without a recorded source once their pin is gone; PostgreSQL 17 unverified; no screen reader, Firefox, Safari or
 device testing.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
+
+## Web maps
+
+- MapLibre GL JS (`maplibre-gl`, exact version in `frontend/package.json`) with OpenFreeMap's Positron style. No key
+  and no uptime guarantee. `EXPO_PUBLIC_MAP_STYLE_URL` (https, read at build time) replaces the style.
+- MapLibre's worker cannot be bundled by Metro: `frontend/metro.config.js` copies it from the installed package into
+  `frontend/public/maplibre-gl/` on every start and export. The copy is not committed; nothing is maintained by hand.
+- The attribution inside the map is required (OpenFreeMap, OpenMapTiles, OpenStreetMap): do not hide or cover it.
+- Needs WebGL 2. The map provider receives the usual network data and which area is being viewed, never account,
+  trip or activity data.
 
 ## Icons
 
