@@ -131,9 +131,9 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
 and responsive, minimalist, and built for planning together, especially with friends. Phase 6 is **in progress**
-(architecture, a feasibility spike, location storage, place search, the web map and the itinerary workspace are done;
-native maps and photos are not). The later phases
-are **proposed and not implemented**:
+(architecture, a feasibility spike, location storage, place search, the web map and the itinerary workspace (6.6,
+visually approved) are done; native maps, photos and the final integration and QA are not). The later phases are
+**proposed and not implemented**:
 
 | Phase | Theme                     |
 | ----- | ------------------------- |
@@ -200,15 +200,41 @@ Phase 6.4 is closed (functionally and visually approved). One run once failed in
 reproduced (possibly flaky). After Phase 6.5A: frontend 90 suites, 2175 tests (2110 and 65); backend unchanged.
 With an empty Jest cache the first `useToast` and `confirm` tests can exceed the 5 s timeout.
 
-After Phase 6.6: frontend 92 suites, 2216 tests (2146 React Native environment, 70 web DOM); backend unchanged. The
-workspace was checked in headless Chrome against a mock API and is not manually validated yet.
+After Phase 6.6 (final automated baseline, 2026-11-28): frontend 92 suites, 2220 tests (2150 React Native
+environment, 70 web DOM); typecheck, lint, formatting and web export clean. The backend was not changed or run in this
+phase; its last validated results are 2822 offline and 3465 with PostgreSQL 18.1 (0 skipped).
 
-Still open before production: Geoapify's written confirmation and a privacy review; searched names and addresses kept
-without a recorded source once their pin is gone; PostgreSQL 17 unverified; no screen reader, Firefox, Safari or
-device testing.
+Phase 6.6 is visually approved. Its browser checks ran in headless Chrome against a mock API; functional behaviour on
+real devices, touch gestures, screen readers, Firefox and Safari has not been manually validated.
+
+**Unresolved:** in the temporary browser script (not part of the repository), the `failure 360` scenario (map style
+fails to load at 360 px, then switch to List) reports `usable:false`. The build from before the compact layout reports
+the same. The cause is not confirmed.
+
+Still open before production:
+
+- Geoapify's written confirmation, and a licence check for the map data and tiles (OpenFreeMap has no uptime
+  guarantee).
+- A privacy review: search text goes to Geoapify, and the tile provider sees network data and the area viewed.
+- Real-device validation, including touch gestures (two-finger map movement, swiping the day strip).
+- Screen reader, Firefox and Safari testing; no accessibility conformance claim is made.
+- PostgreSQL 17 unverified; searched names and addresses are kept without a recorded source once their pin is gone.
+
+The full list of technical debt and production requirements is in section 15 of `PLAN.md`.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
+
+## Trip workspace
+
+- Overview, Itinerary and Members share one compact header (back arrow, trip name, destination, trip menu) and tab row,
+  which stay in place when switching. Overview and Members are centred at up to 1120 px; the itinerary beside its map
+  uses the available width (up to 1920 px).
+- Days are chosen in a horizontal strip (swipe or scroll; arrows on wide screens only) or from the calendar icon beside
+  the month and year, which replaces the former "Jump to a date" text.
+- Web, wide: list (about 40%) and map side by side once the section is at least 900 px wide (a window of about 1211 px
+  with a space-taking scrollbar), with the map staying on screen while the list scrolls. Web, narrow: a List/Map switch.
+  Native apps show the list only.
 
 ## Web maps
 

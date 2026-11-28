@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A concluídas; 6.6 à espera de aprovação)
+### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A e 6.6 concluídas; faltam 6.5B, 6.7 e 6.8)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -585,12 +585,15 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 - O utilizador confirmou visualmente, com dados reais e num browser com largura de telemóvel: mapa real, marcadores numerados, atribuição visível e várias atividades no mapa. **Os restantes passos de QA manual da 6.5A não foram confirmados.**
 
-**6.6 — Espaço de trabalho itinerário e mapa (implementada; à espera de aprovação visual e funcional)**
+**6.6 — Espaço de trabalho itinerário e mapa (implementada; aprovada visualmente em 2026-11-28)**
 
-- **Desktop:** quando a própria secção mede pelo menos **900 px** (janela a partir de ~1196 px, com a barra lateral), itinerário à esquerda (~43%) e mapa à direita (~57%). A tira de dias encabeça a coluna do itinerário, para o mapa começar no topo. O mapa fica `sticky` enquanto a lista desliza. Altura pela janela (360 a 640 px).
-- **Estreito (Web):** "List" (omissão) ou "Map". Em Map: tira de dias, âmbito, mapa (280 a 520 px, para os créditos ficarem acima da barra de separadores), resumo da seleção, "Activities on the map" e "Show all places"; o itinerário completo não se repete. Mudar para Map desliza a página até lá.
-- **Nativo:** continua só com a lista (sem opção de mapa nem ação nos cartões); recebe a nova tira de dias.
-- **Tira de dias:** todos os dias (até 366, sem virtualização: cerca de 1 s a abrir uma viagem de um ano no Chrome sem interface) num `ScrollView` horizontal, com parte do dia seguinte visível. Deslizar não escolhe; só premir. Em ecrãs largos, setas que apenas deslizam. O dia selecionado é trazido para a vista ao abrir, pelo URL, pelo calendário e quando a tira volta a ser medida; nunca enquanto se percorre.
+- **Cabeçalho e navegação partilhados:** seta para "My Trips" ao lado do título (substitui a linha de breadcrumb), destino por baixo e menu da viagem à direita, com menos espaço vertical. O cabeçalho e os separadores usam a mesma largura fluida (até 1920 px) em Overview, Itinerary e Members e não mudam de posição ao trocar de secção. O destino aparece nas três (em Overview repete-se no resumo, aceite). Na Web, o espaço da barra de deslize fica sempre reservado.
+- **Larguras:** Overview e Members mantêm o máximo de 1120 px, centrados; o itinerário com mapa ocupa a largura fluida. No nativo, o itinerário mantém os 1120 px.
+- **Barra do itinerário:** na vista dividida, a contagem total e "Reload itinerary" ficam à direita na linha dos separadores, sem os deslocar; no estreito da Web, partilham a linha com "List"/"Map"; no nativo têm linha própria.
+- **Desktop:** quando a própria secção mede pelo menos **900 px**, itinerário à esquerda (40%, entre 360 e 600 px) e mapa à direita (o resto). Com a barra lateral e o espaço da barra de deslize reservado (15 px no Chrome de teste), isso é uma janela a partir de ~1211 px; onde a barra de deslize não ocupa espaço, ~1196 px. A tira de dias encabeça a coluna do itinerário. O mapa fica `sticky`; a altura segue a janela (360 a 960 px) e o painel, se for mais alto do que a janela, desliza por si.
+- **Estreito (Web):** "List" (omissão) ou "Map". Em Map: tira de dias, âmbito, mapa (280 a 520 px), resumo da seleção, "Activities on the map" e "Show all places"; o itinerário completo não se repete. Mudar para Map desliza a página até lá.
+- **Nativo:** continua só com a lista (sem opção de mapa nem ação nos cartões); recebe o cabeçalho compacto e a nova tira de dias. Não validado em dispositivo.
+- **Navegação horizontal por dias:** todos os dias (até 366, sem virtualização: cerca de 1 s a abrir uma viagem de um ano no Chrome sem interface) num `ScrollView` horizontal, com parte do dia seguinte visível. Deslizar não escolhe; só premir. Em ecrãs largos, setas que apenas deslizam; no telemóvel, sem setas. O dia selecionado é trazido para a vista ao abrir, pelo URL, pelo calendário e quando a tira volta a ser medida; nunca enquanto se percorre.
 - **Calendário:** o texto "Jump to a date" deu lugar ao mês e ano do dia selecionado com um botão de ícone (mesmo nome acessível, mesmo calendário e as limitações já registadas). Não há dica visual (tooltip): nenhum componente a suporta.
 - **Cartões:** "Show on map" nas atividades que o mapa pode desenhar (não canceladas, coordenadas válidas), com o número do marcador quando está no mapa atual. Fora do âmbito atual, o mapa passa a "Whole trip".
 - **Seleção:** partilhada entre lista e mapa, esquecida quando sai do mapa, e ao mudar de conta ou viagem. No desktop, um marcador destaca o cartão e desliza até ele (sem abrir nada nem mover o foco); em "Whole trip", um dia diferente da viagem passa a ser o selecionado; sem data ou fora das datas, o dia não muda. No estreito, o dia não muda: aparece o resumo com "Edit" e "Clear selection". Marcadores partilhados mantêm a lista de escolha.
@@ -598,9 +601,11 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Ciclo de vida:** o painel do mapa é criado ao ser mostrado pela primeira vez e nunca remontado entre List/Map ou layouts. Escondido, não há instância MapLibre; a câmara é recordada e reposta. Voltar a mostrar cria o mapa de novo (pede o estilo outra vez; depois de uma falha, isso é uma nova tentativa). Noutra secção, o itinerário mantém o dia que tinha.
 - **Gestos:** inalterados (roda desliza a página; Ctrl + roda e dois dedos movem o mapa). **Dois dedos e telemóveis reais não foram testados.**
 - **Atribuição:** a do mapa mantém-se dentro dele; os créditos dos locais guardados ficam no fundo da secção em ambas as vistas.
-- **Limitações:** a 320 px os créditos ocupam duas linhas sobre o mapa; numa janela de ~700 px de altura, ou com a lista de atividades aberta, o painel `sticky` pode não caber todo; sem leitor de ecrã, Firefox, Safari ou dispositivos reais; sem declaração de conformidade.
-- **Validação:** frontend 92 suites, 2216 testes (2146 + 70 DOM). Chrome sem interface, MapLibre e OpenFreeMap reais, **API simulada**, no servidor de desenvolvimento e no export, de 320 a 1920 px. Sem pedidos ao Geoapify. Backend inalterado.
-- **Em aberto:** validação manual desta fase; teste possivelmente instável em `usernameChange.test.tsx`; com a cache do Jest vazia, primeiros testes de alguns ficheiros podem exceder 5 s; confirmação escrita do Geoapify, revisão de privacidade, origem não registada de nomes e moradas depois de perder o pin, PostgreSQL 17.
+- **Aprovação:** o utilizador aprovou visualmente o layout compacto e a estabilidade da navegação, e aceitou os compromissos acima (incluindo, em janelas largas, o cabeçalho à esquerda com o conteúdo de Overview e Members centrado). **Não foi confirmada validação manual funcional, nativa, em dispositivos reais, de gestos, com leitor de ecrã, em Firefox ou Safari.**
+- **Limitações:** a 320 px os créditos ocupam duas linhas sobre o mapa; a 1280×720, o aviso de atividades sem local (e, com uma seleção, parte dos botões por baixo do mapa) só aparece depois de deslizar; em janelas estreitas e muito baixas (853×480, 640×360) é preciso deslizar para ver os créditos do mapa; ao passar, já deslizado, para uma secção muito mais curta, a página pode subir; o zoom do browser só foi aproximado com janelas menores; sem declaração de conformidade.
+- **Validação automática (referência final):** frontend 92 suites, 2220 testes (2150 no ambiente React Native, 70 DOM na Web); typecheck, lint, formatação e export Web sem erros. Backend inalterado e não executado nesta fase: últimas execuções validadas, 2822 offline e 3465 com PostgreSQL 18.1 (0 ignorados). Chrome sem interface, MapLibre e OpenFreeMap reais, **API simulada**, de 320 a 1920 px. Sem pedidos ao Geoapify.
+- **Resultado por resolver no script de browser:** o cenário `failure 360` (falha ao carregar o estilo do mapa, a 360 px, e passagem para "List") devolve `usable:false`: o botão de ações da atividade esperada não foi dado como visível. A recuperação do mapa no mesmo cenário funciona e o cenário a 1280 px devolve `usable:true`. O mesmo resultado surge com o build anterior ao layout compacto. **A causa não está confirmada** (script ou aplicação); investigar e verificar à mão. O script é temporário e não está no repositório.
+- **Em aberto:** o `failure 360` acima; validação em dispositivos reais e de gestos; teste possivelmente instável em `usernameChange.test.tsx`; com a cache do Jest vazia, primeiros testes de alguns ficheiros podem exceder 5 s; confirmação escrita do Geoapify, licenças, revisão de privacidade, origem não registada de nomes e moradas depois de perder o pin, PostgreSQL 17.
 
 **Por fazer:** 6.5B (nativo), 6.7 (capas), 6.8 (integração e QA).
 
@@ -864,7 +869,7 @@ O **TripSync v1.0** estará pronto para o portefólio quando:
 
 ---
 
-## 15. Limitações e dívida técnica (revisão da Fase 5.9, atualizada no fecho da Fase 5)
+## 15. Limitações e dívida técnica (revisão da Fase 5.9, atualizada no fecho da Fase 5 e da 6.6)
 
 Lista única e priorizada, verificada contra o código na 5.9. As secções por fase (6) guardam o contexto de cada decisão. Estar listado não implica implementar já.
 
@@ -881,6 +886,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 9. **Publicação:** não há Dockerfile, deployment nem documentação OpenAPI.
 10. **Geoapify (antes de uso comercial):** a permissão de guardar resultados está nas páginas do produto e não nos termos, e as "limitações" do uso comercial no plano gratuito não estão definidas. Obter confirmação escrita (armazenamento, limitações, estabilidade do `place_id`). GDPR e acordos de tratamento de dados dos fornecedores não foram analisados.
 11. **Atribuição dos dados de localização:** mostrar a atribuição de cada fonte (OpenStreetMap, GeoNames) e do mapa onde os dados aparecerem.
+12. **Mapa Web antes de produção:** revisão de privacidade do fornecedor de tiles (recebe os dados normais de rede e a zona vista), confirmação das licenças e condições do OpenFreeMap (sem SLA), do OpenMapTiles e do OpenStreetMap, e validação em dispositivos reais, incluindo gestos (dois dedos, deslizar a tira de dias).
 
 ### Melhorias de produto
 
@@ -900,6 +906,8 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Voltar a entrar sem passar por um "Aceitar" confirmado nesta app (outro dispositivo ou separador, ou uma resposta de aceitação perdida) pode ainda mostrar o "Trip not found" guardado até à nova leitura e, na secção Members, o aviso de viagem inacessível. Passa após uma leitura com êxito. O mesmo pode acontecer, numa janela muito estreita, se uma leitura iniciada antes de aceitar responder `404` depois.
 - Os testes de corrida entre escritas de atividades e saída/remoção de membros simulam a remoção em SQL em vez de chamar os endpoints.
 - Com a cache do Jest vazia, o primeiro teste de alguns ficheiros (`ToastProvider`, `AlertProvider`) pode passar o limite de 5 s; acontece também sem a 5.10C e passa na execução seguinte.
+- Script de browser da 6.6: `failure 360` devolve `usable:false`, causa não confirmada (ver 6.6, secção 6).
+- Teste possivelmente instável em `usernameChange.test.tsx` (uma falha única, não reproduzida).
 - Aviso do Jest sobre um worker que não termina. Causa provável, não confirmada: `logoutNavigation.test.tsx` não limpa o `QueryClient`.
 - O filtro de formulários está desligado (5.9): um endpoint futuro que aceite formulários em `PUT`/`PATCH`/`DELETE` tem de tratar o corpo explicitamente.
 
