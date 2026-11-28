@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A e 6.6 concluídas; faltam 6.5B, 6.7 e 6.8)
+### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A e 6.6 concluídas; 6.7B à espera de aprovação; faltam 6.5B, 6.7C e 6.8)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -488,7 +488,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - Localização opcional diretamente em `activities`: sem catálogo partilhado de locais e sem PostGIS. Atividades manuais continuam a ser totalmente suportadas; locais repetidos numa viagem são permitidos.
 - As coordenadas enviadas pelo cliente são validadas, não confirmadas junto do fornecedor.
 - Mapa: por omissão o dia selecionado, com opção futura "viagem inteira"; atividades canceladas ficam no itinerário mas fora do mapa.
-- Capas de destino via Unsplash (planeado, sujeito a confirmar licenças); fotografias de locais adiadas.
+- Capas de destino via Unsplash (backend na 6.7B; interface na 6.7C); fotografias de locais adiadas.
 - Orçamento para fornecedores: zero.
 
 **Resultados do spike de viabilidade (6.1B; código descartável, fora do repositório)**
@@ -607,7 +607,24 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 - **Resultado por resolver no script de browser:** o cenário `failure 360` (falha ao carregar o estilo do mapa, a 360 px, e passagem para "List") devolve `usable:false`: o botão de ações da atividade esperada não foi dado como visível. A recuperação do mapa no mesmo cenário funciona e o cenário a 1280 px devolve `usable:true`. O mesmo resultado surge com o build anterior ao layout compacto. **A causa não está confirmada** (script ou aplicação); investigar e verificar à mão. O script é temporário e não está no repositório.
 - **Em aberto:** o `failure 360` acima; validação em dispositivos reais e de gestos; teste possivelmente instável em `usernameChange.test.tsx`; com a cache do Jest vazia, primeiros testes de alguns ficheiros podem exceder 5 s; confirmação escrita do Geoapify, licenças, revisão de privacidade, origem não registada de nomes e moradas depois de perder o pin, PostgreSQL 17.
 
-**Por fazer:** 6.5B (nativo), 6.7 (capas), 6.8 (integração e QA).
+**6.7A — Arquitetura das capas (aprovada).** Unsplash como fornecedor inicial (orçamento zero, modo Demo), só a chave de acesso (sem Secret Key nem OAuth). Capa opcional por viagem, escolhida só pelo dono e vista por todos os membros; mudar o destino ou transferir a propriedade mantém-na. Pesquisa explícita, pré-preenchida com a cidade e o país. Sem upload de fotografias, sem fotografias de atividades.
+
+**6.7B — Backend das capas (implementada; à espera de aprovação; sem interface)**
+
+- **V11** (`add_trip_cover`), aditiva, em `trips`: `cover_provider`, `cover_photo_id`, `cover_image_url`, `cover_photographer_name`, `cover_photographer_url`, `cover_photo_url`, `cover_alt_text` (a única opcional). CHECKs: tudo ou nada (`num_nulls`), só `UNSPLASH`, textos não vazios e prefixos `https://` dos hosts esperados (rede de segurança; a validação é na aplicação). Sem índices, binários nem respostas do fornecedor.
+- **Contratos (só o dono):** `POST /trips/{id}/cover/search` `{query (2..100), page (1..5)}` → `{items, page, totalPages}`; `PUT /trips/{id}/cover` `{photoId}` → viagem; `DELETE /trips/{id}/cover` → viagem. Todas as respostas de viagem passam a ter `cover` (nulo ou `{provider, photoId, imageUrl, altText, photographerName, photographerUrl, photoUrl, providerUrl}`). Membro: 403; estranho ou removido: 404; `409 cover_photo_unavailable`, `429 cover_search_throttled`, `503 cover_search_quota_exhausted` / `cover_busy` / `cover_unavailable`. Ler viagens nunca contacta o Unsplash; remover não precisa de chave.
+- **Fornecedor:** endereço fixo `api.unsplash.com`, `Authorization: Client-ID`, `Accept-Version: v1`, `orientation=landscape`, `content_filter=high`, 12 por página, 2 s de ligação e 4 s no total, 512 KiB, sem redirecionamentos nem repetições. Só se aceitam URLs HTTPS com o host exato (`images.unsplash.com`, `unsplash.com`; o `download_location` tem de ser `api.unsplash.com/photos/{id}/download`). Do cliente só se aceita o identificador da fotografia.
+- **Escolha:** verifica o dono; se já é a capa, responde sem pedidos; reserva 2 pedidos; resolve a fotografia sem transação nem bloqueios; bloqueia a viagem, volta a verificar o dono e a capa, grava; só depois do commit, e só se mudou, envia o evento de download. Escolhas diferentes em simultâneo: ganha a última.
+- **Quota (em memória, por instância; não é um teto garantido):** 45 pedidos por hora (as pesquisas param aos 41), 20 por utilizador por hora e 8 por minuto, 2 operações em simultâneo; pedidos reservados e não feitos são devolvidos; `X-Ratelimit-Remaining` baixo é respeitado durante uma hora ou até nova resposta (o Unsplash não documenta quando repõe).
+- **Evento de download (limitação aceite só para o protótipo local):** uma única tentativa. Se falhar, a capa fica gravada, a resposta é de sucesso e fica um aviso no log; **o evento perde-se** (sem repetição nem registo para reenvio). Perde-se também se o processo terminar entre o commit e o pedido, ou se o resultado do commit for incerto. Escolher a mesma fotografia de novo não o reenvia.
+- **Atribuição (obrigatória na 6.7C):** onde quer que a fotografia apareça (incluindo cartões e resultados), o fotógrafo com ligação ao perfil e o Unsplash, com as ligações já devolvidas pela API (`utm_source=tripsync&utm_medium=referral`). A imagem é mostrada a partir do URL do Unsplash (hotlink), acrescentando parâmetros de tamanho sem retirar os existentes (`ixid`).
+- **Credencial:** `UNSPLASH_ACCESS_KEY` só no backend; sem ela a aplicação arranca. Os testes anulam-na.
+- **Não confirmado:** nenhuma fonte oficial documenta como identificar fotografias Unsplash+ nem se a API pública as devolve; não há regra de deteção, só a lista de hosts. Os formatos de resposta vêm da documentação: **nenhum pedido real foi feito**; confirmar num teste pequeno, a aprovar, antes de o frontend depender do contrato.
+- **Antes de qualquer lançamento público:** política de privacidade publicada (exigida pelos termos da API; o Unsplash vê o IP de quem carrega as imagens); revisão de licenças; confirmação escrita sobre guardar os metadados; entrega fiável do evento de download e tratamento de respostas ambíguas; aprovação "Production" do Unsplash (a Demo tem 50 pedidos por hora).
+- **Validação:** backend 2997 offline e 3671 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; fornecedor simulado e servidor HTTP local; PostgreSQL 17 por verificar. Frontend inalterado e não executado (última referência 2220). Revisões independentes do código e dos testes, com as correções feitas.
+- **Deploy:** backend (V11) antes do frontend. Clientes antigos ignoram `cover`. Validar os CHECKs percorre `trips` com a tabela bloqueada.
+
+**Por fazer:** 6.5B (nativo), 6.7C (interface das capas), 6.8 (integração e QA).
 
 ---
 
@@ -629,6 +646,9 @@ GET    /trips/{tripId}/members
 DELETE /trips/{tripId}/members/{userId}
 POST   /trips/{tripId}/leave
 POST   /trips/{tripId}/ownership
+POST   /trips/{tripId}/cover/search
+PUT    /trips/{tripId}/cover
+DELETE /trips/{tripId}/cover
 POST   /trips/{tripId}/invitations
 GET    /trips/{tripId}/invitations
 DELETE /trips/{tripId}/invitations/{invitationId}
@@ -886,7 +906,8 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 9. **Publicação:** não há Dockerfile, deployment nem documentação OpenAPI.
 10. **Geoapify (antes de uso comercial):** a permissão de guardar resultados está nas páginas do produto e não nos termos, e as "limitações" do uso comercial no plano gratuito não estão definidas. Obter confirmação escrita (armazenamento, limitações, estabilidade do `place_id`). GDPR e acordos de tratamento de dados dos fornecedores não foram analisados.
 11. **Atribuição dos dados de localização:** mostrar a atribuição de cada fonte (OpenStreetMap, GeoNames) e do mapa onde os dados aparecerem.
-12. **Mapa Web antes de produção:** revisão de privacidade do fornecedor de tiles (recebe os dados normais de rede e a zona vista), confirmação das licenças e condições do OpenFreeMap (sem SLA), do OpenMapTiles e do OpenStreetMap, e validação em dispositivos reais, incluindo gestos (dois dedos, deslizar a tira de dias).
+12. **Capas (Unsplash), antes de um lançamento público:** política de privacidade publicada, revisão de licenças, confirmação escrita sobre guardar metadados, entrega fiável do evento de download e aprovação "Production" (ver 6.7B, secção 6).
+13. **Mapa Web antes de produção:** revisão de privacidade do fornecedor de tiles (recebe os dados normais de rede e a zona vista), confirmação das licenças e condições do OpenFreeMap (sem SLA), do OpenMapTiles e do OpenStreetMap, e validação em dispositivos reais, incluindo gestos (dois dedos, deslizar a tira de dias).
 
 ### Melhorias de produto
 
@@ -908,6 +929,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Com a cache do Jest vazia, o primeiro teste de alguns ficheiros (`ToastProvider`, `AlertProvider`) pode passar o limite de 5 s; acontece também sem a 5.10C e passa na execução seguinte.
 - Script de browser da 6.6: `failure 360` devolve `usable:false`, causa não confirmada (ver 6.6, secção 6).
 - Teste possivelmente instável em `usernameChange.test.tsx` (uma falha única, não reproduzida).
+- Capas (6.7B): o evento de download do Unsplash pode perder-se (uma tentativa, sem repetição) e os contadores de quota são em memória; ver 6.7B, secção 6.
 - Aviso do Jest sobre um worker que não termina. Causa provável, não confirmada: `logoutNavigation.test.tsx` não limpa o `QueryClient`.
 - O filtro de formulários está desligado (5.9): um endpoint futuro que aceite formulários em `PUT`/`PATCH`/`DELETE` tem de tratar o corpo explicitamente.
 

@@ -204,6 +204,9 @@ After Phase 6.6 (final automated baseline, 2026-11-28): frontend 92 suites, 2220
 environment, 70 web DOM); typecheck, lint, formatting and web export clean. The backend was not changed or run in this
 phase; its last validated results are 2822 offline and 3465 with PostgreSQL 18.1 (0 skipped).
 
+After the Phase 6.7B backend (awaiting approval): backend 2997 offline and 3671 with PostgreSQL 18.1 (0 skipped);
+frontend unchanged and not rerun.
+
 Phase 6.6 is visually approved. Its browser checks ran in headless Chrome against a mock API; functional behaviour on
 real devices, touch gestures, screen readers, Firefox and Safari has not been manually validated.
 
@@ -277,6 +280,18 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   They are in memory per instance, reset on restart, and are not a spending cap. Tests never see the key
   (`backend/src/test/resources/config/application.properties`). Before commercial use, get Geoapify's written
   confirmation on storing results and review privacy: what is searched for is sent to Geoapify.
+- Trip cover photos (`tripsync.unsplash.*`, Phase 6.7B, backend only so far): `UNSPLASH_ACCESS_KEY` is the Unsplash
+  **Access Key**, a backend secret (no Secret Key or OAuth). Without it the application starts, saved covers are still
+  served and can be removed, and search and choosing answer `503 cover_unavailable`. Owner only:
+  `POST /api/v1/trips/{id}/cover/search` `{query, page}`, `PUT /api/v1/trips/{id}/cover` `{photoId}`,
+  `DELETE /api/v1/trips/{id}/cover`; every trip response carries `cover` (or null). Limits on requests to Unsplash,
+  per rolling hour or minute: 45 in all (searches stop at 41), 20 per user per hour and 8 per minute, 2 operations at
+  once; choosing costs two requests. They are in memory per instance, reset on restart, and are not a guaranteed cap
+  (the Demo limit is 50 an hour). Choosing a cover sends Unsplash's download event once, after saving; if that fails the
+  cover stays and the event is lost. Wherever a photo is shown it must credit the photographer and Unsplash with the
+  links the API returns, and be loaded from the Unsplash URL. Tests never see the key. No real Unsplash request has been
+  made yet. Before any public release: a published privacy policy, a licensing review, written confirmation on storing
+  photo metadata, reliable download-event delivery and Unsplash Production approval.
 - Outbound HTTP: `main` sets `jdk.httpclient.redirects.retrylimit=1`, because the JDK client otherwise sends a GET
   again by itself when a connection closes before any answer. Set it yourself if you start the application any other way.
 - Username throttle (`tripsync.username.throttle.*` in the same file): `per-user-per-minute` (20),
@@ -297,6 +312,7 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   without username invitations also loses the cleanup of duplicate invitations on accept.
 - Migration V8 (membership departures) is additive. Update all backend instances together: older ones remove members
   without recording the departure and accept invitations without checking it.
+- Migration V11 (trip cover) is additive. Deploy the backend before a frontend that offers covers.
 - Migration V10 (activity location) is additive. Deploy the backend **before** any frontend that sends `place`: an
   older backend ignores it without an error, and an older instance that changes an address leaves the old location
   behind, so none should still be running by then.
