@@ -281,8 +281,8 @@ describe('overview', () => {
     expect(summary.getByText('7 days · 6 nights')).toBeTruthy();
     expect(summary.getByText('Upcoming')).toBeTruthy();
     expect(summary.getByText('3 members')).toBeTruthy();
-    // Not repeated by the header or another card.
-    expect(screen.getAllByText('Lisbon, Portugal')).toHaveLength(1);
+    // The destination is also under the title, on every section; no other card repeats it.
+    expect(screen.getAllByText('Lisbon, Portugal')).toHaveLength(2);
     expect(screen.getAllByText('12 Mar - 18 Mar 2099')).toHaveLength(1);
     expect(screen.getByText('Plan your trip day by day')).toBeTruthy();
     // Enabled, the links carry their address (held ones must not: see the transfer test).

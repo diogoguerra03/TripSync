@@ -26,11 +26,11 @@ import { useAlert, useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { LoadError } from '@/components/LoadError';
 import { Screen } from '@/components/Screen';
-import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { parseView, type ItineraryView } from '@/features/itinerary/hrefs';
 import { ItinerarySection } from '@/features/itinerary/ItinerarySection';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
+import { mapSupported } from '@/features/maps/TripMap';
 import { MembersSection } from '@/features/members/MembersSection';
 import {
   describeLeaveError,
@@ -44,7 +44,15 @@ import {
   LEFT_MESSAGE,
 } from '@/features/members/messages';
 import { useCollaboration } from '@/features/members/useCollaboration';
-import { colors, focusRing, MIN_TOUCH, radii, spacing } from '@/theme';
+import {
+  colors,
+  DISABLED_OPACITY,
+  focusRing,
+  MAX_CONTENT_WIDTH,
+  MIN_TOUCH,
+  radii,
+  spacing,
+} from '@/theme';
 
 import { isTripOwner, mapTripDetails } from './mapTrip';
 import { parseSection, SECTIONS, type Section } from './sections';
@@ -55,6 +63,9 @@ import { useLeaveTrip } from './useLeaveTrip';
 import { useTrip } from './useTrip';
 
 const editHref = (id: string) => `/trips/${encodeURIComponent(id)}/edit` as const;
+
+/** Between the parts of a dense `Screen`. */
+const PAGE_GAP = spacing.md;
 
 /** A toast is a courtesy: if it cannot be shown, what it accompanies (a state, a navigation) still happens. */
 function safely(action: () => unknown) {
@@ -68,10 +79,10 @@ function safely(action: () => unknown) {
 /** "Back to My Trips" always means My Trips, not whichever page the history happens to hold. */
 const backToList = () => router.navigate('/');
 
-/** "My Trips / Trip name": the way back, and where this page sits. */
-function Breadcrumb({ name, disabled }: { name?: string; disabled?: boolean }) {
+/** The way back to My Trips, beside the trip's name. */
+function BackToTrips({ disabled }: { disabled?: boolean }) {
   const [focused, setFocused] = useState(false);
-  const crumb = (
+  const back = (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel="My Trips"
@@ -82,36 +93,24 @@ function Breadcrumb({ name, disabled }: { name?: string; disabled?: boolean }) {
       onBlur={() => setFocused(false)}
       // Link's Slot needs a plain style object (no array/function) on its child.
       style={StyleSheet.flatten([
-        styles.crumbLink,
-        focused && Platform.OS !== 'web' && styles.crumbFocused,
+        styles.backLink,
+        disabled && styles.backDisabled,
+        focused && Platform.OS !== 'web' && styles.backFocused,
       ])}
     >
-      <Icon name="chevron-back" color={colors.primary} size={18} />
-      <Text variant="label" color="primary">
-        My Trips
-      </Text>
+      <Icon name="chevron-back" color={colors.primary} size={24} />
     </Pressable>
   );
   return (
-    <View role="navigation" aria-label="Breadcrumb" style={styles.breadcrumb}>
+    <View role="navigation" aria-label="Breadcrumb">
       {/* No Link while disabled: on the web its `href` would still be followed (a page load). */}
       {disabled ? (
-        crumb
+        back
       ) : (
         <Link href="/" asChild>
-          {crumb}
+          {back}
         </Link>
       )}
-      {name ? (
-        <>
-          <Text color="muted" aria-hidden>
-            /
-          </Text>
-          <Text variant="label" numberOfLines={1} aria-current="page" style={styles.crumbCurrent}>
-            {name}
-          </Text>
-        </>
-      ) : null}
     </View>
   );
 }
@@ -433,7 +432,6 @@ function TripDetailsPage({
   });
 
   let body: ReactNode;
-  let name: string | undefined;
   /** The header's menu: only beside a trip that is shown. */
   let actions: ReactNode;
   if (result.isLoading) {
@@ -458,7 +456,6 @@ function TripDetailsPage({
       </LoadError>
     );
   } else {
-    name = trip.name;
     const pending = del.status === 'unknown' || del.status === 'accessible';
     actions = gone ? null : (
       <TripActionsMenu
@@ -529,7 +526,7 @@ function TripDetailsPage({
         {visited.overview ? (
           <View
             {...panelProps('overview')}
-            style={section === 'overview' ? styles.section : styles.hidden}
+            style={section === 'overview' ? [styles.section, styles.contained] : styles.hidden}
           >
             <TripOverview
               trip={trip}
@@ -543,9 +540,15 @@ function TripDetailsPage({
         {visited.itinerary ? (
           <View
             {...panelProps('itinerary')}
-            style={section === 'itinerary' ? styles.section : styles.hidden}
+            style={
+              section === 'itinerary'
+                ? // Only beside a map has the itinerary a use for the whole page.
+                  [styles.section, !mapSupported && styles.contained]
+                : styles.hidden
+            }
           >
             <ItinerarySection
+              toolbarGap={PAGE_GAP}
               tripId={trip.id}
               startDate={trip.startDate}
               endDate={trip.endDate}
@@ -557,7 +560,7 @@ function TripDetailsPage({
         {visited.members ? (
           <View
             {...panelProps('members')}
-            style={section === 'members' ? styles.section : styles.hidden}
+            style={section === 'members' ? [styles.section, styles.contained] : styles.hidden}
           >
             <MembersSection
               tripId={trip.id}
@@ -573,12 +576,14 @@ function TripDetailsPage({
 
   return (
     <Screen
-      eyebrow={<Breadcrumb name={name} disabled={busy} />}
+      dense
+      // The header and the section tabs are the same on every section, and so is where they are:
+      // each section narrows itself.
+      width="workspace"
+      stableScrollbar
+      leading={<BackToTrips disabled={busy} />}
       title={trip ? trip.name : 'Trip details'}
-      // The Overview says where the trip goes in its summary: once is enough.
-      subtitle={
-        trip && section !== 'overview' ? `${trip.destinationCity}, ${trip.country}` : undefined
-      }
+      subtitle={trip ? `${trip.destinationCity}, ${trip.country}` : undefined}
       action={actions}
     >
       {body}
@@ -587,19 +592,20 @@ function TripDetailsPage({
 }
 
 const styles = StyleSheet.create({
-  breadcrumb: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: MIN_TOUCH },
-  crumbLink: {
-    minHeight: MIN_TOUCH,
+  backLink: {
+    width: MIN_TOUCH,
+    height: MIN_TOUCH,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
-    paddingRight: spacing.sm,
-    borderRadius: radii.md,
+    justifyContent: 'center',
+    borderRadius: radii.pill,
     cursor: 'pointer',
   },
-  crumbFocused: focusRing,
-  crumbCurrent: { flexShrink: 1 },
+  backDisabled: { opacity: DISABLED_OPACITY, cursor: 'auto' },
+  backFocused: focusRing,
   // The same gap as the page's own, so wrapping a section changes nothing in how it looks.
   section: { gap: spacing.xl },
+  // A section that is read rather than worked in: the usual column, in the middle of the page.
+  contained: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' },
   hidden: { display: 'none' },
 });

@@ -9,7 +9,7 @@ import {
 } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import { act } from 'react';
-import { Platform, Text, TextInput } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput } from 'react-native';
 
 import {
   createActivity,
@@ -37,6 +37,8 @@ import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { DISMISS_FALLBACK_MS } from '@/components/menu/AnchoredOverlay';
 import { afterAccepted } from '@/features/invitations/invitationCache';
 import { dropFromList } from '@/features/trips/tripCache';
+
+import { MAX_CONTENT_WIDTH, WORKSPACE_MAX_WIDTH } from '@/theme';
 
 import * as hrefs from './hrefs';
 import { dropItinerary, itineraryKeys } from './itineraryCache';
@@ -2554,6 +2556,64 @@ describe('itinerary workspace: list and map', () => {
     expect(screen.getByRole('radio', { name: 'Whole trip', checked: true })).toBeTruthy();
     expect(selected()).toBe('breakfast');
     expect(mockMapMounts).toBe(1);
+  });
+
+  /** The toolbar: the nearest ancestor of the reload button that is laid out as one row. */
+  const toolbar = () => {
+    let node = screen.getByRole('button', { name: 'Reload itinerary' }).parent!;
+    while (StyleSheet.flatten(node.props.style)?.flexWrap !== 'wrap') node = node.parent!;
+    return StyleSheet.flatten(node.props.style);
+  };
+  const widthOf = (match: (props: Record<string, unknown>) => boolean) =>
+    StyleSheet.flatten(screen.container.queryAll((node) => match(node.props))[0].props.style)
+      .maxWidth;
+  const pageWidth = () => widthOf((props) => props.role === 'main');
+  const sectionWidth = (name: string) => {
+    const id = screen.getByRole('tab', { name }).props['aria-controls'];
+    return widthOf((props) => props.id === id);
+  };
+
+  it('puts the toolbar beside the section tabs only where list and map are side by side', async () => {
+    await split();
+    expect(toolbar()).toMatchObject({ position: 'absolute', bottom: '100%', marginBottom: 12 });
+    expect(screen.getByText('6 activities')).toBeTruthy();
+    const reads = listMock.mock.calls.length;
+    await fireEvent.press(screen.getByRole('button', { name: 'Reload itinerary' }));
+    await waitFor(() => expect(listMock).toHaveBeenCalledTimes(reads + 1));
+    await room(NARROW);
+    expect(toolbar().position).toBeUndefined();
+  });
+
+  it('shares one row between the view switch, the count and reload where there is room for one', async () => {
+    await narrow();
+    expect(toolbar().position).toBeUndefined();
+    expect(screen.getByText('6 activities')).toBeTruthy();
+    expect(screen.queryByText(/in this trip/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Map' })).toBeTruthy();
+  });
+
+  it('keeps one page width and header on every section, and widens only the itinerary', async () => {
+    await split();
+    const widths: Record<string, unknown> = { Itinerary: sectionWidth('Itinerary') };
+    for (const name of ['Overview', 'Members', 'Itinerary']) {
+      await fireEvent.press(screen.getByRole('tab', { name }));
+      expect(pageWidth()).toBe(WORKSPACE_MAX_WIDTH);
+      // The destination under the title, so that the tabs stay at one height.
+      expect(screen.getAllByText('Lisbon, Portugal').length).toBeGreaterThan(0);
+      widths[name] = sectionWidth(name);
+    }
+    expect(widths).toEqual({
+      Overview: MAX_CONTENT_WIDTH,
+      Members: MAX_CONTENT_WIDTH,
+      Itinerary: undefined,
+    });
+  });
+
+  it('keeps the itinerary to the usual width where there is no map renderer', async () => {
+    mockMapSupported = false;
+    await openAt(SPLIT);
+    expect(sectionWidth('Itinerary')).toBe(MAX_CONTENT_WIDTH);
+    expect(screen.getByText('6 activities in this trip')).toBeTruthy();
   });
 
   it('keeps the list only where there is no map renderer', async () => {

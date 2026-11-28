@@ -5,6 +5,8 @@ import { spacing } from './spacing';
 
 export const SIDEBAR_WIDTH = 248;
 export const MAX_CONTENT_WIDTH = 1120;
+/** The widest a working view (the itinerary beside its map) gets: only very large screens reach it. */
+export const WORKSPACE_MAX_WIDTH = 1920;
 /** The widest a form gets: the trip and activity dialogs, and the Profile. */
 export const FORM_MAX_WIDTH = 600;
 /** The widest a short form or a question gets: sign in, account setup, confirmations. */

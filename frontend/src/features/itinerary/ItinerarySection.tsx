@@ -61,8 +61,24 @@ export const SPLIT_MIN_WIDTH = 900;
 const clamp = (value: number, min: number, max: number) =>
   Math.round(Math.max(min, Math.min(value, max)));
 
-/** Web: the map stays on screen while the list beside it scrolls. */
-const sticky = { position: 'sticky', top: spacing.lg } as unknown as ViewStyle;
+/**
+ * Web: the map stays on screen while the list beside it scrolls. Should its panel be taller than
+ * the window (a short window, an open list of places), the panel scrolls by itself, so that its
+ * end stays within reach.
+ */
+const sticky = (windowHeight: number) =>
+  ({
+    position: 'sticky',
+    top: spacing.lg,
+    maxHeight: windowHeight - 2 * spacing.lg,
+    overflowY: 'auto',
+  }) as unknown as ViewStyle;
+
+/**
+ * Beside the list, the room of the window that is not the map's: the page above it (header and
+ * section tabs), and the controls of its panel above and below it.
+ */
+const SPLIT_MAP_CHROME = 320;
 
 type ItinerarySectionProps = {
   tripId: string;
@@ -72,6 +88,11 @@ type ItinerarySectionProps = {
   active: boolean;
   /** The trip itself is busy (being deleted or left). */
   disabled: boolean;
+  /**
+   * The space between the section and the page's row of section tabs above it. With it, a wide
+   * section puts its toolbar at the right end of that row; without, the toolbar has its own row.
+   */
+  toolbarGap?: number;
 };
 
 type Notice = { user: string | null; tone: 'error' | 'info'; message: string };
@@ -91,6 +112,7 @@ export function ItinerarySection({
   endDate,
   active,
   disabled,
+  toolbarGap,
 }: ItinerarySectionProps) {
   const userId = useAuth().user?.id ?? null;
   const toast = useToast();
@@ -550,18 +572,47 @@ export function ItinerarySection({
         if (measured > 0) setWidth(measured);
       }}
     >
-      <View style={styles.toolbar}>
-        <Text color="muted">{countLabel(result.activities.length)} in this trip</Text>
-        <IconButton
-          ref={reloadButton}
-          icon="refresh"
-          label="Reload itinerary"
-          onPress={() => {
-            setNotice(null);
-            result.refetch();
-          }}
-          loading={result.isRefreshing}
-        />
+      {/* One row for what is about the whole itinerary. Wide, it sits beside the section tabs. */}
+      <View
+        ref={viewSwitch}
+        style={[
+          styles.toolbar,
+          split && toolbarGap !== undefined
+            ? [styles.toolbarLifted, { marginBottom: toolbarGap }]
+            : null,
+        ]}
+      >
+        {narrow ? (
+          <ChipGroup
+            label="Itinerary view"
+            kind="segmented"
+            value={view}
+            onChange={(next) => {
+              showView(next);
+              if (next === 'map') setMapChosen((n) => n + 1);
+            }}
+            options={[
+              { value: 'list', label: 'List' },
+              { value: 'map', label: 'Map' },
+            ]}
+          />
+        ) : null}
+        <View style={[styles.status, !split && !narrow && styles.statusAlone]}>
+          <Text variant={split || narrow ? 'caption' : 'body'} color="muted">
+            {countLabel(result.activities.length)}
+            {split || narrow ? '' : ' in this trip'}
+          </Text>
+          <IconButton
+            ref={reloadButton}
+            icon="refresh"
+            label="Reload itinerary"
+            onPress={() => {
+              setNotice(null);
+              result.refetch();
+            }}
+            loading={result.isRefreshing}
+          />
+        </View>
       </View>
       {result.refreshFailed ? (
         <Banner
@@ -583,23 +634,6 @@ export function ItinerarySection({
       ) : null}
       {notice && notice.user === userId ? (
         <Banner tone={notice.tone} message={notice.message} />
-      ) : null}
-      {narrow ? (
-        <View ref={viewSwitch}>
-          <ChipGroup
-            label="Itinerary view"
-            kind="segmented"
-            value={view}
-            onChange={(next) => {
-              showView(next);
-              if (next === 'map') setMapChosen((n) => n + 1);
-            }}
-            options={[
-              { value: 'list', label: 'List' },
-              { value: 'map', label: 'Map' },
-            ]}
-          />
-        </View>
       ) : null}
 
       {/* One tree for every layout: only the styles change, so the map is never made again. */}
@@ -675,7 +709,11 @@ export function ItinerarySection({
           </View>
         </View>
         {mapSupported && mapMade === owner ? (
-          <View style={mapShown ? (split ? [styles.mapColumn, sticky] : null) : styles.hidden}>
+          <View
+            style={
+              mapShown ? (split ? [styles.mapColumn, sticky(windowHeight)] : null) : styles.hidden
+            }
+          >
             <ItineraryMap
               // Nothing of one account or trip is carried to another.
               key={owner}
@@ -685,11 +723,11 @@ export function ItinerarySection({
               visible={onTrip && inSection && mapShown}
               // What is left of the window under the controls above the map and, on a phone, over the tab
               // bar below it: the map credits must not end up behind that.
-              height={clamp(
-                windowHeight - (split ? 390 : 370),
-                split ? 360 : 280,
-                split ? 640 : 520,
-              )}
+              height={
+                split
+                  ? clamp(windowHeight - SPLIT_MAP_CHROME, 360, 960)
+                  : clamp(windowHeight - 370, 280, 520)
+              }
               summary={!split}
               onPicked={picked}
               onEdit={edit}
@@ -709,18 +747,24 @@ export function ItinerarySection({
 }
 
 const styles = StyleSheet.create({
-  section: { gap: spacing.lg },
+  section: { gap: spacing.md },
   toolbar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.md,
+    columnGap: spacing.sm,
   },
+  // Out of the flow, so it moves nothing, and standing on the section's top edge: whatever the
+  // height of the row above, the two end on the same line.
+  toolbarLifted: { position: 'absolute', right: 0, bottom: '100%' },
+  status: { flexDirection: 'row', alignItems: 'center', marginLeft: 'auto', gap: spacing.xs },
+  statusAlone: { flex: 1, justifyContent: 'space-between', gap: spacing.md },
   stack: { gap: spacing.lg },
   split: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg },
-  // About 43% and 57%.
-  listColumn: { flex: 3, minWidth: 0 },
-  mapColumn: { flex: 4, minWidth: 0, alignSelf: 'flex-start' },
+  // About 40% and 60%. The cards stop widening on large screens: the rest is the map's.
+  listColumn: { flexBasis: '40%', flexGrow: 0, flexShrink: 0, minWidth: 360, maxWidth: 600 },
+  mapColumn: { flex: 1, minWidth: 0, alignSelf: 'flex-start' },
   hidden: { display: 'none' },
   panel: { gap: spacing.md },
   list: { gap: spacing.sm },

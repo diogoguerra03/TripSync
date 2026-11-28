@@ -10,4 +10,5 @@ export {
   FORM_MAX_WIDTH,
   MAX_CONTENT_WIDTH,
   SIDEBAR_WIDTH,
+  WORKSPACE_MAX_WIDTH,
 } from './useLayout';
