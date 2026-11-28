@@ -150,21 +150,20 @@ describe('day picker', () => {
     await render(<Days />);
     expect(button('Jump to a date')).toBeCollapsed();
     await fireEvent.press(button('Jump to a date'));
-    expect(button('Close calendar view')).toBeExpanded();
+    expect(button('Jump to a date')).toBeExpanded();
     focused = [];
 
     await close();
 
     expect(screen.queryByLabelText('Calendar for trip day')).toBeNull();
-    // The same button, still under the name it had when it was focused (before the re-render).
-    expect(focused).toEqual(['Close calendar view']);
+    expect(focused).toEqual(['Jump to a date']);
   });
 
   it('is one tab stop on the web, and arrows move without choosing a day', async () => {
     Platform.OS = 'web';
     await render(<Days />);
     const tabs = () => screen.getAllByRole('tab');
-    expect(tabs().map((tab) => tab.props.tabIndex)).toEqual([0, -1, -1]);
+    expect(tabs().map((tab) => tab.props.tabIndex)).toEqual([0, -1, -1, -1, -1]);
     focused = [];
     await fireEvent(tabs()[0], 'keyDown', {
       nativeEvent: { key: 'ArrowRight' },
@@ -180,12 +179,9 @@ describe('day picker', () => {
     expect(selected.props).toMatchObject({ id: 'panel-2027-06-01', 'aria-controls': 'panel' });
   });
 
-  it('keeps an arrow focusable at the first day, without effect', async () => {
+  it('has no arrows on a narrow screen: the strip is swiped', async () => {
     await render(<Days />);
-    expect(button('Previous day')).toBeDisabled();
-    expect(takesPresses('Previous day')).toBe(true);
-    await userEvent.setup().press(button('Previous day'));
-    expect(screen.getByRole('tab', { selected: true }).props.id).toBe('panel-2027-06-01');
+    expect(screen.queryByRole('button', { name: /days$/ })).toBeNull();
   });
 });
 

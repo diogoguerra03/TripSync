@@ -1,13 +1,21 @@
-import { useRef, useState, type ComponentRef } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 
-import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
 import { useRovingFocus } from '@/components/useRovingFocus';
 import { parseIsoParts } from '@/features/trips/dates';
 import { DatePickerPanel } from '@/features/trips/DateField';
-import { formatLongDate, formatShortDate } from '@/features/trips/format';
+import { formatLongDate, formatShortDate, MONTH_NAMES } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing, useLayout } from '@/theme';
 
 import { countLabel } from './labels';
@@ -25,21 +33,117 @@ type DayPickerProps = {
 /** The element id of a day's tab, which names the panel while that day is selected. */
 export const dayTabId = (panelId: string, date: string) => `${panelId}-${date}`;
 
+const GAP = spacing.sm;
+/** The narrowest a day card gets. */
+const MIN_DAY_WIDTH = 76;
+const MAX_DAY_WIDTH = 120;
+/** How much of the next day shows at the edge, to say there is more. */
+const PEEK = 0.4;
+
 /**
- * Moves between the days of a trip. Only a few days around the selected one are drawn (a trip can
- * last a year), with arrows for the neighbours and a calendar to jump anywhere in the trip.
+ * The width of a day card in a strip that wide: whole days plus part of the next one, or all of
+ * them filling the strip when they fit. Unmeasured (0) takes the narrowest.
+ */
+export function dayWidth(strip: number, count: number): number {
+  if (strip <= 0 || count <= 0) return MIN_DAY_WIDTH;
+  const whole = Math.max(1, Math.floor(strip / (MIN_DAY_WIDTH + GAP)));
+  const fits = count <= whole;
+  const width = fits ? (strip - GAP * (count - 1)) / count : (strip - GAP * whole) / (whole + PEEK);
+  return Math.floor(Math.min(width, MAX_DAY_WIDTH));
+}
+
+/** Where to scroll so that item `index` is seen; null when it already is, whole. */
+export function scrollTarget(
+  index: number,
+  item: number,
+  strip: number,
+  offset: number,
+  count: number,
+): number | null {
+  const start = index * (item + GAP);
+  if (start >= offset && start + item <= offset + strip) return null;
+  const content = count * (item + GAP) - GAP;
+  return Math.max(0, Math.min(start - (strip - item) / 2, content - strip));
+}
+
+/**
+ * Moves between the days of a trip: the month of the selected day with a calendar button, and every
+ * day in a strip that scrolls sideways. Scrolling chooses nothing; a press does. On wide screens
+ * there are also arrows beside the calendar, which scroll the strip and leave the day alone.
  */
 export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPickerProps) {
   const { isWide } = useLayout();
   const [calendar, setCalendar] = useState(false);
+  const [strip, setStrip] = useState(0);
+  /** Whether the strip is at an end, for the arrows. Only that: scrolling must not redraw days. */
+  const [ends, setEnds] = useState({ start: true, end: false });
+  const offsetRef = useRef(0);
+  /** The strip was hidden: where it is now is not known. */
+  const lost = useRef(false);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const jump = useRef<ComponentRef<typeof View>>(null);
+  const roving = useRovingFocus({ values: days, selected, onSelect, kind: 'tab' });
+  const item = dayWidth(strip, days.length);
+  const content = days.length * (item + GAP) - GAP;
   const index = Math.max(days.indexOf(selected), 0);
-  const size = isWide ? 7 : 3;
-  const first = Math.max(0, Math.min(index - Math.floor(size / 2), days.length - size));
-  const shown = days.slice(first, first + size);
   const min = parseIsoParts(days[0]);
   const max = parseIsoParts(days[days.length - 1]);
-  const roving = useRovingFocus({ values: shown, selected, onSelect, kind: 'tab' });
-  const jump = useRef<ComponentRef<typeof View>>(null);
+  const month = parseIsoParts(selected);
+
+  const at = useCallback(
+    (x: number) => {
+      offsetRef.current = x;
+      if (!isWide) return;
+      const next = { start: x <= 0, end: x >= content - strip - 1 };
+      setEnds((now) => (now.start === next.start && now.end === next.end ? now : next));
+    },
+    [isWide, content, strip],
+  );
+
+  const scrollTo = useCallback(
+    (x: number, animated: boolean) => {
+      at(x);
+      scroller.current?.scrollTo({ x, animated });
+    },
+    [at],
+  );
+
+  const reveal = useCallback(
+    (position: number) => {
+      const target = scrollTarget(position, item, strip, offsetRef.current, days.length);
+      if (target !== null) scrollTo(target, false);
+      // Shown again: wherever it was left, it is put where the arrows believe it is.
+      else if (lost.current) scrollTo(offsetRef.current, false);
+      else at(offsetRef.current);
+      lost.current = false;
+    },
+    [item, strip, days.length, scrollTo, at],
+  );
+
+  // The selected day is brought into view when it changes, when the trip's days do, and when the
+  // strip is measured again (it was hidden, or the window changed). Never while the user browses.
+  const first = days[0];
+  useEffect(() => {
+    if (strip > 0) reveal(index);
+  }, [selected, first, index, strip, reveal]);
+
+  function measure(e: LayoutChangeEvent) {
+    const width = e.nativeEvent.layout.width;
+    setStrip(width);
+    if (width === 0) {
+      offsetRef.current = 0;
+      lost.current = true;
+    }
+  }
+
+  const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) =>
+    at(e.nativeEvent.contentOffset.x);
+
+  /** One strip's worth of days, keeping one in common. */
+  const page = (step: -1 | 1) => {
+    const by = Math.max(item + GAP, strip - item - GAP);
+    scrollTo(Math.max(0, Math.min(offsetRef.current + step * by, content - strip)), true);
+  };
 
   /** The calendar is about to go: on the web the focus returns to the button that opened it. */
   function closeCalendar() {
@@ -49,67 +153,38 @@ export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPi
 
   return (
     <View style={styles.picker}>
-      <View style={styles.row}>
+      <View style={styles.header}>
+        <Text variant="heading" style={styles.month}>
+          {month ? `${MONTH_NAMES[month.m - 1]} ${month.y}` : ''}
+        </Text>
+        {isWide ? (
+          <IconButton
+            label="Earlier days"
+            icon="chevron-back"
+            iconSize={22}
+            inactive={ends.start}
+            onPress={() => page(-1)}
+          />
+        ) : null}
+        {isWide ? (
+          <IconButton
+            label="Later days"
+            icon="chevron-forward"
+            iconSize={22}
+            inactive={ends.end}
+            onPress={() => page(1)}
+          />
+        ) : null}
         <IconButton
-          label="Previous day"
-          icon="chevron-back"
+          ref={jump}
+          icon="calendar-outline"
           iconSize={22}
-          inactive={index === 0}
-          onPress={() => onSelect(days[index - 1])}
-        />
-        <View role="tablist" aria-label="Trip days" style={styles.days}>
-          {shown.map((date) => {
-            const isSelected = date === selected;
-            const number = days.indexOf(date) + 1;
-            const count = countFor(date);
-            const parts = parseIsoParts(date);
-            const [weekday, day, month] = (formatShortDate(date) ?? '').split(' ');
-            return (
-              <Pressable
-                key={date}
-                role="tab"
-                accessibilityRole="tab"
-                accessibilityLabel={`Day ${number}, ${parts ? formatLongDate(parts) : date}, ${countLabel(count)}`}
-                accessibilityState={{ selected: isSelected }}
-                aria-selected={isSelected}
-                id={dayTabId(panelId, date)}
-                {...(isSelected ? { 'aria-controls': panelId } : {})}
-                onPress={() => onSelect(date)}
-                {...roving(date)}
-                style={[styles.day, isSelected && styles.selected]}
-              >
-                <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
-                  {weekday}
-                </Text>
-                <Text variant="label" color={isSelected ? 'onPrimary' : 'text'}>
-                  {`${day} ${month}`}
-                </Text>
-                <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
-                  {count > 0 ? String(count) : '–'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        <IconButton
-          label="Next day"
-          icon="chevron-forward"
-          iconSize={22}
-          inactive={index >= days.length - 1}
-          onPress={() => onSelect(days[index + 1])}
+          label="Jump to a date"
+          expanded={calendar}
+          disclosure
+          onPress={() => setCalendar((open) => !open)}
         />
       </View>
-      {days.length > size ? (
-        <View style={styles.jump}>
-          <Button
-            ref={jump}
-            expanded={calendar}
-            label={calendar ? 'Close calendar view' : 'Jump to a date'}
-            variant="secondary"
-            onPress={() => setCalendar((open) => !open)}
-          />
-        </View>
-      ) : null}
       {calendar && min && max ? (
         <DatePickerPanel
           label="trip day"
@@ -119,21 +194,70 @@ export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPi
           onSelect={(date) => {
             closeCalendar();
             onSelect(date);
+            // Also when it is the day already selected, which changes nothing above.
+            if (strip > 0) reveal(days.indexOf(date));
           }}
           onClose={closeCalendar}
         />
       ) : null}
+      <View style={styles.row}>
+        <ScrollView
+          ref={scroller}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={32}
+          onScroll={scrolled}
+          onLayout={measure}
+          style={styles.strip}
+        >
+          <View role="tablist" aria-label="Trip days" style={styles.days}>
+            {days.map((date, position) => {
+              const isSelected = date === selected;
+              const count = countFor(date);
+              const parts = parseIsoParts(date);
+              const [weekday, day, monthName] = (formatShortDate(date) ?? '').split(' ');
+              return (
+                <Pressable
+                  key={date}
+                  role="tab"
+                  accessibilityRole="tab"
+                  accessibilityLabel={`Day ${position + 1}, ${parts ? formatLongDate(parts) : date}, ${countLabel(count)}`}
+                  accessibilityState={{ selected: isSelected }}
+                  aria-selected={isSelected}
+                  id={dayTabId(panelId, date)}
+                  {...(isSelected ? { 'aria-controls': panelId } : {})}
+                  onPress={() => onSelect(date)}
+                  {...roving(date)}
+                  style={[styles.day, { width: item }, isSelected && styles.selected]}
+                >
+                  <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
+                    {weekday}
+                  </Text>
+                  <Text variant="label" color={isSelected ? 'onPrimary' : 'text'}>
+                    {`${day} ${monthName}`}
+                  </Text>
+                  <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
+                    {count > 0 ? String(count) : '–'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  picker: { gap: spacing.md },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  days: { flex: 1, flexDirection: 'row', gap: spacing.sm },
+  picker: { gap: spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  month: { flex: 1 },
+  row: { flexDirection: 'row' },
+  strip: { flex: 1, minWidth: 0 },
+  // Room for the focus ring, which the scroller would clip.
+  days: { flexDirection: 'row', gap: GAP, paddingVertical: 4 },
   day: {
-    flex: 1,
-    minWidth: 0,
     minHeight: MIN_TOUCH,
     paddingVertical: spacing.sm,
     alignItems: 'center',
@@ -144,5 +268,4 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   },
   selected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  jump: { alignSelf: 'flex-start' },
 });

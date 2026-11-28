@@ -28,6 +28,7 @@ import { LoadError } from '@/components/LoadError';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { parseView, type ItineraryView } from '@/features/itinerary/hrefs';
 import { ItinerarySection } from '@/features/itinerary/ItinerarySection';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
 import { MembersSection } from '@/features/members/MembersSection';
@@ -116,15 +117,31 @@ function Breadcrumb({ name, disabled }: { name?: string; disabled?: boolean }) {
 }
 
 export function TripDetailsScreen() {
-  const params = useLocalSearchParams<{ id: string; section?: string; day?: string }>();
+  const params = useLocalSearchParams<{
+    id: string;
+    section?: string;
+    day?: string;
+    view?: string;
+  }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const section = parseSection(params.section);
   const day = Array.isArray(params.day) ? params.day[0] : params.day;
   // Everything below belongs to one trip: another id starts from scratch (no leftover state).
-  return <TripDetailsPage key={id} id={id} section={section} day={day} />;
+  const view = parseView(params.view);
+  return <TripDetailsPage key={id} id={id} section={section} day={day} view={view} />;
 }
 
-function TripDetailsPage({ id, section, day }: { id: string; section: Section; day?: string }) {
+function TripDetailsPage({
+  id,
+  section,
+  day,
+  view,
+}: {
+  id: string;
+  section: Section;
+  day?: string;
+  view: ItineraryView;
+}) {
   // A section is mounted when first shown and then kept (hidden), so switching does not throw away
   // what it was doing or saying. The hidden one asks the server nothing.
   const [visited, setVisited] = useState<Record<Section, boolean>>({
@@ -193,18 +210,24 @@ function TripDetailsPage({ id, section, day }: { id: string; section: Section; d
   const transferring = collaboration.transferring !== null;
   // The day last looked at, so that it is still there after a visit to another section.
   const lastDay = useRef(day);
+  const lastView = useRef(view);
 
   /** Changes this page's address in place: no history entry, so Back leaves the trip. */
   function openSection(next: Section) {
     if (next === section) return;
-    if (section === 'itinerary') lastDay.current = day;
+    if (section === 'itinerary') {
+      lastDay.current = day;
+      lastView.current = view;
+    }
     // The params are replaced, not merged: what the new address does not say is gone from it
-    // (merging `undefined` would leave "day=undefined" behind). Only the itinerary has a day.
+    // (merging `undefined` would leave "day=undefined" behind). Only the itinerary has a day and a
+    // view.
     const shownDay = next === 'itinerary' ? lastDay.current : undefined;
     navigation.replaceParams({
       id,
       ...(next === 'overview' ? null : { section: next }),
       ...(shownDay ? { day: shownDay } : null),
+      ...(next === 'itinerary' && lastView.current === 'map' ? { view: 'map' } : null),
     });
   }
 

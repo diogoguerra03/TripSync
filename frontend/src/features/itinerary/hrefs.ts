@@ -1,19 +1,50 @@
 /**
  * The itinerary is a section of the trip's page (`?section=itinerary`), with the selected day in
- * `day`. The activity dialogs carry that `day` too, so closing them returns to the same place even
- * when they were opened directly.
+ * `day` and, on a narrow screen showing the map, `view=map` (the list otherwise). The activity
+ * dialogs carry both, so closing them returns to the same place even when opened directly.
  */
+export type ItineraryView = 'list' | 'map';
+
+export const parseView = (value: string | string[] | undefined): ItineraryView =>
+  (Array.isArray(value) ? value[0] : value) === 'map' ? 'map' : 'list';
+
 const trip = (tripId: string) => `/trips/${encodeURIComponent(tripId)}` as const;
 const dayParam = (day: string | null) => (day ? `day=${encodeURIComponent(day)}` : '');
+const viewParam = (view: ItineraryView) => (view === 'map' ? 'view=map' : '');
+const query = (...parts: string[]) => {
+  const used = parts.filter(Boolean);
+  return used.length ? `?${used.join('&')}` : '';
+};
 
-export const itineraryHref = (tripId: string, day: string | null = null) =>
-  `${trip(tripId)}?section=itinerary${day ? `&${dayParam(day)}` : ''}` as const;
+export const itineraryHref = (
+  tripId: string,
+  day: string | null = null,
+  view: ItineraryView = 'list',
+) => `${trip(tripId)}${query('section=itinerary', dayParam(day), viewParam(view))}` as const;
 
 /** `date: null` starts as unscheduled. */
-export function newActivityHref(tripId: string, date: string | null, day: string | null) {
-  const query = [date ? `date=${encodeURIComponent(date)}` : '', dayParam(day)].filter(Boolean);
-  return `${trip(tripId)}/activities/new${query.length ? `?${query.join('&')}` : ''}` as const;
-}
+export const newActivityHref = (
+  tripId: string,
+  date: string | null,
+  day: string | null,
+  view: ItineraryView = 'list',
+) =>
+  `${trip(tripId)}/activities/new${query(
+    date ? `date=${encodeURIComponent(date)}` : '',
+    dayParam(day),
+    viewParam(view),
+  )}` as const;
 
-export const editActivityHref = (tripId: string, activityId: string, day: string | null) =>
-  `${trip(tripId)}/activities/${encodeURIComponent(activityId)}${day ? `?${dayParam(day)}` : ''}` as const;
+export const editActivityHref = (
+  tripId: string,
+  activityId: string,
+  day: string | null,
+  view: ItineraryView = 'list',
+) =>
+  `${trip(tripId)}/activities/${encodeURIComponent(activityId)}${query(dayParam(day), viewParam(view))}` as const;
+
+/** The address is this trip: its page or one of the dialogs over it. */
+export function isTripPath(pathname: string, tripId: string) {
+  const here = `/trips/${tripId}`;
+  return pathname === here || pathname.startsWith(`${here}/`);
+}

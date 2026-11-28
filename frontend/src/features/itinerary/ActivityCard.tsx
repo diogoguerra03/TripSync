@@ -50,6 +50,15 @@ type ActivityCardProps = {
   picker: { min: IsoParts; max: IsoParts } | null;
   onPickDate: (activity: ActivityDto, date: string) => void;
   onCancelPick: () => void;
+  /** "Show on map", where there is a map and the activity can be drawn on it. */
+  onShowOnMap?: (activity: ActivityDto) => void;
+  /** The number of its marker on the map as it is now, if it is on it. */
+  marker?: number | null;
+  /** The activity selected on the map beside the list. */
+  selected?: boolean;
+  /** Web: bring the card into view, then say it was done. */
+  reveal?: boolean;
+  onRevealed?: () => void;
 };
 
 export type ActivityMenu = 'status' | 'actions';
@@ -87,6 +96,11 @@ export function ActivityCard({
   picker,
   onPickDate,
   onCancelPick,
+  onShowOnMap,
+  marker = null,
+  selected,
+  reveal = false,
+  onRevealed,
 }: ActivityCardProps) {
   const { title, startTime, endTime, locationName, status } = activity;
   const category = CATEGORY[activity.category];
@@ -119,6 +133,19 @@ export function ActivityCard({
     };
   }, []);
   const toggle = (which: ActivityMenu) => onMenu(menu === which ? null : which);
+
+  // Chosen on the map: scrolled to only as far as needed, and the focus stays where it is.
+  const revealed = useRef(onRevealed);
+  useEffect(() => {
+    revealed.current = onRevealed;
+  });
+  useEffect(() => {
+    if (!reveal) return;
+    if (Platform.OS === 'web') {
+      (card.current as unknown as Element | null)?.scrollIntoView?.({ block: 'nearest' });
+    }
+    revealed.current?.();
+  }, [reveal]);
 
   /** Web: the day picker is about to close: its focus goes back to the button that led to it. */
   function backToActions() {
@@ -200,7 +227,7 @@ export function ActivityCard({
       accessibilityLabel={title}
       aria-label={title}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={[styles.card, settled && styles.settled]}
+      style={[styles.card, settled && styles.settled, selected && styles.chosen]}
     >
       <View style={[styles.row, stacked && styles.rowStacked]}>
         {startTime ? (
@@ -255,35 +282,64 @@ export function ActivityCard({
               {formatShortDate(activity.date) ?? activity.date}
             </Text>
           ) : null}
-          <Pressable
-            ref={statusButton}
-            accessibilityRole="button"
-            accessibilityLabel={`Status of ${title}: ${STATUS_LABEL[status]}`}
-            accessibilityState={{ disabled: off, busy: pending, expanded: menu === 'status' }}
-            aria-busy={pending}
-            aria-expanded={menu === 'status'}
-            aria-haspopup="menu"
-            // Not disabled while saving, so the focus stays here (see IconButton).
-            disabled={disabled || undefined}
-            onPress={off ? undefined : () => toggle('status')}
-            style={[styles.statusTarget, off && styles.disabled]}
-          >
-            <View
-              ref={statusPill}
-              // Kept as a real view on Android, so the menu can be measured against it.
-              collapsable={false}
-              style={[styles.status, status === 'PLANNED' && styles.planned]}
+          <View style={styles.controls}>
+            <Pressable
+              ref={statusButton}
+              accessibilityRole="button"
+              accessibilityLabel={`Status of ${title}: ${STATUS_LABEL[status]}`}
+              accessibilityState={{ disabled: off, busy: pending, expanded: menu === 'status' }}
+              aria-busy={pending}
+              aria-expanded={menu === 'status'}
+              aria-haspopup="menu"
+              // Not disabled while saving, so the focus stays here (see IconButton).
+              disabled={disabled || undefined}
+              onPress={off ? undefined : () => toggle('status')}
+              style={[styles.statusTarget, off && styles.disabled]}
             >
-              <Text variant="caption" color={status === 'PLANNED' ? 'accentStrong' : 'muted'}>
-                {STATUS_LABEL[status]}
-              </Text>
-              <Icon
-                name="chevron-down"
-                size={14}
-                color={status === 'PLANNED' ? colors.accentStrong : colors.muted}
-              />
-            </View>
-          </Pressable>
+              <View
+                ref={statusPill}
+                // Kept as a real view on Android, so the menu can be measured against it.
+                collapsable={false}
+                style={[styles.status, status === 'PLANNED' && styles.planned]}
+              >
+                <Text variant="caption" color={status === 'PLANNED' ? 'accentStrong' : 'muted'}>
+                  {STATUS_LABEL[status]}
+                </Text>
+                <Icon
+                  name="chevron-down"
+                  size={14}
+                  color={status === 'PLANNED' ? colors.accentStrong : colors.muted}
+                />
+              </View>
+            </Pressable>
+            {onShowOnMap ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Show ${title} on map${marker === null ? '' : `, marker ${marker}`}`}
+                accessibilityState={{ selected }}
+                // Pressing again does not undo it: said only where the choice is shown.
+                aria-pressed={selected}
+                onPress={() => onShowOnMap(activity)}
+                style={styles.statusTarget}
+              >
+                <View style={styles.mapAction}>
+                  {marker === null ? (
+                    <Icon name="location-outline" size={16} color={colors.primary} />
+                  ) : (
+                    // The number its marker carries on the map as it is now.
+                    <View style={styles.markerNumber}>
+                      <Text variant="caption" color="onPrimary">
+                        {marker}
+                      </Text>
+                    </View>
+                  )}
+                  <Text variant="caption" color="primary">
+                    Show on map
+                  </Text>
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
         {pending ? (
           <View
@@ -388,6 +444,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   settled: { backgroundColor: colors.surfaceMuted },
+  chosen: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm },
+  mapAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  markerNumber: {
+    minWidth: 20,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radii.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+  },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   rowStacked: { flexWrap: 'wrap', rowGap: spacing.xs },
   time: { width: 60, paddingTop: 2 },

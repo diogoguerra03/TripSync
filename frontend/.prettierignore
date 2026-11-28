@@ -1,6 +1,7 @@
 node_modules
 .expo
 dist
+public/maplibre-gl
 package-lock.json
 
 pnpm-lock.yaml

@@ -31,6 +31,8 @@ type IconButtonProps = {
   busy?: boolean;
   /** For a button that opens a menu: whether it is open. */
   expanded?: boolean;
+  /** With `expanded`: what opens is not a menu (a calendar shown in the page). */
+  disclosure?: boolean;
   ref?: Ref<ComponentRef<typeof View>>;
 } & (
   | { icon: ComponentProps<typeof Icon>['name']; glyph?: never }
@@ -51,6 +53,7 @@ export function IconButton({
   loading = false,
   busy = false,
   expanded,
+  disclosure = false,
   ref,
 }: IconButtonProps) {
   // While busy the button is NOT disabled: on the web that would throw the keyboard focus (which
@@ -69,7 +72,7 @@ export function IconButton({
       accessibilityState={{ disabled: off, busy: waiting, expanded }}
       aria-busy={waiting}
       aria-expanded={expanded}
-      aria-haspopup={expanded === undefined ? undefined : 'menu'}
+      aria-haspopup={expanded === undefined || disclosure ? undefined : 'menu'}
       disabled={disabled || undefined}
       onPress={off ? undefined : onPress}
       style={({ pressed }) => [

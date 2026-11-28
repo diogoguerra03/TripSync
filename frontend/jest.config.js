@@ -7,7 +7,7 @@
  *   per-history-entry titles, so it does not replace checking in a browser.
  */
 const shared = {
-  moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
+  moduleNameMapper: { '\\.css$': '<rootDir>/jest.styleMock.js', '^@/(.*)$': '<rootDir>/src/$1' },
   setupFiles: ['<rootDir>/jest.setup.js'],
 };
 

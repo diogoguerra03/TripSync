@@ -36,7 +36,9 @@ it('moves into the calendar and comes back to its button on Escape and on Close'
   await open();
   expect(focused()).toBe('Tuesday 1 June 2027, selected');
   expect(document.activeElement?.getAttribute('aria-pressed')).toBe('true');
-  expect(named('Close calendar view').getAttribute('aria-expanded')).toBe('true');
+  expect(named('Jump to a date').getAttribute('aria-expanded')).toBe('true');
+  // What opens is not a menu.
+  expect(named('Jump to a date').getAttribute('aria-haspopup')).toBeNull();
   expect(document.querySelector('h3')?.textContent).toBe('June 2027');
 
   await press(document.activeElement!, 'Escape');

@@ -36,6 +36,9 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# the map worker, copied from the installed maplibre-gl (scripts/map-worker.js)
+/public/maplibre-gl/
+
 # generated native folders
 /ios
 /android

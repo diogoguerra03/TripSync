@@ -29,7 +29,7 @@ import { codePointLength, normalizeDescription } from '@/features/trips/validati
 import { colors, radii, spacing, useLayout } from '@/theme';
 
 import { isOvernight, tripDays } from './grouping';
-import { editActivityHref, itineraryHref, newActivityHref } from './hrefs';
+import { editActivityHref, itineraryHref, newActivityHref, type ItineraryView } from './hrefs';
 import { CATEGORY } from './labels';
 import {
   CHANGED_MESSAGE,
@@ -95,6 +95,8 @@ export type ActivityFormProps = {
   initialDate: string | null;
   /** The itinerary day to go back to. */
   returnDay: string | null;
+  /** Whether the itinerary was showing its list or its map. */
+  returnView?: ItineraryView;
   /** The trip is not accessible to this account. */
   lost: boolean;
   /** A write found that the trip is not accessible. */
@@ -182,6 +184,7 @@ export function ActivityForm({
   gone = false,
   initialDate,
   returnDay,
+  returnView = 'list',
   lost,
   onUnavailable,
 }: ActivityFormProps) {
@@ -195,8 +198,8 @@ export function ActivityForm({
   const queryClient = useQueryClient();
   const guard = useDiscardGuard(editing ? DISCARD_EDIT : DISCARD_NEW, {
     returnTo: editing
-      ? editActivityHref(tripId, first.id, returnDay)
-      : newActivityHref(tripId, initialDate, returnDay),
+      ? editActivityHref(tripId, first.id, returnDay, returnView)
+      : newActivityHref(tripId, initialDate, returnDay, returnView),
   });
 
   const [base, setBase] = useState<ActivityDto | null>(first);
@@ -357,7 +360,8 @@ export function ActivityForm({
     }
   }
 
-  const goToItinerary = (day: string | null) => router.dismissTo(itineraryHref(tripId, day));
+  const goToItinerary = (day: string | null) =>
+    router.dismissTo(itineraryHref(tripId, day, returnView));
 
   const close = () =>
     void guard.requestClose(() => {

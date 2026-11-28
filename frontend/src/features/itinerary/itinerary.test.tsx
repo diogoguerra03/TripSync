@@ -38,6 +38,7 @@ import { DISMISS_FALLBACK_MS } from '@/components/menu/AnchoredOverlay';
 import { afterAccepted } from '@/features/invitations/invitationCache';
 import { dropFromList } from '@/features/trips/tripCache';
 
+import * as hrefs from './hrefs';
 import { dropItinerary, itineraryKeys } from './itineraryCache';
 import {
   ALREADY_DELETED_MESSAGE,
@@ -94,6 +95,23 @@ jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
 jest.mock('@/api/places', () => ({ searchPlaces: jest.fn() }));
+// The map renderer, off unless a test asks for it; what it was last given.
+let mockMapSupported = false;
+let mockMapProps: import('@/features/maps/types').TripMapProps | null = null;
+let mockMapMounts = 0;
+jest.mock('@/features/maps/TripMap', () => ({
+  get mapSupported() {
+    return mockMapSupported;
+  },
+  TripMap: (props: import('@/features/maps/types').TripMapProps) => {
+    mockMapProps = props;
+    const { createElement, useEffect } = jest.requireActual('react');
+    useEffect(() => {
+      mockMapMounts += 1;
+    }, []);
+    return createElement(jest.requireActual('react-native').View, { testID: 'trip-map' });
+  },
+}));
 jest.mock('@/api/trips', () => ({
   listTrips: jest.fn(),
   getTrip: jest.fn(),
@@ -361,13 +379,13 @@ describe('itinerary screen', () => {
 
   it('moves between days, keeping the day in the address', async () => {
     await open();
-    await press('Next day');
+    await fireEvent.press(screen.getByRole('tab', { name: /13 March/ }));
     expect(screen).toHavePathnameWithParams('/trips/t1?section=itinerary&day=2099-03-13');
     expect(screen.getByText('Nothing planned for this day yet.')).toBeTruthy();
     expect(screen.queryByText('Fado dinner')).toBeNull();
     expect(router.canGoBack()).toBe(false);
-    // Only a few days are drawn, not the whole trip.
-    expect(screen.getAllByRole('tab', { name: /^Day \d/ })).toHaveLength(3);
+    // Every day of the trip is in the strip.
+    expect(screen.getAllByRole('tab', { name: /^Day \d/ })).toHaveLength(7);
   });
 
   it('shows empty sections, and no outside section when nothing is outside', async () => {
@@ -1821,8 +1839,8 @@ describe('manual order and scheduling', () => {
   it('does not bring a day picker back after another day was looked at', async () => {
     await open();
     await choose('Old town walk', 'Move Old town walk to another day');
-    await press('Next day');
-    await press('Previous day');
+    await fireEvent.press(screen.getByRole('tab', { name: /13 March/ }));
+    await fireEvent.press(screen.getByRole('tab', { name: /12 March/ }));
     expect(screen.getByRole('button', { name: 'Actions for Old town walk' })).toBeTruthy();
     expect(screen.queryByText('Move to day')).toBeNull();
   });
@@ -2384,5 +2402,544 @@ describe('place search in the activity form', () => {
     expect(screen.getByText('Location data:')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Powered by Geoapify' })).toBeTruthy();
     expect(screen.getByRole('link', { name: towerPlace.attribution! })).toBeTruthy();
+  });
+});
+
+describe('itinerary workspace: list and map', () => {
+  const at = (latitude: number, longitude: number) => ({
+    latitude,
+    longitude,
+    source: 'GEOAPIFY' as const,
+    placeId: null,
+    attribution: null,
+  });
+  const SPLIT = 1000;
+  const NARROW = 360;
+  const tomorrow = activity('castle', 'Castle', { date: '2099-03-13', place: at(4, 4) });
+
+  beforeEach(() => {
+    mockMapSupported = true;
+    mockMapProps = null;
+    mockMapMounts = 0;
+    server = [
+      { ...breakfast, place: at(1, 1) },
+      { ...dinner, place: at(2, 2) },
+      { ...walk, place: at(2, 2) },
+      { ...idea, place: at(3, 3) },
+      tomorrow,
+      stray,
+    ];
+    updateMock.mockImplementation(async (_t, id, input) => {
+      const { version: _version, ...changes } = input;
+      return onServer(id, changes);
+    });
+  });
+  afterEach(() => {
+    mockMapSupported = false;
+    jest.restoreAllMocks();
+  });
+
+  /** The section is as wide as this: jsdom and the test renderer have no layout. */
+  const room = (width: number) =>
+    fireEvent(screen.getByTestId('itinerary-workspace'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width, height: 600 } },
+    });
+  const openAt = async (width: number, url = ITINERARY) => {
+    await open(url);
+    await room(width);
+  };
+  const split = () => openAt(SPLIT);
+  const narrow = () => openAt(NARROW);
+
+  const map = () => screen.queryByTestId('trip-map');
+  const mapAnywhere = () => screen.queryByTestId('trip-map', { includeHiddenElements: true });
+  const places = () => mockMapProps!.places.map((p) => p.entries.map((e) => e.activityId));
+  const button = (name: string | RegExp) => screen.queryByRole('button', { name });
+  const selected = () => mockMapProps!.selectedId;
+  const marker = (key: string) => act(async () => mockMapProps!.onPressPlace(key));
+  const view = (name: 'List' | 'Map') => fireEvent.press(screen.getByRole('radio', { name }));
+  const scope = (name: 'Selected day' | 'Whole trip') =>
+    fireEvent.press(screen.getByRole('radio', { name }));
+  const day = (name: RegExp) => fireEvent.press(screen.getByRole('tab', { name }));
+  const showOnMap = (title: string) =>
+    fireEvent.press(screen.getByRole('button', { name: new RegExp(`^Show ${title} on map`) }));
+  const cardChosen = (title: string) =>
+    screen.getByRole('button', { name: new RegExp(`^Show ${title} on map`) }).props[
+      'aria-pressed'
+    ] === true;
+  const summary = () => screen.queryByLabelText('Selected activity');
+  const KEY = { breakfast: '1.000000,1.000000', shared: '2.000000,2.000000' };
+  const path = () => expect(screen);
+
+  it('shows the list and the map side by side where there is room', async () => {
+    await split();
+    expect(map()).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Actions for Breakfast' })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Map' })).toBeNull();
+    expect(button('Show map')).toBeNull();
+    expect(mockMapProps!.visible).toBe(true);
+    expect(places()).toEqual([['breakfast'], ['dinner', 'walk']]);
+    // No second copy of the itinerary under the map until it is asked for.
+    expect(button(/^Select 1\./)).toBeNull();
+  });
+
+  it('splits from 900 of its own width, not below', async () => {
+    await openAt(899);
+    expect(screen.getByRole('radio', { name: 'List' })).toBeTruthy();
+    expect(mapAnywhere()).toBeNull();
+    await room(900);
+    expect(screen.queryByRole('radio', { name: 'List' })).toBeNull();
+    expect(map()).toBeTruthy();
+  });
+
+  it('starts on the list where there is room for one, with no map made', async () => {
+    await narrow();
+    expect(screen.getByRole('radio', { name: 'List', checked: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Actions for Breakfast' })).toBeTruthy();
+    expect(mapAnywhere()).toBeNull();
+    expect(mockMapMounts).toBe(0);
+  });
+
+  it('switches to the map and back without losing the day, the scope or reading again', async () => {
+    await narrow();
+    await day(/13 March/);
+    const reads = listMock.mock.calls.length;
+
+    await view('Map');
+    expect(map()).toBeTruthy();
+    expect(button('Actions for Castle')).toBeNull();
+    expect(screen.getByRole('tab', { name: /13 March/, selected: true })).toBeTruthy();
+    path().toHaveSearchParams(expect.objectContaining({ view: 'map', day: '2099-03-13' }));
+    await scope('Whole trip');
+
+    await view('List');
+    expect(map()).toBeNull();
+    expect(mapAnywhere()).toBeTruthy();
+    expect(mockMapProps!.visible).toBe(false);
+    expect(screen.getByRole('button', { name: 'Actions for Castle' })).toBeTruthy();
+    path().toHavePathnameWithParams('/trips/t1?section=itinerary&day=2099-03-13');
+
+    await view('Map');
+    expect(screen.getByRole('radio', { name: 'Whole trip', checked: true })).toBeTruthy();
+    expect(mockMapMounts).toBe(1);
+    expect(listMock).toHaveBeenCalledTimes(reads);
+    expect(router.canGoBack()).toBe(false);
+  });
+
+  it('restores the map view and the day from the address', async () => {
+    await openAt(NARROW, `${ITINERARY}&day=2099-03-13&view=map`);
+    expect(screen.getByRole('radio', { name: 'Map', checked: true })).toBeTruthy();
+    expect(places()).toEqual([['castle']]);
+  });
+
+  it('keeps the view across the trip’s sections', async () => {
+    await narrow();
+    await view('Map');
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
+    path().toHaveSearchParams(expect.objectContaining({ view: 'map' }));
+    expect(screen.getByRole('radio', { name: 'Map', checked: true })).toBeTruthy();
+  });
+
+  it('keeps one map, its scope and its selection across a change of layout', async () => {
+    await split();
+    await scope('Whole trip');
+    await showOnMap('Breakfast');
+    await room(NARROW);
+    expect(screen.getByRole('radio', { name: 'List', checked: true })).toBeTruthy();
+    expect(mockMapProps!.visible).toBe(false);
+    await view('Map');
+    expect(selected()).toBe('breakfast');
+    await room(SPLIT);
+    expect(screen.getByRole('radio', { name: 'Whole trip', checked: true })).toBeTruthy();
+    expect(selected()).toBe('breakfast');
+    expect(mockMapMounts).toBe(1);
+  });
+
+  it('keeps the list only where there is no map renderer', async () => {
+    mockMapSupported = false;
+    await openAt(SPLIT, `${ITINERARY}&view=map`);
+    expect(mapAnywhere()).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Map' })).toBeNull();
+    expect(button(/on map/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Actions for Breakfast' })).toBeTruthy();
+    await room(NARROW);
+    expect(screen.queryByRole('radio', { name: 'Map' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Actions for Breakfast' })).toBeTruthy();
+  });
+
+  it('offers a map action only for activities the map can draw, with their numbers', async () => {
+    server = [
+      { ...breakfast, place: at(1, 1), status: 'COMPLETED' },
+      { ...dinner, place: at(2, 2), status: 'CANCELLED' },
+      { ...walk, place: at(89, 1) },
+      activity('manual', 'Manual', { locationName: 'Somewhere' }),
+      { ...idea, place: at(3, 3) },
+    ];
+    await split();
+    expect(button('Show Breakfast on map, marker 1')).toBeTruthy();
+    expect(button(/Show Fado dinner on map/)).toBeNull();
+    expect(button(/Show Old town walk on map/)).toBeNull();
+    expect(button(/Show Manual on map/)).toBeNull();
+    // Not on the map as it is now: no number.
+    expect(button('Show Surf lesson on map')).toBeTruthy();
+    expect(screen.getByText('Manual')).toBeTruthy();
+    await scope('Whole trip');
+    expect(button('Show Surf lesson on map, marker 2')).toBeTruthy();
+  });
+
+  it('selects from a card beside the map, again if asked again', async () => {
+    await split();
+    await showOnMap('Breakfast');
+    expect(selected()).toBe('breakfast');
+    expect(cardChosen('Breakfast')).toBe(true);
+    expect(screen.getByText('Selected: 1. Breakfast')).toBeTruthy();
+    expect(summary()).toBeNull();
+    const once = mockMapProps!.selectionRequest;
+    const fitted = mockMapProps!.fitKey;
+    await showOnMap('Breakfast');
+    expect(mockMapProps!.selectionRequest).toBe(once + 1);
+    expect(mockMapProps!.fitKey).toBe(fitted);
+    path().toHavePathname('/trips/t1');
+  });
+
+  it('widens the map to the whole trip for a card it is not showing', async () => {
+    await split();
+    await showOnMap('Surf lesson');
+    expect(screen.getByRole('radio', { name: 'Whole trip', checked: true })).toBeTruthy();
+    expect(selected()).toBe('idea');
+  });
+
+  it('goes to the map from a card on a narrow screen, with the summary', async () => {
+    await narrow();
+    await showOnMap('Fado dinner');
+    expect(screen.getByRole('radio', { name: 'Map', checked: true })).toBeTruthy();
+    expect(selected()).toBe('dinner');
+    path().toHaveSearchParams(expect.objectContaining({ view: 'map' }));
+    const card = within(summary()!);
+    expect(card.getByText('2. Fado dinner')).toBeTruthy();
+    expect(card.getByText('Alfama')).toBeTruthy();
+    expect(card.getByText(/Food.*12 Mar.*22:00 – 01:00.*Planned/)).toBeTruthy();
+  });
+
+  it('selects a card from its marker, without opening anything', async () => {
+    await split();
+    await marker(KEY.breakfast);
+    expect(selected()).toBe('breakfast');
+    expect(cardChosen('Breakfast')).toBe(true);
+    expect(cardChosen('Fado dinner')).toBe(false);
+    path().toHavePathname('/trips/t1');
+  });
+
+  it('turns to the day of a marker from another day, keeping the whole trip', async () => {
+    await split();
+    await scope('Whole trip');
+    await marker('4.000000,4.000000');
+    path().toHaveSearchParams(expect.objectContaining({ day: '2099-03-13' }));
+    expect(screen.getByRole('radio', { name: 'Whole trip', checked: true })).toBeTruthy();
+    expect(selected()).toBe('castle');
+    expect(cardChosen('Castle')).toBe(true);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves the day alone for unscheduled markers, and on a narrow screen for any', async () => {
+    await split();
+    await day(/13 March/);
+    await scope('Whole trip');
+    await marker('3.000000,3.000000');
+    expect(cardChosen('Surf lesson')).toBe(true);
+    path().toHaveSearchParams(expect.objectContaining({ day: '2099-03-13' }));
+
+    await room(NARROW);
+    await view('Map');
+    await marker(KEY.breakfast);
+    expect(selected()).toBe('breakfast');
+    path().toHaveSearchParams(expect.objectContaining({ day: '2099-03-13' }));
+    expect(within(summary()!).getByText('1. Breakfast')).toBeTruthy();
+  });
+
+  it('asks which one at a shared marker, and each can be chosen', async () => {
+    await split();
+    await marker(KEY.shared);
+    expect(screen.getByText('2 activities at this place')).toBeTruthy();
+    expect(selected()).toBeNull();
+    await fireEvent.press(button(/^Select 3\./)!);
+    expect(selected()).toBe('walk');
+    expect(cardChosen('Old town walk')).toBe(true);
+    await fireEvent.press(button(/^Select 2\./)!);
+    expect(selected()).toBe('dinner');
+    await press('Close list');
+    expect(screen.queryByText('2 activities at this place')).toBeNull();
+    expect(selected()).toBe('dinner');
+  });
+
+  it('offers the places of the map as a list only when asked, and closes it on a choice', async () => {
+    await narrow();
+    await view('Map');
+    expect(button(/^Select/)).toBeNull();
+    await press('Activities on the map (3)');
+    expect(screen.getAllByRole('button', { name: /^Select/ })).toHaveLength(3);
+    await fireEvent.press(button(/^Select 1\./)!);
+    expect(selected()).toBe('breakfast');
+    expect(button(/^Select/)).toBeNull();
+    await press('Clear selection');
+    expect(selected()).toBeNull();
+    expect(summary()).toBeNull();
+  });
+
+  it('edits from the summary and comes back to the same map', async () => {
+    await narrow();
+    await day(/13 March/);
+    await showOnMap('Castle');
+    await press('Edit Castle');
+    await screen.findByRole('header', { name: 'Edit activity' });
+    path().toHaveSearchParams(expect.objectContaining({ view: 'map', day: '2099-03-13' }));
+    await press('Cancel');
+    await waitFor(() => path().toHavePathname('/trips/t1'));
+    path().toHaveSearchParams(expect.objectContaining({ view: 'map', day: '2099-03-13' }));
+    expect(selected()).toBe('castle');
+    expect(mockMapMounts).toBe(1);
+  });
+
+  it('forgets a selection that is deleted, cancelled or loses its pin', async () => {
+    deleteMock.mockImplementation(async (_t, id) => {
+      server = server.filter((a) => a.id !== id);
+    });
+    await split();
+    await showOnMap('Breakfast');
+    await chooseStatus('Cancelled', 'Breakfast');
+    await waitFor(() => expect(selected()).toBeNull());
+    expect(places()).toEqual([['dinner', 'walk']]);
+
+    await showOnMap('Old town walk');
+    await menuAction('Delete', 'Old town walk');
+    await press('Delete activity');
+    await waitFor(() => expect(places()).toEqual([['dinner']]));
+    expect(selected()).toBeNull();
+
+    await showOnMap('Fado dinner');
+    onServer('dinner', { place: null });
+    await press('Reload itinerary');
+    await waitFor(() => expect(places()).toEqual([]));
+    expect(selected()).toBeNull();
+    // It does not come back by itself with its pin.
+    onServer('dinner', { place: at(2, 2) });
+    await press('Reload itinerary');
+    await waitFor(() => expect(places()).toEqual([['dinner']]));
+    expect(selected()).toBeNull();
+  });
+
+  it('frames again for another day or scope, never for a selection or a reload', async () => {
+    await split();
+    const first = mockMapProps!.fitKey;
+    await marker(KEY.breakfast);
+    onServer('walk', { status: 'CANCELLED' });
+    await press('Reload itinerary');
+    await waitFor(() => expect(places()).toEqual([['breakfast'], ['dinner']]));
+    expect(mockMapProps!.fitKey).toBe(first);
+    await day(/13 March/);
+    expect(mockMapProps!.fitKey).not.toBe(first);
+    expect(selected()).toBeNull();
+    await scope('Whole trip');
+    const whole = mockMapProps!.fitKey;
+    await day(/12 March/);
+    expect(mockMapProps!.fitKey).toBe(whole);
+    await press('Show all places');
+    expect(mockMapProps!.fitKey).not.toBe(whole);
+  });
+
+  it('keeps the credits of saved places on screen with the map', async () => {
+    server = [{ ...breakfast, place: { ...at(1, 1), attribution: 'A saved source' } }];
+    await narrow();
+    await view('Map');
+    expect(screen.getByText('Location data:')).toBeTruthy();
+    expect(screen.getByText('A saved source')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Powered by Geoapify' })).toBeTruthy();
+  });
+
+  it('carries nothing of the map to another account', async () => {
+    await split();
+    await scope('Whole trip');
+    await showOnMap('Breakfast');
+    await switchUser('user-2');
+    // The other account reads the trip for itself, and its page is measured anew.
+    await screen.findByTestId('itinerary-workspace');
+    await room(SPLIT);
+    expect(screen.getByRole('radio', { name: 'Selected day', checked: true })).toBeTruthy();
+    expect(selected()).toBeNull();
+  });
+
+  it('keeps its day, selection and camera while another section is looked at', async () => {
+    await split();
+    await day(/13 March/);
+    await showOnMap('Castle');
+    const fitted = mockMapProps!.fitKey;
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    expect(mockMapProps!.visible).toBe(false);
+    expect(mockMapProps!.fitKey).toBe(fitted);
+    expect(selected()).toBe('castle');
+    expect(places()).toEqual([['castle']]);
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
+    expect(mockMapProps!.visible).toBe(true);
+    expect(mockMapProps!.fitKey).toBe(fitted);
+    expect(selected()).toBe('castle');
+    expect(mockMapMounts).toBe(1);
+  });
+
+  it('leaves the day alone for a marker outside the trip dates, and says where it is', async () => {
+    server = [...server.filter((a) => a.id !== 'stray'), { ...stray, place: at(5, 5) }];
+    await split();
+    await day(/13 March/);
+    await scope('Whole trip');
+    await marker('5.000000,5.000000');
+    path().toHaveSearchParams(expect.objectContaining({ day: '2099-03-13' }));
+    expect(cardChosen('Day trip to Sintra')).toBe(true);
+
+    await room(NARROW);
+    await view('Map');
+    expect(within(summary()!).getByText(/Outside the trip dates, /)).toBeTruthy();
+    await marker('3.000000,3.000000');
+    expect(within(summary()!).getByText(/Unscheduled/)).toBeTruthy();
+  });
+
+  it('turns to the day of an activity chosen from the map’s list', async () => {
+    await split();
+    await scope('Whole trip');
+    await fireEvent.press(button(/^Activities on the map/)!);
+    await fireEvent.press(button(/^Select \d\. Castle/)!);
+    path().toHaveSearchParams(expect.objectContaining({ day: '2099-03-13' }));
+    expect(cardChosen('Castle')).toBe(true);
+  });
+
+  it('lets a shared marker take the place of the list, until it is not shared', async () => {
+    await narrow();
+    await view('Map');
+    await fireEvent.press(button(/^Activities on the map/)!);
+    await marker(KEY.shared);
+    expect(screen.getByText('2 activities at this place')).toBeTruthy();
+    await press('Close list');
+    // The list of everything does not come back by itself.
+    expect(button(/^Select/)).toBeNull();
+
+    await marker(KEY.shared);
+    await fireEvent.press(button(/^Select 3\./)!);
+    expect(within(summary()!).getByText('3. Old town walk')).toBeTruthy();
+    onServer('walk', { status: 'CANCELLED' });
+    await press('Reload itinerary');
+    await waitFor(() => expect(screen.queryByText('2 activities at this place')).toBeNull());
+  });
+
+  it('keeps the view after a save, and for a dialog opened from its address', async () => {
+    await narrow();
+    await day(/13 March/);
+    await showOnMap('Castle');
+    await press('Edit Castle');
+    await screen.findByRole('header', { name: 'Edit activity' });
+    expect(mockMapProps!.visible).toBe(true);
+    await type('Title', 'Old castle');
+    await press('Save changes');
+    await waitFor(() => path().toHavePathname('/trips/t1'));
+    path().toHaveSearchParams(expect.objectContaining({ view: 'map', day: '2099-03-13' }));
+    expect(selected()).toBe('castle');
+
+    await act(async () => router.push('/trips/t1/activities/castle?day=2099-03-13&view=map'));
+    await screen.findByRole('header', { name: 'Edit activity' });
+    await press('Cancel');
+    await waitFor(() => path().toHavePathname('/trips/t1'));
+    path().toHaveSearchParams(expect.objectContaining({ view: 'map', day: '2099-03-13' }));
+    expect(hrefs.editActivityHref('t1', 'a', '2099-03-13', 'map')).toBe(
+      '/trips/t1/activities/a?day=2099-03-13&view=map',
+    );
+  });
+
+  it('follows completing, reordering and moving to another day', async () => {
+    server = [
+      { ...walk, place: at(1, 1), position: 0 },
+      activity('swim', 'Swim', { place: at(2, 2), position: 1 }),
+    ];
+    reorderMock.mockImplementation(async (_t, input) => {
+      server = server.map((a) => ({ ...a, position: input.activityIds.indexOf(a.id) }));
+      return server;
+    });
+    await split();
+    await showOnMap('Swim');
+    expect(button('Show Swim on map, marker 2')).toBeTruthy();
+    await press('Actions for Swim');
+    await fireEvent.press(screen.getByLabelText('Move Swim up'));
+    await menuGone();
+    await waitFor(() => expect(button('Show Swim on map, marker 1')).toBeTruthy());
+    expect(places()).toEqual([['swim'], ['walk']]);
+
+    await chooseStatus('Completed', 'Swim');
+    await waitFor(() => expect(mockMapProps!.places[0].entries[0].completed).toBe(true));
+    expect(selected()).toBe('swim');
+
+    onServer('swim', { date: '2099-03-13' });
+    await press('Reload itinerary');
+    await waitFor(() => expect(places()).toEqual([['walk']]));
+    expect(selected()).toBeNull();
+  });
+
+  it('takes the map away with a trip that is gone', async () => {
+    await split();
+    expect(map()).toBeTruthy();
+    tripGone = true;
+    await press('Reload itinerary');
+    await waitFor(() => expect(mapAnywhere()).toBeNull());
+  });
+
+  it('keeps one day strip in each layout, and the map as the day’s panel when alone', async () => {
+    const tabs = () => screen.getAllByRole('tab', { name: /^Day \d/ });
+    const panelRole = () => {
+      const id = screen.getByRole('tab', { name: /^Day 1,/ }).props['aria-controls'];
+      return screen.container.queryAll(
+        (node) => node.props.id === id && node.props.role === 'tabpanel',
+      ).length;
+    };
+    await narrow();
+    expect([tabs().length, panelRole()]).toEqual([7, 1]);
+    await view('Map');
+    expect([tabs().length, panelRole()]).toEqual([7, 1]);
+    await room(SPLIT);
+    expect([tabs().length, panelRole()]).toEqual([7, 1]);
+  });
+
+  it('is told it is not visible when the address is not this trip', async () => {
+    // The test navigator unmounts other screens, which the app's tabs do not: the rule is faked.
+    const rule = jest.spyOn(hrefs, 'isTripPath').mockReturnValue(false);
+    await split();
+    expect(mockMapProps!.visible).toBe(false);
+    expect(rule).toHaveBeenCalledWith('/trips/t1', 't1');
+  });
+
+  it.each([
+    ['/trips/t1', true],
+    ['/trips/t1/edit', true],
+    ['/trips/t1/activities/new', true],
+    ['/trips/t1/activities/a1', true],
+    ['/trips/t10', false],
+    ['/trips/t2', false],
+    ['/profile', false],
+    ['/', false],
+  ])('counts %s as being on trip t1: %s', (address, on) => {
+    expect(hrefs.isTripPath(address, 't1')).toBe(on);
+  });
+
+  it('writes the view into the addresses of the itinerary and its dialogs', () => {
+    expect(hrefs.itineraryHref('t1')).toBe('/trips/t1?section=itinerary');
+    expect(hrefs.itineraryHref('t1', '2099-03-13', 'map')).toBe(
+      '/trips/t1?section=itinerary&day=2099-03-13&view=map',
+    );
+    expect(hrefs.newActivityHref('t1', null, null, 'map')).toBe(
+      '/trips/t1/activities/new?view=map',
+    );
+    expect(hrefs.editActivityHref('t1', 'a', null)).toBe('/trips/t1/activities/a');
+    expect([hrefs.parseView('map'), hrefs.parseView('grid'), hrefs.parseView(undefined)]).toEqual([
+      'map',
+      'list',
+      'list',
+    ]);
   });
 });

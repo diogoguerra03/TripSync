@@ -17,7 +17,7 @@ import { useTrip, type TripResult } from '@/features/trips/useTrip';
 import { spacing } from '@/theme';
 
 import { ActivityForm } from './ActivityForm';
-import { itineraryHref } from './hrefs';
+import { itineraryHref, parseView, type ItineraryView } from './hrefs';
 import { dropItinerary } from './itineraryCache';
 import { useActivities } from './useActivities';
 
@@ -29,6 +29,7 @@ function useParams() {
     activityId?: string;
     date?: string;
     day?: string;
+    view?: string;
   }>();
   const date = first(params.date);
   return {
@@ -36,6 +37,7 @@ function useParams() {
     activityId: first(params.activityId) ?? '',
     date: date && parseIsoParts(date) ? date : null,
     day: first(params.day) ?? null,
+    view: parseView(params.view),
   };
 }
 
@@ -53,18 +55,20 @@ function Waiting({
   title,
   tripId,
   day,
+  view,
   lost,
   children,
 }: {
   title: string;
   tripId: string;
   day: string | null;
+  view: ItineraryView;
   lost: boolean;
   children: ReactNode;
 }) {
   const close = () => {
     if (lost) router.navigate('/');
-    else router.dismissTo(itineraryHref(tripId, day));
+    else router.dismissTo(itineraryHref(tripId, day, view));
   };
   return (
     <ModalSheet title={title} onClose={close}>
@@ -103,19 +107,23 @@ function useShownTrip(result: TripResult): TripDto | undefined {
  */
 export function NewActivityScreen() {
   useLockTabBar();
-  const { tripId, date, day } = useParams();
+  const { tripId, date, day, view } = useParams();
   const userId = useAuth().user?.id ?? null;
-  return <NewActivity key={`${userId}:${tripId}`} tripId={tripId} date={date} day={day} />;
+  return (
+    <NewActivity key={`${userId}:${tripId}`} tripId={tripId} date={date} day={day} view={view} />
+  );
 }
 
 function NewActivity({
   tripId,
   date,
   day,
+  view,
 }: {
   tripId: string;
   date: string | null;
   day: string | null;
+  view: ItineraryView;
 }) {
   const focused = useIsFocused();
   const [writeLost, setWriteLost] = useState(false);
@@ -131,13 +139,14 @@ function NewActivity({
         first={null}
         initialDate={date}
         returnDay={day}
+        returnView={view}
         lost={lost}
         onUnavailable={() => setWriteLost(true)}
       />
     );
   }
   return (
-    <Waiting title="Add activity" tripId={tripId} day={day} lost={lost}>
+    <Waiting title="Add activity" tripId={tripId} day={day} view={view} lost={lost}>
       {result.error ? (
         <LoadProblem title="Could not load this trip" onRetry={result.refetch} />
       ) : (
@@ -149,7 +158,7 @@ function NewActivity({
 
 export function EditActivityScreen() {
   useLockTabBar();
-  const { tripId, activityId, day } = useParams();
+  const { tripId, activityId, day, view } = useParams();
   const userId = useAuth().user?.id ?? null;
   return (
     <EditActivity
@@ -157,6 +166,7 @@ export function EditActivityScreen() {
       tripId={tripId}
       activityId={activityId}
       day={day}
+      view={view}
     />
   );
 }
@@ -165,10 +175,12 @@ function EditActivity({
   tripId,
   activityId,
   day,
+  view,
 }: {
   tripId: string;
   activityId: string;
   day: string | null;
+  view: ItineraryView;
 }) {
   const focused = useIsFocused();
   // Set once a read or a write of the activities finds the trip gone: nothing more is asked.
@@ -196,6 +208,7 @@ function EditActivity({
         gone={!lost && list.verified && !current}
         initialDate={shown.date}
         returnDay={day}
+        returnView={view}
         lost={lost}
         onUnavailable={() => setGone(true)}
       />
@@ -215,7 +228,7 @@ function EditActivity({
     content = <LoadProblem title="Could not load this trip" onRetry={tripResult.refetch} />;
   }
   return (
-    <Waiting title="Edit activity" tripId={tripId} day={day} lost={lost}>
+    <Waiting title="Edit activity" tripId={tripId} day={day} view={view} lost={lost}>
       {content}
     </Waiting>
   );
