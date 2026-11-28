@@ -1,3 +1,5 @@
+import type { TripCoverDto } from '@/api/coverData';
+
 /** Derived from the dates (see `getTripStatus`), never stored. */
 export type TripStatus = 'upcoming' | 'active' | 'past';
 
@@ -14,6 +16,8 @@ export type Trip = {
   endDate: string;
   /** Background of the cover; chosen from the trip id so a trip always looks the same. */
   coverColor: string;
+  /** The photograph chosen for it, if any; the color shows without one. */
+  cover?: TripCoverDto;
 };
 
 /** A trip plus its derived status; computed once by `useTrips`, never stored on the server. */

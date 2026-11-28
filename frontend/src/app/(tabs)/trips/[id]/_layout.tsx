@@ -26,6 +26,15 @@ export default function TripLayout() {
           contentStyle: { backgroundColor: 'transparent' },
         }}
       />
+      {/* Choosing the cover photograph (owner only). */}
+      <Stack.Screen
+        name="cover"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
       {/* Adding and editing an activity, over the itinerary section of the details. */}
       <Stack.Screen
         name="activities/new"

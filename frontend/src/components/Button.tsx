@@ -9,7 +9,8 @@ type Variant = 'primary' | 'secondary' | 'ghost';
 
 type ButtonProps = {
   label: string;
-  /** `danger` paints a primary button in the error color (a destructive action). */
+  /** `danger` paints a primary button in the error color (a destructive action), or only the
+   * text of a `ghost` one (a destructive action that should not stand out). */
   tone?: 'default' | 'danger';
   /** The pressable itself, e.g. to move focus to it. */
   ref?: Ref<ComponentRef<typeof View>>;
@@ -84,7 +85,17 @@ export function Button({
           ) : null}
           <Text
             variant="label"
-            color={off ? 'muted' : primary ? 'onPrimary' : pressed ? 'onPrimarySoft' : 'primary'}
+            color={
+              off
+                ? 'muted'
+                : primary
+                  ? 'onPrimary'
+                  : ghost && tone === 'danger'
+                    ? 'error'
+                    : pressed
+                      ? 'onPrimarySoft'
+                      : 'primary'
+            }
           >
             {label}
           </Text>

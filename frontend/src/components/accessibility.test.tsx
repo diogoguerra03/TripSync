@@ -325,6 +325,7 @@ describe('ChipGroup', () => {
 describe('page titles', () => {
   it.each([
     ['/', undefined, 'My Trips | TripSync'],
+    ['/trips/42/cover', undefined, 'Trip cover | TripSync'],
     ['/profile', undefined, 'Profile | TripSync'],
     ['/login', undefined, 'Sign in | TripSync'],
     ['/trips/new', undefined, 'New trip | TripSync'],

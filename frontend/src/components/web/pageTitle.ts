@@ -25,6 +25,7 @@ function pageName(pathname: string, section?: string): string | null {
   const rest = trip[1] ?? '';
   if (rest === '/edit') return 'Edit trip';
   if (rest === '/invite') return 'Invite';
+  if (rest === '/cover') return 'Trip cover';
   if (rest === '/activities/new') return 'Add activity';
   if (rest.startsWith('/activities/')) return 'Edit activity';
   if (rest !== '' && rest !== '/') return null;

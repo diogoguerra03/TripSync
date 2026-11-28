@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from './client';
+import { parseCover, type TripCoverDto } from './coverData';
 import { withDeadline } from './deadline';
 
 /** A trip as the backend returns it. Dates are `yyyy-MM-dd`; timestamps are UTC instants. */
@@ -17,6 +18,8 @@ export type TripDto = {
   role?: 'OWNER' | 'MEMBER';
   /** Members including the owner. */
   memberCount?: number;
+  /** The cover photograph; null without one, absent in older answers. */
+  cover?: TripCoverDto | null;
 };
 
 /** Body of POST /trips. The owner is always the token's user; there is nothing to send for it. */
@@ -55,9 +58,10 @@ function isTripDto(value: unknown): value is TripDto {
   );
 }
 
-function asTrip(value: unknown): TripDto {
+/** The trip of an answer. A cover that cannot be trusted is dropped, never the trip (see `parseCover`). */
+export function asTrip(value: unknown): TripDto {
   if (!isTripDto(value)) throw unreadable();
-  return value;
+  return value.cover === undefined ? value : { ...value, cover: parseCover(value.cover) };
 }
 
 /** GET /trips: the signed-in user's trips (the server orders them by start date, max 200). */

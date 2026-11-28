@@ -7,6 +7,8 @@ import { Card } from '@/components/Card';
 import { Icon } from '@/components/Icon';
 import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
+import { CoverCredit, CoverImage, useCoverPhoto } from '@/features/covers/CoverPhoto';
+import { coverHref } from '@/features/covers/hrefs';
 import { useCachedActivityCount } from '@/features/itinerary/useCachedActivityCount';
 import { colors, focusRing, MIN_TOUCH, radii, spacing, useIsReady, useLayout } from '@/theme';
 
@@ -41,7 +43,7 @@ export function TripOverview({ trip, isOwner, busy, editHref, onOpen }: Props) {
   return (
     <>
       <Card accessibilityLabel="Trip summary">
-        <TravelBanner />
+        <TripBanner trip={trip} wide={isWide} />
         <View style={styles.summary}>
           <View style={styles.destination}>
             <Text variant="heading" accessibilityRole="header" aria-level={2} style={styles.grow}>
@@ -63,6 +65,16 @@ export function TripOverview({ trip, isOwner, busy, editHref, onOpen }: Props) {
             {duration ? <Fact icon="time-outline" label="Duration" value={duration} /> : null}
             {members ? <Fact icon="people-outline" label="Travellers" value={members} /> : null}
           </View>
+          {isOwner ? (
+            <View style={styles.coverAction}>
+              <TextLink
+                href={coverHref(trip.id)}
+                text={trip.cover ? 'Change cover' : 'Add cover'}
+                label={trip.cover ? 'Change cover' : 'Add cover'}
+                disabled={busy}
+              />
+            </View>
+          ) : null}
         </View>
       </Card>
 
@@ -116,10 +128,36 @@ export function TripOverview({ trip, isOwner, busy, editHref, onOpen }: Props) {
   );
 }
 
-/** The cover of a trip with no picture: a small route, in the brand's own colours. Decorative. */
-function TravelBanner() {
+/**
+ * The head of the summary: the chosen photograph with its credit, else the route banner. A
+ * photograph that does not load gives way to the banner in the same box, so nothing moves.
+ */
+function TripBanner({ trip, wide }: { trip: TripDetails; wide: boolean }) {
+  const photo = useCoverPhoto(trip.cover, wide ? 'wideBanner' : 'banner');
+  if (!trip.cover) return <TravelBanner />;
   return (
-    <View aria-hidden style={styles.banner}>
+    <View
+      testID="cover-banner"
+      style={[styles.cover, wide ? styles.coverWide : styles.coverNarrow]}
+    >
+      {photo.uri ? (
+        <>
+          <CoverImage uri={photo.uri} alt={trip.cover.altText} onError={photo.fail} />
+          <View style={styles.coverCredit}>
+            <CoverCredit cover={trip.cover} overlay />
+          </View>
+        </>
+      ) : (
+        <TravelBanner fill />
+      )}
+    </View>
+  );
+}
+
+/** The cover of a trip with no picture: a small route, in the brand's own colours. Decorative. */
+function TravelBanner({ fill }: { fill?: boolean }) {
+  return (
+    <View aria-hidden style={[styles.banner, fill && styles.bannerFill]}>
       <Icon name="location-outline" size={22} color={colors.primary} />
       <View style={styles.route} />
       <Icon name="airplane" size={28} color={colors.primary} />
@@ -239,6 +277,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     backgroundColor: colors.primarySoft,
   },
+  bannerFill: { flex: 1, height: 'auto', alignSelf: 'stretch' },
+  // Rounded here: the card does not clip, and the photograph would square off its top corners.
+  cover: {
+    width: '100%',
+    overflow: 'hidden',
+    borderTopLeftRadius: radii.lg - 1,
+    borderTopRightRadius: radii.lg - 1,
+    backgroundColor: colors.primarySoft,
+  },
+  coverWide: { aspectRatio: 21 / 9, maxHeight: 360 },
+  coverNarrow: { aspectRatio: 16 / 9, maxHeight: 280 },
+  coverCredit: {
+    position: 'absolute',
+    left: spacing.sm,
+    right: spacing.sm,
+    bottom: spacing.sm,
+    alignItems: 'flex-start',
+  },
+  coverAction: { alignItems: 'flex-start', marginTop: -spacing.sm, marginBottom: -spacing.sm },
   route: {
     flex: 1,
     maxWidth: 96,

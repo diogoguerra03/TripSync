@@ -5,8 +5,9 @@ import type { Trip, TripDetails } from './types';
 
 /**
  * Cover colors, all dark enough for white text (the cover shows the destination's initial).
- * The API has no cover image. Bundled photos of specific places are deliberately not used as a
- * fallback: a trip to Oslo must not show a photo of Kyoto.
+ * Shown for a trip without a cover photograph, or whose photograph does not load. Bundled photos of
+ * specific places are deliberately not used as a fallback: a trip to Oslo must not show a photo of
+ * Kyoto.
  */
 export const COVER_COLORS = ['#0E7C86', '#C2410C', '#334E68', '#B45309', '#2F6B4F', '#6D3F8C'];
 
@@ -30,6 +31,7 @@ export function mapTrip(dto: TripDto): Trip {
     startDate: dto.startDate,
     endDate: dto.endDate,
     coverColor: coverColorFor(dto.id),
+    ...(dto.cover ? { cover: dto.cover } : null),
   };
 }
 
