@@ -7,7 +7,8 @@ product plan and roadmap (written in Portuguese).
 > work end to end between the app and the API. Phase 5, including the design system refinement (5.10), is closed, with
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
 > activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
-> and a trip can have an Unsplash cover photo. Drag and drop and real invitation email
+> and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend (expenses, balances, currency and
+> budget) but no screen yet. Drag and drop and real invitation email
 > delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -131,10 +132,10 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 ## Roadmap
 
 TripSync takes Wanderlog as a product and UX benchmark, not something to clone: a visual identity of its own, mobile-first
-and responsive, minimalist, and built for planning together, especially with friends. Phase 6 is **in progress**
-(architecture, a feasibility spike, location storage, place search, the web map and the itinerary workspace (6.6,
-visually approved) and trip cover photos (6.7, visually approved) are done; native maps, place photos and the final
-integration and QA are not). The later phases are
+and responsive, minimalist, and built for planning together, especially with friends. The **web** feature set of Phase 6
+is implemented (location storage, place search, the web map, the itinerary workspace, trip cover photos and, awaiting
+approval, the final integration and QA of 6.8). Native maps are deferred, place photos are not built, and none of this
+means the app is ready for public release. The later phases are
 **proposed and not implemented**:
 
 | Phase | Theme                     |
@@ -146,6 +147,93 @@ integration and QA are not). The later phases are
 | 10    | Real-time collaboration   |
 | 11    | Smart travel planning     |
 | 12    | Production and launch     |
+
+## Expenses (Phase 7, in progress)
+
+Approved: one currency per trip (EUR, USD, GBP, CHF, SEK, NOK, DKK, PLN, CZK, CAD, AUD, BRL or JPY), fixed once any
+expense exists (deleted ones included); one payer; equal or exact splits (no percentages yet); soft deletion; the
+creator or the owner manages an expense; settlements (not built yet) are records of payments made elsewhere.
+
+**Rules (7.2).** Money is an integer in the currency's minor unit (`amountMinor`, 1 to 99,999,999,999; JPY has no
+decimals). People in the finances are **participants** with their own IDs, independent of trip membership: leaving
+keeps the history, rejoining finds the same identity, and a participant grants no access. An equal split gives the
+remainder, one unit each, in ascending participant ID order (as lower-case text); an exact split must add up.
+Balance = paid − shares (+ settlements sent − received, later); it sums to zero. Suggested payments match the largest
+debtor with the largest creditor: deterministic, not always the fewest transfers.
+
+### API (7.3, backend only: there is no screen yet)
+
+All routes are under `/api/v1/trips/{tripId}`. A missing trip, an outsider and a former member get the same
+`404 "Trip not found."`. Bodies are at most 32 KiB. `participantId` is a financial identity; `userId` is an account.
+
+| Route | Who | Answers |
+| --- | --- | --- |
+| `GET /finance` | member | 200 summary |
+| `PUT /finance/settings` | owner | 200 summary; `409 currency_locked` |
+| `POST /finance/participants/prepare` | member | 200 `{items}`; `409 participant_limit_reached` |
+| `GET /expenses` | member | 200 `{items}`: live expenses, date then creation newest first, then ID; no pagination |
+| `POST /expenses` | member | 201 + `Location`, or 200 for a replay |
+| `PUT /expenses/{expenseId}` | owner or creator | 200 |
+| `DELETE /expenses/{expenseId}` | owner or creator | 204 |
+
+**Create** (`PUT` takes the same without `clientKey`, plus `version`):
+
+```json
+{ "clientKey": "<uuid>", "currency": "EUR", "description": "Taxi", "category": "TRANSPORT",
+  "amountMinor": 10000, "date": "2027-05-02", "payerParticipantId": "<participant>", "splitMethod": "EQUAL",
+  "shares": [{ "participantId": "<a>" }, { "participantId": "<b>" }], "notes": null }
+```
+
+- `category`: `ACCOMMODATION`, `TRANSPORT`, `FOOD_AND_DRINK`, `ACTIVITIES`, `SHOPPING`, `OTHER`. `description` 1–100,
+  `notes` optional up to 500, `date` `yyyy-MM-dd` (may be outside the trip), 1–50 distinct shares.
+- `splitMethod` `EQUAL`: shares carry no amounts. `EXACT`: each share has a positive `amountMinor` and they add up.
+- Integers must be JSON integers: `100.0`, `1e2` and `"100"` are refused.
+
+**Expense** (also each list item):
+
+```json
+{ "id": "…", "tripId": "…", "currency": "EUR", "description": "Taxi", "category": "TRANSPORT",
+  "amountMinor": 10000, "date": "2027-05-02", "payerParticipantId": "…", "splitMethod": "EQUAL",
+  "shares": [{ "participantId": "…", "amountMinor": 5000 }, { "participantId": "…", "amountMinor": 5000 }],
+  "notes": null, "createdByUserId": "…", "version": 0, "createdAt": "…", "updatedAt": "…",
+  "canEdit": true, "canDelete": true }
+```
+
+**Settings:** `{ "currency": "JPY", "budgetMinor": 150000 }`. Both properties are required; `null` means no budget. A
+budget is always the number sent, never an old one carried into a new currency.
+
+**Prepare** (no body), the current members with their identities:
+
+```json
+{ "items": [{ "participantId": "…", "userId": "…", "displayName": "Ana", "role": "OWNER" }] }
+```
+
+**Summary:**
+
+```json
+{ "currency": "EUR", "minorUnitDigits": 2, "currencyLocked": true, "canManageSettings": false,
+  "budgetMinor": 20000, "budgetRemainingMinor": -3000, "overBudget": true,
+  "totalSpentMinor": 23000, "expenseCount": 3,
+  "me": { "participantId": "…", "userId": "…", "displayName": "Bob", "currentMember": true,
+          "paidMinor": 4000, "shareMinor": 6333, "balanceMinor": -2333 },
+  "participants": [ "… same shape; current members first, then former ones …" ],
+  "suggestedTransfers": [{ "fromParticipantId": "…", "toParticipantId": "…", "amountMinor": 1667 }],
+  "categories": [{ "category": "TRANSPORT", "amountMinor": 10000 }] }
+```
+
+A positive balance is owed to that person. A current member who was never prepared has `participantId: null` and
+zeros. `budgetRemainingMinor` is `null` without a budget. Suggestions are never recorded or paid.
+
+**Errors** (`application/problem+json`): `400` with `errors[{field,message}]` or a malformed body; `403`;
+`404 expense_not_found`; `409` `expense_changed`, `currency_changed`, `currency_locked`, `participant_not_eligible`,
+`duplicate_key_mismatch`, `expense_limit_reached` (1000 live, or 5000 including deleted),
+`participant_limit_reached` (500 in a trip's history; carries `limit` and `unprepared`).
+
+**For the app:** call prepare when opening Add expense (and for Edit when someone has no ID). Keep one `clientKey` and
+the same body after an unclear result, never resend by itself, and resolve it before sending changed data as a new
+expense. A replay answers the expense as it is now.
+
+Roadmap: 7.4 expense UI; 7.5 settlements; 7.6 budget and statistics UI; 7.7 integration and QA.
 
 ## Makefile shortcuts
 
@@ -220,19 +308,23 @@ quota states, image load failure and the non-owner view have not been confirmed 
 Phase 6.6 is visually approved. Its browser checks ran in headless Chrome against a mock API; functional behaviour on
 real devices, touch gestures, screen readers, Firefox and Safari has not been manually validated.
 
-**Unresolved:** in the temporary browser script (not part of the repository), the `failure 360` scenario (map style
-fails to load at 360 px, then switch to List) reports `usable:false`. The build from before the compact layout reports
-the same. The cause is not confirmed.
+After Phase 6.8 (final Phase 6 web baseline, awaiting approval): backend 2997 offline and 3671 with PostgreSQL 18.1
+(0 skipped), packaging verified; frontend 96 suites, 2334 tests (2259 React Native environment, 75 web DOM); typecheck,
+lint, formatting (ignoring line endings) and web export clean.
 
-Recorded for Phase 6.8 (not started):
-
-- Let owners remove a saved cover even when the app rejects its metadata (today they can only choose another).
-- Investigate the unresolved `failure 360` result above.
-- Review how maps, places and trip covers work together.
-- Keep every public-release blocker and item of technical debt on record.
+- Fixed: an owner can now remove or replace a saved cover whose data the app rejects. Nothing of it is ever shown.
+- The `failure 360` result was an error in the temporary browser script (it checked for the cards before the view had
+  switched), not in the app.
+- Browser checks ran in headless Chrome against a mock API at widths from 320 to 1920 px, with no live Unsplash or
+  Geoapify requests. Nothing in 6.8 has been validated by hand.
+- `pnpm audit` reports moderate `glob` and `minimatch` advisories in test and build tooling; not upgraded.
 
 Still open before production:
 
+- Native Android and iOS maps (deferred), CI/CD and deployment, real invitation email delivery.
+- Provider quota counters are in memory per instance; persistent or distributed protection is needed.
+- Unsplash+ licensing eligibility is not established; trip card images all load at once.
+- Intermittent Jest failures noted above.
 - Trip covers, before any public release: a published privacy policy, a licensing review, written confirmation on
   storing photo metadata, reliable download-event delivery and Unsplash Production approval.
 - Geoapify's written confirmation, and a licence check for the map data and tiles (OpenFreeMap has no uptime
@@ -243,6 +335,12 @@ Still open before production:
 - PostgreSQL 17 unverified; searched names and addresses are kept without a recorded source once their pin is gone.
 
 The full list of technical debt and production requirements is in section 15 of `PLAN.md`.
+
+After Phase 7.2 (awaiting approval): backend 3025 offline and 3760 with PostgreSQL 18.1 (0 skipped), packaging
+verified; the frontend was not changed or run (last validated: 2334).
+
+After Phase 7.3 (awaiting approval): backend 3053 offline and 3820 with PostgreSQL 18.1 (0 skipped), packaging
+verified; the frontend was not changed or run.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
@@ -339,6 +437,8 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   without username invitations also loses the cleanup of duplicate invitations on accept.
 - Migration V8 (membership departures) is additive. Update all backend instances together: older ones remove members
   without recording the departure and accept invitations without checking it.
+- Migration V12 (expenses) is additive: trips get a currency (EUR for existing ones) and an optional budget, plus
+  the participant, expense and share tables. The expense and finance routes (7.3) need it.
 - Migration V11 (trip cover) is additive. Deploy the backend before a frontend that offers covers.
 - Migration V10 (activity location) is additive. Deploy the backend **before** any frontend that sends `place`: an
   older backend ignores it without an error, and an older instance that changes an address leaves the old location

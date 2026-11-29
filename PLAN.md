@@ -479,7 +479,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 6 — Mapas e locais (em curso: 6.1 a 6.5A, 6.6 e 6.7 concluídas; faltam 6.5B e 6.8)
+### Fase 6 — Mapas e locais (Web: 6.1 a 6.5A, 6.6, 6.7 e 6.8 implementadas, 6.8 à espera de aprovação; mapas nativos 6.5B adiados)
 
 **Decisões de arquitetura (6.1, aprovadas)**
 
@@ -643,14 +643,92 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 **Referência final da 6.7:** backend 2997 offline e 3671 com PostgreSQL 18.1 (0 ignorados); frontend 96 suites, 2324 testes (2250 no ambiente React Native, 74 DOM na Web).
 
-**Por fazer:** 6.5B (nativo), 6.8 (integração e QA).
+**6.8 — Integração final e QA da Web (implementada; à espera de aprovação)**
 
-**Pendentes registados para a 6.8 (não iniciada)**
+- **Capa ilegível (corrigido):** o dono não conseguia remover uma capa gravada cujos metadados o frontend recusa. A viagem passa a ter `coverUnreadable` (calculado no cliente, nunca lido do servidor), distinto de `cover: null` e do campo ausente (backend antigo). Nada da capa é mostrado nem pedido; a validação de URLs não mudou. O Overview mostra "Change cover" e o diálogo permite substituir ou remover, sem contactar o Unsplash. Uma capa ilegível nunca conta como removida; depois de escolher uma fotografia, se a viagem continuar ilegível, a app diz que não conseguiu confirmar. Sem alterações no backend nem migrações.
+- **Limitação:** se a capa gravada ilegível for a própria fotografia escolhida, o backend não escreve nada e a mensagem repete-se; é preciso remover primeiro.
+- **`failure 360` (causa confirmada, erro do script):** o script chamava `isVisible()`, que não espera, logo a seguir ao `click()` em "List", antes de a app mudar de vista (rádio e URL ainda em "Map"). Os cartões aparecem 12 a 42 ms depois. O script passou a esperar pelo cartão e devolve `usable:true`; os controlos (estado, menu, edição) foram também acionados com o mapa falhado. Nenhuma alteração na aplicação. Os testes novos no repositório descrevem o comportamento; não corrigem um defeito.
+- **Integração:** sem outros defeitos. Testes novos: o mapa segue uma atividade criada e um pin removido pelo formulário; os cartões continuam utilizáveis após List/Map; um mapa falhado, escondido e mostrado de novo faz uma nova tentativa. O restante já estava coberto, incluindo a preservação da capa ao editar a viagem (mesmo mudando o destino) e ao transferir a propriedade (backend).
+- **Autorização, isolamento e fornecedores:** revisão independente sem defeitos materiais; nenhuma alteração.
+- **Build:** worker do MapLibre regenerado byte a byte igual ao do pacote; export Web de produção; MapLibre em bloco à parte; bundle Android (só JavaScript) sem MapLibre; chaves reais do Unsplash e Geoapify ausentes do bundle Web.
+- **Dependências:** `pnpm audit` indica 4 avisos moderados (`glob` GHSA-3g3m-2fjr-6pw4 e `minimatch` GHSA-g3hv-75wg-m249, publicados em 2026-10-30), em ferramentas de testes e build trazidas por dependências transitivas. Sem atualizações nesta fase. As dependências Java não foram analisadas.
+- **Browser (Chrome sem interface, API simulada, sem Unsplash nem Geoapify):** 320, 360, 390, 768, 1100 a 1211 (divisão aos 1211), 1280×720, 1280×800 e 1920×1080. Scripts da 6.6 (tiles reais do OpenFreeMap) e da 6.7C repetidos, mais um da 6.8 com estilo de mapa e imagens locais. Scripts temporários, fora do repositório.
+- **Validação automática (referência final):** backend 2997 offline e 3671 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; frontend 96 suites, 2334 testes (2259 no ambiente React Native, 75 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros. Mantém-se o aviso do Jest sobre um worker que não termina.
+- **Validação manual:** nada da 6.8 foi confirmado pelo utilizador.
 
-- Permitir que o dono remova uma capa gravada mesmo quando o frontend recusa os seus metadados (hoje só pode escolher outra).
-- Investigar o resultado por resolver `failure 360` do script de browser do mapa (ver 6.6).
-- Rever a integração entre mapas, locais e capas de viagem.
-- Mantêm-se todos os bloqueios para lançamento público e a dívida técnica (secção 15).
+**Estado da Fase 6:** o conjunto de funcionalidades Web planeado está implementado. Isto **não** significa que esteja pronto para um lançamento público (secção 15). **Adiado:** 6.5B (mapas nativos Android e iOS).
+
+---
+
+### Fase 7 — Despesas e orçamento (em curso: 7.1 e 7.2 aprovadas; 7.3 implementada, à espera de aprovação)
+
+O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por confirmar pelo utilizador.
+
+**Decisões aprovadas (7.1)**
+
+- Moeda por viagem, **fixa a partir do primeiro registo** (despesa ou liquidação, mesmo apagado). Viagens existentes: EUR.
+- 13 moedas: EUR, USD, GBP, CHF, SEK, NOK, DKK, PLN, CZK, CAD, AUD, BRL (2 casas) e JPY (0).
+- Um pagador por despesa; divisão **igual** ou por **valores exatos**. Percentagens adiadas.
+- Sair ou ser removido com saldo é permitido (avisos na fase de liquidações). Um saldo nunca dá nem mantém acesso.
+- Uma despesa existente pode manter, ajustar ou retirar antigos membros que já lá estavam, nunca acrescentar outros.
+- Apagar despesas e liquidações é lógico, sem restauro. Apagar a viagem apaga tudo, com confirmação reforçada na UI.
+- Gerem uma despesa o criador (se ainda for membro) e o dono atual.
+- Liquidações: podem exceder a dívida sugerida (com aviso), sem confirmação do destinatário e sem edição (apagar e registar de novo).
+- Idempotência com chave do cliente e impressão do pedido original; `expo-crypto` aprovado em princípio para a UI, depois de confirmada a compatibilidade com o SDK.
+
+**Roteiro revisto**
+
+| Fase | Conteúdo |
+| --- | --- |
+| 7.1 | Arquitetura e regras (aprovada) |
+| 7.2 | Domínio e persistência: V12, dinheiro, divisões, saldos e sugestões (aprovada) |
+| 7.3 | Backend: despesas, idempotência, permissões, resumo (saldos, sugestões, categorias), moeda e orçamento (implementada) |
+| 7.4 | UI: separador Expenses, lista, adicionar/editar, saldos, escolha da moeda |
+| 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar |
+| 7.6 | UI de orçamento e estatísticas |
+| 7.7 | Integração, QA e documentação |
+
+**7.2 — Domínio e persistência**
+
+- **Dinheiro:** inteiros na unidade mínima da moeda (`BIGINT`, `long`, inteiro em JSON no futuro). Cada valor: 1 a 99 999 999 999. O servidor é a autoridade sobre as casas decimais (`TripCurrency`).
+- **Limites:** 1000 despesas vivas e 5000 registos (vivos e apagados) por viagem; 500 participantes; 50 quotas por despesa. Para as liquidações (ainda não persistidas) ficam definidos 1000 vivas e 5000 registos. No pior caso os saldos chegam a cerca de 2×10^14, abaixo de 2^53.
+- **V12** (`create_expenses`), aditiva:
+  - `trips`: `currency` (`NOT NULL`, omissão `EUR`, CHECK das 13), `budget_minor` (opcional, 1 ao máximo), `UNIQUE (id, currency)`.
+  - `trip_participants`: `id`, `trip_id`, `user_id` ou `guest_name` (exatamente um), `created_at`; um por conta e viagem.
+  - `expenses`: valor, moeda, descrição (100), categoria (`ACCOMMODATION`, `TRANSPORT`, `FOOD_AND_DRINK`, `ACTIVITIES`, `SHOPPING`, `OTHER`), data (pode estar fora da viagem), pagador, método (`EQUAL`, `EXACT`), notas (500), `created_by`, `client_key`, `create_fingerprint`, `version`, datas e `deleted_at`/`deleted_by`.
+  - `expense_shares`: despesa, viagem, participante, valor positivo.
+  - Ainda sem tabela de liquidações (V13, na 7.5).
+- **Participantes duradouros:** identidade financeira própria (UUID), independente de `trip_members`. Não dá acesso. Sair ou ser removido não a apaga; voltar a entrar encontra a mesma. Só um membro atual recebe uma identidade nova. Pagadores e quotas referem participantes; `created_by` e `deleted_by` são contas. Sem preenchimento retroativo.
+- **Convidados (futuro):** o modelo já aceita um participante só com nome (nomes podem repetir-se). Não há endpoints nem UI. Ligar um convidado a uma conta não está desenhado: se a conta já tiver participante na viagem, a unicidade recusa, e seria preciso decidir como fundir as identidades.
+- **Divisões:** igual: `total / n`, com o resto, uma unidade de cada vez, pela ordem crescente do texto canónico do ID do participante (não `UUID.compareTo`); exige `total ≥ n`. Exata: valores positivos que somam o total, nunca ajustados. Um pagador pode não ter quota.
+- **Integridade na base de dados:** referências sempre dentro da viagem (chaves compostas); moeda do registo igual à da viagem, que não muda enquanto houver registos; gatilho **diferido** que exige, no commit, 1 a 50 quotas a somar o valor. O gatilho bloqueia a despesa (`FOR NO KEY UPDATE`) antes de somar, para que duas transações não passem sem se verem, e recusa isolamento acima de READ COMMITTED. `TRUNCATE` de `expense_shares` é recusado. As duas referências a participantes são verificadas no commit (de outro modo a cascata de apagar a viagem falharia).
+- **Saldos (cálculo puro):** pago − quotas + liquidações enviadas − recebidas; positivo é a receber; a soma é zero; registos apagados não contam; liquidações não são despesa. Dados incoerentes falham, nunca são corrigidos. **As leituras agregadas futuras têm de vir de uma única fotografia da base de dados** (uma instrução ou transação `REPEATABLE READ` só de leitura).
+- **Sugestões:** emparelhamento determinístico do maior devedor com o maior credor (empates pelo ID). Não é garantidamente o menor número de transferências. Derivadas, nunca gravadas; sem pagamentos reais.
+- **Persistência (`ExpenseStore`):** criar com quotas, substituir à versão esperada, apagar logicamente, participante de um membro, livro das despesas vivas numa só instrução. Exige a transação do chamador e, nas escritas, o lock da viagem. **Não decide autorização nem elegibilidade** (7.3).
+- **Idempotência (preparada):** chave única por viagem e criador, mantida depois de apagar; impressão SHA-256 da forma canónica do pedido original, que as edições não alteram. Forma canónica: texto normalizado, participantes por ordem de ID, valores omitidos na divisão igual, nota ausente diferente de qualquer nota. **Comportamento a implementar na 7.3:** mesma chave e mesmo pedido devolve o registo atual; pedido diferente dá `duplicate_key_mismatch`; um registo apagado nunca é recriado com a mesma chave; a repetição continua a exigir autorização; pedidos simultâneos não duplicam (lock da viagem e chave única).
+- **Sem endpoints nem frontend** na 7.2.
+- **Decidido para a 7.3:** um endpoint explícito prepara as identidades dos membros atuais antes de usar o formulário.
+- **Para a 7.3:** ao mudar a moeda, limpar ou voltar a pedir o orçamento (a base de dados não os liga); `replace` devolve o mesmo para versão antiga, despesa inexistente e moeda diferente, que o serviço tem de distinguir.
+- **Validação:** backend 3025 offline e 3760 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar. PostgreSQL 17 por verificar. Frontend não alterado nem executado.
+- **Desempenho medido (base temporária):** gravar uma despesa com 50 quotas, cerca de 7 ms no commit; apagar uma viagem no limite (5000 despesas, 250 000 quotas), 3,7 s.
+- **Deploy:** V12 é aditiva; criar o índice único bloqueia `trips` brevemente. Instâncias antigas continuam a criar e apagar viagens.
+
+**7.3 — Despesas e saldos no backend (implementada; à espera de aprovação)**
+
+A 7.2 foi aprovada. Sem migração nova (V1 a V12 inalteradas), sem frontend e sem liquidações. Contratos completos no README, secção "Expenses".
+
+- **Preparar participantes:** `POST /finance/participants/prepare`, qualquer membro, sob o lock da viagem; cria de uma vez as identidades em falta dos membros atuais, mantém as existentes. Ou prepara todos ou nenhum (`409 participant_limit_reached` com `limit` e `unprepared`). Não fixa a moeda, não cria convidados nem membros. Ler (`GET`) nunca cria identidades.
+- **Moeda e orçamento:** só o dono, sempre os dois juntos (`budgetMinor` obrigatório, `null` sem orçamento). A moeda muda só sem nenhuma despesa, apagadas incluídas (`409 currency_locked`).
+- **Despesas:** qualquer membro cria; altera e apaga o dono atual ou o criador enquanto for membro (`403`). Substituição integral com `version`; sem alterações, nada é escrito. Apagar é lógico, sem versão (ganha à edição).
+- **Elegibilidade:** numa despesa nova, só membros atuais. Numa edição, os membros atuais e quem **já estava nessa despesa** (pagador ou quota), que pode mudar de papel, ser ajustado ou sair; depois de sair, não volta se já não for membro.
+- **Idempotência:** `clientKey` por viagem e criador, procurada sob o lock antes de qualquer outra verificação da criação: mesmo pedido devolve o registo atual (200), mesmo depois de editado, de saírem participantes ou com o limite cheio; pedido diferente dá `409 duplicate_key_mismatch`; registo apagado dá `404 expense_not_found` e nunca é recriado.
+- **Resumo:** derivado, numa transação `REPEATABLE READ` só de leitura (a lista também). As escritas são `READ COMMITTED`.
+- **Diferenças face ao relatório da 7.1:** os campos chamam-se `payerParticipantId`, `createdByUserId`, `fromParticipantId`/`toParticipantId`; o resumo traz `budgetRemainingMinor`, `overBudget`, `expenseCount` e `canManageSettings`.
+- **Para a UI (7.4):** preparar ao abrir "Add expense" (e na edição quando faltar um participante); guardar a mesma `clientKey` e o mesmo pedido depois de um resultado incerto, sem repetição automática; resolver a criação incerta antes de enviar dados alterados como despesa nova; com `participant_limit_reached`, usar os IDs que o resumo já traz.
+- **Para a 7.5:** o bloqueio da moeda e o resumo têm de contar as liquidações; a leitura das liquidações entra na mesma fotografia.
+- **Limitações:** a lista devolve até 1000 despesas sem paginação; no limite de 500 participantes não há forma de libertar lugar (participantes nunca são apagados); um nome mudado aparece na leitura seguinte; os limites são verificações da aplicação sob o lock.
+- **Validação:** backend 3053 offline e 3820 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar. PostgreSQL 17 por verificar. Frontend não alterado nem executado.
+- **Deploy:** backend (V12) antes de uma UI que use estes endpoints.
 
 ---
 
@@ -915,7 +993,7 @@ O **TripSync v1.0** estará pronto para o portefólio quando:
 
 ---
 
-## 15. Limitações e dívida técnica (revisão da Fase 5.9, atualizada no fecho da Fase 5, da 6.6 e da 6.7C)
+## 15. Limitações e dívida técnica (revisão da Fase 5.9, atualizada no fecho da Fase 5, da 6.6, da 6.7C e na 6.8)
 
 Lista única e priorizada, verificada contra o código na 5.9. As secções por fase (6) guardam o contexto de cada decisão. Estar listado não implica implementar já.
 
@@ -934,6 +1012,13 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 11. **Atribuição dos dados de localização:** mostrar a atribuição de cada fonte (OpenStreetMap, GeoNames) e do mapa onde os dados aparecerem.
 12. **Capas (Unsplash), antes de um lançamento público:** política de privacidade publicada, revisão de licenças, confirmação escrita sobre guardar metadados, entrega fiável do evento de download e aprovação "Production" (ver 6.7B, secção 6).
 13. **Mapa Web antes de produção:** revisão de privacidade do fornecedor de tiles (recebe os dados normais de rede e a zona vista), confirmação das licenças e condições do OpenFreeMap (sem SLA), do OpenMapTiles e do OpenStreetMap, e validação em dispositivos reais, incluindo gestos (dois dedos, deslizar a tira de dias).
+14. **Mapas nativos (6.5B):** Android e iOS não têm mapa; compilação e renderização nativas por verificar, incluindo a remoção das permissões de localização.
+15. **Origem dos dados de localização:** depois de remover o pin ou mudar a morada, o nome e a morada vindos da pesquisa ficam sem registo da origem nem crédito.
+16. **Unsplash+:** não está estabelecido se a API devolve fotografias Unsplash+ nem se são elegíveis; confirmar licenças.
+17. **Quotas dos fornecedores:** os contadores do Geoapify e do Unsplash são em memória, por instância; é preciso proteção persistente ou distribuída.
+18. **Firefox, Safari e leitores de ecrã:** sem validação.
+19. **Privacidade e licenças dos fornecedores:** política de privacidade publicada e revisão de privacidade e licenças (Geoapify, OpenFreeMap, Unsplash).
+20. **Dados financeiros (Fase 7):** a revisão de privacidade e a futura eliminação de contas têm de abranger participantes e despesas; os convidados não têm gestão nem ligação a contas.
 
 ### Melhorias de produto
 
@@ -953,9 +1038,11 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Voltar a entrar sem passar por um "Aceitar" confirmado nesta app (outro dispositivo ou separador, ou uma resposta de aceitação perdida) pode ainda mostrar o "Trip not found" guardado até à nova leitura e, na secção Members, o aviso de viagem inacessível. Passa após uma leitura com êxito. O mesmo pode acontecer, numa janela muito estreita, se uma leitura iniciada antes de aceitar responder `404` depois.
 - Os testes de corrida entre escritas de atividades e saída/remoção de membros simulam a remoção em SQL em vez de chamar os endpoints.
 - Com a cache do Jest vazia, o primeiro teste de alguns ficheiros (`ToastProvider`, `AlertProvider`) pode passar o limite de 5 s; acontece também sem a 5.10C e passa na execução seguinte.
-- Script de browser da 6.6: `failure 360` devolve `usable:false`, causa não confirmada (ver 6.6, secção 6).
 - Teste possivelmente instável em `usernameChange.test.tsx` (uma falha única, não reproduzida).
-- Capas (6.7C): o dono não consegue remover uma capa gravada cujos metadados o frontend recusa (para a 6.8).
+- Capas (6.8): escolher a mesma fotografia que está gravada mas ilegível não a corrige (remover primeiro). Uma recusa com `Retry-After` que chegue depois de fechar o diálogo não é memorizada (o servidor continua a limitar).
+- Carregamento das imagens: os cartões carregam todas as capas de uma vez (sem lazy loading).
+- Os resultados de pesquisa de locais ficam em memória até 5 minutos, mesmo depois de sair da viagem (apagados ao mudar de conta).
+- Dependências: avisos moderados de `glob` e `minimatch` em ferramentas de build e testes (6.8); rever na próxima atualização.
 - Capas (6.7B): o evento de download do Unsplash pode perder-se (uma tentativa, sem repetição) e os contadores de quota são em memória; ver 6.7B, secção 6.
 - Aviso do Jest sobre um worker que não termina. Causa provável, não confirmada: `logoutNavigation.test.tsx` não limpa o `QueryClient`.
 - O filtro de formulários está desligado (5.9): um endpoint futuro que aceite formulários em `PUT`/`PATCH`/`DELETE` tem de tratar o corpo explicitamente.
@@ -984,7 +1071,7 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | Fase | Tema |
 | --- | --- |
 | 6 | Mapas e locais (em curso; ver Fase 6 na secção 6) |
-| 7 | Despesas e orçamento |
+| 7 | Despesas e orçamento (em curso; ver Fase 7 na secção 6) |
 | 8 | Checklists colaborativas |
 | 9 | Reservas e marcações |
 | 10 | Colaboração em tempo real |
