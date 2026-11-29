@@ -24,6 +24,11 @@ type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
   counter?: string;
   /** Draws the counter as an error (over the limit). */
   counterInvalid?: boolean;
+  /**
+   * For a short figure in a row that already says what it is: no visible label (`label` still names
+   * the input) and the text against the right edge.
+   */
+  compact?: boolean;
   /** Decoration inside the input row before the text (e.g. a search icon). */
   left?: ReactNode;
   /** Element inside the input row after the text (e.g. a calendar button). */
@@ -39,6 +44,7 @@ export function TextField({
   passwordToggle = false,
   counter,
   counterInvalid = false,
+  compact = false,
   left,
   right,
   multiline,
@@ -61,7 +67,7 @@ export function TextField({
   const webAssociations =
     Platform.OS === 'web'
       ? {
-          'aria-labelledby': labelId,
+          'aria-labelledby': compact ? undefined : labelId,
           'aria-describedby': description ? messageId : undefined,
         }
       : {};
@@ -69,9 +75,11 @@ export function TextField({
 
   return (
     <View style={styles.field}>
-      <Text variant="label" id={labelId} onPress={() => innerRef.current?.focus()}>
-        {label}
-      </Text>
+      {compact ? null : (
+        <Text variant="label" id={labelId} onPress={() => innerRef.current?.focus()}>
+          {label}
+        </Text>
+      )}
       <View
         style={[
           styles.inputRow,
@@ -106,7 +114,12 @@ export function TextField({
             setFocused(false);
             onBlur?.(e);
           }}
-          style={[styles.input, left ? styles.afterLeading : null, multiline && styles.multiline]}
+          style={[
+            styles.input,
+            left ? styles.afterLeading : null,
+            multiline && styles.multiline,
+            compact && styles.compact,
+          ]}
         />
         {passwordToggle ? (
           <Pressable
@@ -175,6 +188,7 @@ const styles = StyleSheet.create({
   // The input may be narrower than its placeholder: it must give way to what is beside it.
   afterLeading: { minWidth: 0, paddingLeft: spacing.sm },
   multiline: { minHeight: 112, paddingVertical: spacing.md, textAlignVertical: 'top' },
+  compact: { minWidth: 0, textAlign: 'right' },
   counter: { textAlign: 'right' },
   toggle: {
     minHeight: MIN_TOUCH,

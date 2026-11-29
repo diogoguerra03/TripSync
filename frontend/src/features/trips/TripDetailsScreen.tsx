@@ -27,6 +27,9 @@ import { Icon } from '@/components/Icon';
 import { LoadError } from '@/components/LoadError';
 import { Screen } from '@/components/Screen';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { ExpensesSection } from '@/features/expenses/ExpensesSection';
+import { dropFinance } from '@/features/expenses/financeCache';
+import { parseTab, type ExpensesTab } from '@/features/expenses/hrefs';
 import { parseView, type ItineraryView } from '@/features/itinerary/hrefs';
 import { ItinerarySection } from '@/features/itinerary/ItinerarySection';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
@@ -121,13 +124,15 @@ export function TripDetailsScreen() {
     section?: string;
     day?: string;
     view?: string;
+    tab?: string;
   }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const section = parseSection(params.section);
   const day = Array.isArray(params.day) ? params.day[0] : params.day;
   // Everything below belongs to one trip: another id starts from scratch (no leftover state).
   const view = parseView(params.view);
-  return <TripDetailsPage key={id} id={id} section={section} day={day} view={view} />;
+  const tab = parseTab(params.tab);
+  return <TripDetailsPage key={id} id={id} section={section} day={day} view={view} tab={tab} />;
 }
 
 function TripDetailsPage({
@@ -135,17 +140,20 @@ function TripDetailsPage({
   section,
   day,
   view,
+  tab,
 }: {
   id: string;
   section: Section;
   day?: string;
   view: ItineraryView;
+  tab: ExpensesTab;
 }) {
   // A section is mounted when first shown and then kept (hidden), so switching does not throw away
   // what it was doing or saying. The hidden one asks the server nothing.
   const [visited, setVisited] = useState<Record<Section, boolean>>({
     overview: section === 'overview',
     itinerary: section === 'itinerary',
+    expenses: section === 'expenses',
     members: section === 'members',
   });
   if (!visited[section]) setVisited({ ...visited, [section]: true });
@@ -173,7 +181,9 @@ function TripDetailsPage({
   const result = useTrip(id, { enabled: focused && !quiet });
   // The trip is not accessible any more: the sections are gone by now, and so is their data.
   useEffect(() => {
-    if (result.unavailable) dropItinerary(queryClient, userId, id);
+    if (!result.unavailable) return;
+    dropItinerary(queryClient, userId, id);
+    dropFinance(queryClient, userId, id);
   }, [result.unavailable, queryClient, userId, id]);
   const del = useDeleteTrip(id);
   const { forget } = del;
@@ -210,6 +220,7 @@ function TripDetailsPage({
   // The day last looked at, so that it is still there after a visit to another section.
   const lastDay = useRef(day);
   const lastView = useRef(view);
+  const lastTab = useRef(tab);
 
   /** Changes this page's address in place: no history entry, so Back leaves the trip. */
   function openSection(next: Section) {
@@ -218,6 +229,7 @@ function TripDetailsPage({
       lastDay.current = day;
       lastView.current = view;
     }
+    if (section === 'expenses') lastTab.current = tab;
     // The params are replaced, not merged: what the new address does not say is gone from it
     // (merging `undefined` would leave "day=undefined" behind). Only the itinerary has a day and a
     // view.
@@ -227,6 +239,16 @@ function TripDetailsPage({
       ...(next === 'overview' ? null : { section: next }),
       ...(shownDay ? { day: shownDay } : null),
       ...(next === 'itinerary' && lastView.current === 'map' ? { view: 'map' } : null),
+      ...(next === 'expenses' && lastTab.current === 'balances' ? { tab: 'balances' } : null),
+    });
+  }
+
+  /** Expenses or balances, kept in the address like the section: no history entry. */
+  function openTab(next: ExpensesTab) {
+    navigation.replaceParams({
+      id,
+      section: 'expenses',
+      ...(next === 'balances' ? { tab: next } : null),
     });
   }
 
@@ -514,6 +536,7 @@ function TripDetailsPage({
         <ChipGroup
           label="Trip sections"
           kind="tabs"
+          scroll
           options={SECTIONS.map((entry) => ({
             ...entry,
             id: tabId(entry.value),
@@ -553,6 +576,20 @@ function TripDetailsPage({
               startDate={trip.startDate}
               endDate={trip.endDate}
               active={focused && !quiet && section === 'itinerary'}
+              disabled={busy}
+            />
+          </View>
+        ) : null}
+        {visited.expenses ? (
+          <View
+            {...panelProps('expenses')}
+            style={section === 'expenses' ? [styles.section, styles.contained] : styles.hidden}
+          >
+            <ExpensesSection
+              tripId={trip.id}
+              tab={tab}
+              onTab={openTab}
+              active={focused && !quiet && section === 'expenses'}
               disabled={busy}
             />
           </View>

@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import type { InviteeInvitationDto } from '@/api/invitations';
+import { dropFinance } from '@/features/expenses/financeCache';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
 import { memberKeys } from '@/features/members/memberKeys';
 import { tripKeys } from '@/features/trips/useTrips';
@@ -64,6 +65,7 @@ export function afterAccepted(
   void client.invalidateQueries({ queryKey: memberKeys.list(owner, tripId), exact: true });
   // Nothing kept from an earlier membership is shown again.
   dropItinerary(client, owner, tripId);
+  dropFinance(client, owner, tripId);
 }
 
 /** The invitation was declined: gone from the inbox; nothing about any trip changes. */

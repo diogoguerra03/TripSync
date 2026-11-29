@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { ApiError } from '@/api/client';
 import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
 import { deleteTrip, getTrip } from '@/api/trips';
+import { dropFinance } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { itineraryKeys } from '@/features/itinerary/itineraryCache';
 import { memberKeys } from '@/features/members/memberKeys';
@@ -262,6 +263,7 @@ export function useDeleteTrip(id: string) {
   const forget = useCallback(() => {
     queryClient.removeQueries({ queryKey: tripKeys.detail(userId, id) });
     queryClient.removeQueries({ queryKey: itineraryKeys.trip(userId, id) });
+    dropFinance(queryClient, userId, id);
   }, [id, queryClient, userId]);
 
   return { status, busy: isRunning(status), remove, check, dismiss, forget };

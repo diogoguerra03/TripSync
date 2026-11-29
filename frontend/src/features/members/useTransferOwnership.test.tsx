@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client';
 import { transferOwnership, type MemberDto } from '@/api/collaboration';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { getTrip, type TripDto } from '@/api/trips';
+import { financeKeys } from '@/features/expenses/financeCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
 import { memberKeys } from './memberKeys';
@@ -268,3 +269,18 @@ it.each([['session_expired'], ['session_changed']] as const)(
     expect(getMock).not.toHaveBeenCalled();
   },
 );
+
+it('has the money read again: who may change expenses follows the roles', async () => {
+  seed();
+  const key = financeKeys.trip('user-1', 't1');
+  client.setQueryData(key, { expenses: [] });
+  transferMock.mockResolvedValue(undefined);
+  const view = await mount();
+
+  const { outcome } = await start(view);
+  await act(async () => {
+    await outcome;
+  });
+
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+});

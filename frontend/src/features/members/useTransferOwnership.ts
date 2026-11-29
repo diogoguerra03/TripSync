@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { transferOwnership, type MemberDto } from '@/api/collaboration';
 import { isUncertainOutcome } from '@/api/describeError';
 import { getTrip, type TripDto } from '@/api/trips';
+import { refreshFinance } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { isTripOwner } from '@/features/trips/mapTrip';
 import { putTrip } from '@/features/trips/tripCache';
@@ -118,6 +119,8 @@ export function useTransferOwnership(tripId: string) {
       };
       const confirmed = async (): Promise<TransferOutcome> => {
         await stopReads();
+        // Who may change expenses and settings changed with the roles.
+        void refreshFinance(queryClient, owner, tripId);
         applyTransfer(queryClient, owner, tripId, memberId);
         return { kind: 'transferred' };
       };

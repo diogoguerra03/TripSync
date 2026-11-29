@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import type { TripDto } from '@/api/trips';
+import { dropFinance } from '@/features/expenses/financeCache';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
 
 import { tripKeys } from './useTrips';
@@ -29,6 +30,7 @@ export function dropFromList(client: QueryClient, owner: string | null, id: stri
     old ? old.filter((t) => t.id !== id) : undefined,
   );
   dropItinerary(client, owner, id);
+  dropFinance(client, owner, id);
 }
 
 /**

@@ -1,5 +1,5 @@
-import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { Text } from '@/components/Text';
@@ -27,7 +27,12 @@ type ChipGroupProps<T extends string> = {
   value: T;
   onChange: (value: T) => void;
   disabled?: boolean;
+  /** Tabs only: when they do not fit, the row scrolls sideways; the selected one is kept in sight. */
+  scroll?: boolean;
 };
+
+/** How much of the next tab is left in sight beyond the selected one. */
+const TAB_PEEK = 24;
 
 /**
  * A row of options, one of them selected. A `choice` is drawn as pills that wrap on narrow screens;
@@ -42,6 +47,7 @@ export function ChipGroup<T extends string>({
   value,
   onChange,
   disabled = false,
+  scroll = false,
 }: ChipGroupProps<T>) {
   const tabs = kind === 'tabs';
   const segmented = kind === 'segmented';
@@ -52,12 +58,34 @@ export function ChipGroup<T extends string>({
     kind: tabs ? 'tab' : 'radio',
     disabled,
   });
-  return (
+  const scroller = useRef<ScrollViewInstance>(null);
+  /** Where each tab is in the row, and how wide the room is: to bring the selected one into sight. */
+  const places = useRef(new Map<string, { x: number; width: number }>());
+  const [room, setRoom] = useState(0);
+  /** How far the row is scrolled, as it last said. */
+  const offset = useRef(0);
+  const reveal = useCallback(() => {
+    const place = places.current.get(value);
+    if (!place || room <= 0) return;
+    // Only as far as needed, so that the row stays put while the selected tab can be seen, with
+    // a little of the neighbour beyond it to say there is more.
+    const first = Math.max(0, place.x + place.width + TAB_PEEK - room);
+    const last = Math.max(0, place.x - TAB_PEEK);
+    const x = Math.min(Math.max(offset.current, first), last);
+    if (x === offset.current) return;
+    offset.current = x;
+    scroller.current?.scrollTo({ x, animated: false });
+  }, [value, room]);
+  useEffect(reveal, [reveal]);
+  const row = (
     <View
       role={tabs ? 'tablist' : 'radiogroup'}
       aria-label={label}
       accessibilityLabel={label}
-      style={tabs ? styles.tabs : segmented ? styles.segments : styles.group}
+      style={[
+        tabs ? styles.tabs : segmented ? styles.segments : styles.group,
+        scroll && styles.scrolling,
+      ]}
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -79,11 +107,21 @@ export function ChipGroup<T extends string>({
               if (!selected) onChange(option.value);
             }}
             {...roving(option.value)}
+            onLayout={
+              scroll
+                ? (event) => {
+                    const { x, width } = event.nativeEvent.layout;
+                    places.current.set(option.value, { x, width });
+                    if (option.value === value) reveal();
+                  }
+                : undefined
+            }
             style={[
               tabs ? styles.tab : segmented ? styles.segment : styles.chip,
               selected &&
                 (tabs ? styles.tabSelected : segmented ? styles.segmentSelected : styles.selected),
               disabled && styles.disabled,
+              scroll && styles.unshrunk,
             ]}
           >
             {option.icon ? (
@@ -95,6 +133,7 @@ export function ChipGroup<T extends string>({
             ) : null}
             <Text
               variant="label"
+              style={kind === 'choice' && styles.chipText}
               color={
                 kind !== 'choice'
                   ? selected
@@ -112,12 +151,33 @@ export function ChipGroup<T extends string>({
       })}
     </View>
   );
+  if (!scroll) return row;
+  return (
+    // The line under the tabs is the frame's, so that it stays where it is while they move.
+    <View style={styles.frame} onLayout={(event) => setRoom(event.nativeEvent.layout.width)}>
+      <ScrollView
+        ref={scroller}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(event) => {
+          offset.current = event.nativeEvent.contentOffset.x;
+        }}
+        contentContainerStyle={styles.track}
+      >
+        {row}
+      </ScrollView>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   group: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {
     minHeight: MIN_TOUCH,
+    // A long label (somebody's name) wraps inside its pill instead of widening the page.
+    maxWidth: '100%',
+    paddingVertical: spacing.xs,
     paddingHorizontal: spacing.lg,
     borderRadius: radii.pill,
     borderWidth: 1,
@@ -128,6 +188,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     cursor: 'pointer',
   },
+  chipText: { flexShrink: 1, minWidth: 0 },
   selected: { backgroundColor: colors.primary },
   tabs: {
     flexDirection: 'row',
@@ -174,4 +235,8 @@ const styles = StyleSheet.create({
   // An outline as well as the white fill: the fill alone barely differs from the track.
   segmentSelected: { backgroundColor: colors.surface, borderColor: colors.primary },
   disabled: { opacity: DISABLED_OPACITY, cursor: 'auto' },
+  frame: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  track: { flexGrow: 1 },
+  scrolling: { borderBottomWidth: 0, flexGrow: 1 },
+  unshrunk: { flexShrink: 0 },
 });

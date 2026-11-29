@@ -230,7 +230,7 @@ describe('sections', () => {
   });
 
   it('shows the Overview for an address naming no section it has', async () => {
-    await open('?section=expenses');
+    await open('?section=bookings');
     expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
     expect(screen.getByLabelText('Trip summary')).toBeTruthy();
   });
