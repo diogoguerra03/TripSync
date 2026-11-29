@@ -448,7 +448,7 @@ class TripServiceTest {
         assertThat(methods).containsExactlyInAnyOrder(
                 "save", "findAccessible", "findAllAccessible", "lockById", "updateAsOwner", "deleteAsOwner",
                 "changeOwner", "findDatesAccessible", "findDestinationCountryAccessible", "setCoverAsOwner",
-                "clearCoverAsOwner");
+                "clearCoverAsOwner", "findFinance", "setFinanceAsOwner");
     }
 
     @Test
@@ -463,8 +463,16 @@ class TripServiceTest {
     }
 
     @Test
-    void theCoverWritesRequireTheCallersOwnerMembershipInTheStatement() {
-        for (String name : List.of("setCoverAsOwner", "clearCoverAsOwner")) {
+    void theMoneySettingsReadJoinsTheCallersMembershipToo() {
+        Method m = Arrays.stream(TripRepository.class.getMethods()).filter(x -> x.getName().equals("findFinance"))
+                .findFirst().orElseThrow();
+        assertThat(m.getAnnotation(org.springframework.data.jpa.repository.Query.class).value())
+                .contains("JOIN trip_members m ON m.trip_id = t.id").contains("m.user_id = :userId");
+    }
+
+    @Test
+    void theCoverAndMoneyWritesRequireTheCallersOwnerMembershipInTheStatement() {
+        for (String name : List.of("setCoverAsOwner", "clearCoverAsOwner", "setFinanceAsOwner")) {
             Method m = Arrays.stream(TripRepository.class.getMethods()).filter(x -> x.getName().equals(name))
                     .findFirst().orElseThrow();
             String query = m.getAnnotation(org.springframework.data.jpa.repository.Query.class).value();

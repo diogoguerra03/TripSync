@@ -216,17 +216,17 @@ class TripPersistenceTest {
                 "id", "owner_id", "name", "destination_city", "destination_country", "start_date", "end_date",
                 "description", "created_at", "updated_at", "owner_role", "cover_provider", "cover_photo_id",
                 "cover_image_url", "cover_photographer_name", "cover_photographer_url", "cover_photo_url",
-                "cover_alt_text");
+                "cover_alt_text", "currency", "budget_minor");
         assertThat(columns).extracting(c -> c.get("data_type")).containsExactly(
                 "uuid", "uuid", "character varying", "character varying", "character varying", "date", "date",
                 "character varying", "timestamp with time zone", "timestamp with time zone", "character varying",
                 "character varying", "character varying", "character varying", "character varying", "character varying",
-                "character varying", "character varying");
+                "character varying", "character varying", "character varying", "bigint");
         assertThat(columns).extracting(c -> c.get("character_maximum_length"))
-                .containsExactly(null, null, 100, 100, 2, null, null, 2000, null, null, 10, 20, 64, 1000, 200, 500, 500, 300);
+                .containsExactly(null, null, 100, 100, 2, null, null, 2000, null, null, 10, 20, 64, 1000, 200, 500, 500, 300, 3, null);
         assertThat(columns).extracting(c -> c.get("is_nullable"))
                 .containsExactly("NO", "NO", "NO", "NO", "NO", "NO", "NO", "YES", "NO", "NO", "YES", "YES", "YES", "YES",
-                        "YES", "YES", "YES", "YES");
+                        "YES", "YES", "YES", "YES", "NO", "YES");
         Integer index = jdbc.queryForObject("SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() "
                 + "AND tablename = 'trips' AND indexname = 'trips_owner_start_idx'", Integer.class);
         assertThat(index).isEqualTo(1);

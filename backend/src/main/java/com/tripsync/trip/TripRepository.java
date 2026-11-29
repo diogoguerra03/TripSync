@@ -155,6 +155,35 @@ public interface TripRepository extends Repository<Trip, UUID> {
     int changeOwner(@Param("id") UUID id, @Param("currentOwnerId") UUID currentOwnerId,
             @Param("newOwnerId") UUID newOwnerId);
 
+    /** The caller's role with the trip's money settings (V12), as one membership-bound statement. */
+    interface FinanceRow {
+        String getRole();
+
+        String getCurrency();
+
+        Long getBudgetMinor();
+    }
+
+    @Query(value = "SELECT m.role AS \"role\", t.currency AS \"currency\", t.budget_minor AS \"budgetMinor\" "
+            + "FROM trips t JOIN trip_members m ON m.trip_id = t.id WHERE t.id = :id AND m.user_id = :userId",
+            nativeQuery = true)
+    Optional<FinanceRow> findFinance(@Param("id") UUID id, @Param("userId") UUID userId);
+
+    /**
+     * Writes currency and budget together and moves updated_at. Call it only under {@link #lockById} with the role
+     * already read again. The database refuses another currency once the trip has a financial record (V12).
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query(value = """
+            UPDATE trips SET currency = :currency, budget_minor = CAST(:budget AS bigint),
+                updated_at = clock_timestamp()
+            WHERE id = :id AND EXISTS (
+                SELECT 1 FROM trip_members m WHERE m.trip_id = trips.id AND m.user_id = :userId AND m.role = 'OWNER')
+            """, nativeQuery = true)
+    int setFinanceAsOwner(@Param("id") UUID id, @Param("userId") UUID userId, @Param("currency") String currency,
+            @Param("budget") Long budget);
+
     /**
      * The trips the caller is a member of (owned or joined), ordered by start date, then id (a total
      * order), capped by {@code limit}. TEMPORARY CAP: there is no pagination yet; a user with more trips

@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tripsync.expense.ExpenseService;
+import com.tripsync.expense.ExpenseStore;
+import com.tripsync.expense.FinanceService;
+import com.tripsync.trip.TripFinances;
 import com.tripsync.invitation.InvitationRepository;
 import com.tripsync.invitation.InvitationService;
 import com.tripsync.invitation.InviteeInvitationService;
@@ -75,6 +79,18 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private ActivityService activityService; // needs ActivityRepository (JPA)
+
+    @MockitoBean
+    private ExpenseStore expenseStore; // needs ExpenseRepository and TripParticipantRepository (JPA)
+
+    @MockitoBean
+    private ExpenseService expenseService; // the same
+
+    @MockitoBean
+    private FinanceService financeService; // the same
+
+    @MockitoBean
+    private TripFinances tripFinances; // needs TripRepository (JPA)
 
     @MockitoBean
     private InvitationService invitationService;
