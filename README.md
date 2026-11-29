@@ -7,8 +7,8 @@ product plan and roadmap (written in Portuguese).
 > work end to end between the app and the API. Phase 5, including the design system refinement (5.10), is closed, with
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
 > activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
-> and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend (expenses, balances, currency and
-> budget) but no screen yet. Drag and drop and real invitation email
+> and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
+> balances and currency; settlements and budget screens are not built. Drag and drop and real invitation email
 > delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -145,6 +145,7 @@ means the app is ready for public release. The later phases are
 | 8     | Collaborative checklists  |
 | 9     | Bookings and reservations |
 | 10    | Real-time collaboration   |
+| 10B   | Routing and public transport (proposed) |
 | 11    | Smart travel planning     |
 | 12    | Production and launch     |
 
@@ -161,7 +162,31 @@ remainder, one unit each, in ascending participant ID order (as lower-case text)
 Balance = paid − shares (+ settlements sent − received, later); it sums to zero. Suggested payments match the largest
 debtor with the largest creditor: deterministic, not always the fewest transfers.
 
-### API (7.3, backend only: there is no screen yet)
+### In the app (7.4)
+
+- A trip section **Expenses** (`?section=expenses`, `&tab=balances`): summary, list by date, details, balances and
+  suggested payments. Settlements, budget management and statistics screens are not built.
+- Dialogs: `/trips/{id}/expenses/new`, `/expenses/{expenseId}`, `/expenses/edit/{expenseId}`, `/currency`.
+- Amounts are shown as `€224.58`, `£100.00`, `US$`, `CA$`, `A$`, `R$`, `¥1,500`, `100.00 zł` and `100.00 Kč`; CHF, SEK,
+  NOK and DKK keep their code. ISO codes stay in settings, the summary and the amount field.
+- Exact splits show name and amount on one line where there is room (stacked on very narrow screens), with the
+  assigned total and what is left or too much below.
+- Amounts are typed with a dot or comma and read into integers; nothing is rounded. A malformed answer is shown as
+  unreadable, never as zero.
+- Client keys come from `expo-crypto` random bytes. After an unclear result the app keeps the exact submission **in
+  memory** and offers only to send it again. **Reloading or closing the app forgets it**: check the list before adding
+  the expense again.
+- Summary and list are cached together per account and trip, never written to disk.
+
+Seen in the real application by the project owner: the equal-split preview, saved expenses in the list, correct
+summary values for those expenses, and correct balances and suggested payment. Everything else (exact-split saving,
+conflicts, recovery of an uncertain submission, physical phones, native) has only automated tests and a headless
+browser against a mock API.
+
+**To review in 7.7, before any public release:** recovery of an uncertain creation is lost on a browser reload, and a
+delayed first request could still arrive after a resend was refused.
+
+### API (7.3)
 
 All routes are under `/api/v1/trips/{tripId}`. A missing trip, an outsider and a former member get the same
 `404 "Trip not found."`. Bodies are at most 32 KiB. `participantId` is a financial identity; `userId` is an account.
@@ -233,7 +258,12 @@ zeros. `budgetRemainingMinor` is `null` without a budget. Suggestions are never 
 the same body after an unclear result, never resend by itself, and resolve it before sending changed data as a new
 expense. A replay answers the expense as it is now.
 
-Roadmap: 7.4 expense UI; 7.5 settlements; 7.6 budget and statistics UI; 7.7 integration and QA.
+Roadmap: 7.5 settlements; 7.6 budget and statistics UI; 7.7 integration and QA.
+
+**Proposed, not implemented: routing and public transport** (before smart travel planning): directions between
+itinerary activities, walking and driving estimates, public transport lines, stops and connections, departure and
+arrival times where supported, route drawing, warnings when travel time is too short, and external navigation links.
+Provider, licensing, coverage and cost need their own evaluation.
 
 ## Makefile shortcuts
 
@@ -341,6 +371,9 @@ verified; the frontend was not changed or run (last validated: 2334).
 
 After Phase 7.3 (awaiting approval): backend 3053 offline and 3820 with PostgreSQL 18.1 (0 skipped), packaging
 verified; the frontend was not changed or run.
+
+After Phase 7.4 and its visual polish: frontend 102 suites, 2470 tests (2392 React Native environment, 78 web DOM);
+typecheck, lint, formatting (ignoring line endings) and web export clean. The backend was not changed or run.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.

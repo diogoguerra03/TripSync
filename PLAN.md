@@ -660,7 +660,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 7 — Despesas e orçamento (em curso: 7.1 e 7.2 aprovadas; 7.3 implementada, à espera de aprovação)
+### Fase 7 — Despesas e orçamento (em curso: 7.1 a 7.4 aprovadas; polimento visual da 7.4 feito, à espera de aprovação para a fechar)
 
 O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por confirmar pelo utilizador.
 
@@ -682,11 +682,11 @@ O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por co
 | --- | --- |
 | 7.1 | Arquitetura e regras (aprovada) |
 | 7.2 | Domínio e persistência: V12, dinheiro, divisões, saldos e sugestões (aprovada) |
-| 7.3 | Backend: despesas, idempotência, permissões, resumo (saldos, sugestões, categorias), moeda e orçamento (implementada) |
-| 7.4 | UI: separador Expenses, lista, adicionar/editar, saldos, escolha da moeda |
+| 7.3 | Backend: despesas, idempotência, permissões, resumo (saldos, sugestões, categorias), moeda e orçamento (aprovada) |
+| 7.4 | UI: separador Expenses, lista, adicionar/editar, saldos, escolha da moeda (aprovada) |
 | 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar |
 | 7.6 | UI de orçamento e estatísticas |
-| 7.7 | Integração, QA e documentação |
+| 7.7 | Integração, QA e documentação; rever a fiabilidade da criação por confirmar antes de publicar |
 
 **7.2 — Domínio e persistência**
 
@@ -713,7 +713,7 @@ O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por co
 - **Desempenho medido (base temporária):** gravar uma despesa com 50 quotas, cerca de 7 ms no commit; apagar uma viagem no limite (5000 despesas, 250 000 quotas), 3,7 s.
 - **Deploy:** V12 é aditiva; criar o índice único bloqueia `trips` brevemente. Instâncias antigas continuam a criar e apagar viagens.
 
-**7.3 — Despesas e saldos no backend (implementada; à espera de aprovação)**
+**7.3 — Despesas e saldos no backend (aprovada)**
 
 A 7.2 foi aprovada. Sem migração nova (V1 a V12 inalteradas), sem frontend e sem liquidações. Contratos completos no README, secção "Expenses".
 
@@ -729,6 +729,30 @@ A 7.2 foi aprovada. Sem migração nova (V1 a V12 inalteradas), sem frontend e s
 - **Limitações:** a lista devolve até 1000 despesas sem paginação; no limite de 500 participantes não há forma de libertar lugar (participantes nunca são apagados); um nome mudado aparece na leitura seguinte; os limites são verificações da aplicação sob o lock.
 - **Validação:** backend 3053 offline e 3820 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar. PostgreSQL 17 por verificar. Frontend não alterado nem executado.
 - **Deploy:** backend (V12) antes de uma UI que use estes endpoints.
+
+**7.4 — UI de despesas e saldos na app (aprovada)**
+
+A 7.3 foi aprovada. **D7 confirmada:** um antigo membro que já está numa despesa pode ficar, passar de pagador a quota e vice-versa, ter o valor ajustado ou sair; depois de sair por completo, não volta enquanto for antigo membro. Sem alterações no backend nem migrações.
+
+- **Secção Expenses** (`?section=expenses`, `tab=balances` para os saldos): quarto separador entre Itinerary e Members; em ecrãs estreitos a linha de separadores desliza (44 px de altura e 88 de largura mantidos) e só se mexe quando o separador escolhido não se vê. Resumo (saldo em palavras, total, pago, quota, número, moeda), lista por data na ordem do servidor, menu por `canEdit`/`canDelete`, detalhes a partir da lista, saldos por pessoa e pagamentos sugeridos. Sem registar pagamentos.
+- **Diálogos:** `/expenses/new`, `/expenses/{id}`, `/expenses/edit/{id}`, `/currency`.
+- **Dinheiro:** texto lido para inteiros sem vírgula flutuante (ponto ou vírgula, sem separadores de milhares, sem arredondar); apresentação com o símbolo da moeda (ver o polimento abaixo); casas decimais do servidor; pré-visualização igual pela ordem do texto do ID. As respostas são validadas por inteiro: um valor mal formado torna a resposta ilegível, nunca zero.
+- **Participantes:** preparados ao abrir "Add expense"; na edição só se faltar a identidade de um membro atual. Sem repetição automática. Com o limite de 500 cheio, o formulário diz que há membros que não podem ser escolhidos.
+- **Moeda:** o dono escolhe antes da primeira despesa. Com orçamento, mudar a moeda exige limpar ou escrever um novo.
+- **Idempotência:** `clientKey` por intenção de criação (`expo-crypto` `~58.0.9`, UUID v4 feito com `getRandomValues`, que também funciona em HTTP simples). Sem resposta clara, a app guarda em memória a chave e o corpo exatos, bloqueia o formulário e só oferece "Send again"; não deixa começar outra despesa nessa viagem. 200 e 201 são sucesso; um registo alterado ou apagado é dito.
+- **Edição:** substituição com versão; num conflito, campos não tocados seguem o outro e o grupo valor, pagador, método e quotas nunca é misturado (escolha explícita). Edições, eliminações e moeda sem resposta são confirmadas por leitura.
+- **Cache:** resumo e lista numa só entrada por conta e viagem, comparados entre si (se não baterem, é lido outra vez e dito). Sem atualizações otimistas, sem gravar em disco; sai com a viagem, é relida após remoção de membro ou transferência, e é limpa ao mudar de conta.
+- **Limitações:** a submissão por confirmar **perde-se ao recarregar a página ou fechar a app**; nesse caso é preciso olhar para a lista antes de voltar a adicionar (não há garantia de "exatamente uma vez" sem esse estado). Não há forma de desistir de uma submissão por confirmar sem a enviar outra vez. A lista não tem paginação nem virtualização (até 1000 despesas, não medido). Os resultados dependem de duas leituras do servidor. O ecrã não se atualiza sozinho com alterações de outros.
+- **Validação:** frontend 102 suites, 2467 testes (2390 no ambiente React Native, 77 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros. Backend inalterado e não executado (3053 offline, 3820 com PostgreSQL 18.1). Chrome sem interface com **API simulada**, 320 a 1920 px e janelas baixas. Revisões independentes do código e dos testes, com as correções feitas. **Nada disto foi validado manualmente; nativo, Firefox, Safari e leitores de ecrã por validar.**
+
+**Aprovação visual e polimento da 7.4**
+
+A 7.4 foi aprovada tecnicamente. Aprovados visualmente, com capturas da aplicação real: área de despesas, lista, resumo, estrutura dos diálogos e saldos. **Observado pelo utilizador na aplicação real:** a pré-visualização da divisão igual; as despesas guardadas na lista; os valores do resumo corretos para as despesas observadas; saldos e pagamento sugerido corretos. **Não confirmados manualmente:** gravação de uma divisão exata, conflitos, recuperação de uma submissão por confirmar, telemóveis físicos e os restantes cenários.
+
+- **Dinheiro:** `€`, `£`, `US$`, `CA$`, `A$`, `R$`, `¥`, `zł` e `Kč` (estes dois depois do número); CHF, SEK, NOK e DKK ficam com o código, por não terem símbolo próprio. O código ISO continua nas definições, no resumo ("Currency: EUR") e no campo do valor. Tabela própria, sem `Intl`; as casas decimais continuam a vir do servidor.
+- **Divisão exata:** caixa, nome e campo de valor na mesma linha, campo de 144 px alinhado à direita; nomes longos passam para a linha seguinte; abaixo de cerca de 312 px úteis o campo fica por baixo do nome. Por baixo da lista: "Assigned X of Y." e o que falta ou está a mais. Divisão igual inalterada.
+- **Corrigido na verificação:** um nome muito longo em "Paid by" alargava o diálogo em ecrãs estreitos; as opções passam agora o texto para várias linhas.
+- **Validação:** frontend 102 suites, 2470 testes (2392 no ambiente React Native, 78 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros; Chrome sem interface com **API simulada**, 2, 8 e 50 participantes, 320 a 1920 px. Sem dependências, migrações nem alterações no backend.
 
 ---
 
@@ -1019,6 +1043,8 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 18. **Firefox, Safari e leitores de ecrã:** sem validação.
 19. **Privacidade e licenças dos fornecedores:** política de privacidade publicada e revisão de privacidade e licenças (Geoapify, OpenFreeMap, Unsplash).
 20. **Dados financeiros (Fase 7):** a revisão de privacidade e a futura eliminação de contas têm de abranger participantes e despesas; os convidados não têm gestão nem ligação a contas.
+21. **UI de despesas (7.4):** submissão por confirmar perdida ao recarregar; lista sem paginação nem virtualização; validação nativa e em dispositivos do teclado decimal, calendário e diálogos; faltam os avisos ao sair, remover e apagar com saldos (7.5).
+22. **Fiabilidade financeira, a rever na 7.7 antes de publicar:** a recuperação de uma criação incerta perde-se ao recarregar o browser; e um primeiro pedido atrasado pode chegar depois de um reenvio ter sido recusado, criando uma despesa que a app já deu como não criada.
 
 ### Melhorias de produto
 
@@ -1075,5 +1101,8 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | 8 | Checklists colaborativas |
 | 9 | Reservas e marcações |
 | 10 | Colaboração em tempo real |
+| 10B | Rotas e transportes públicos (proposta, antes do planeamento inteligente) |
 | 11 | Planeamento inteligente de viagens |
 | 12 | Produção e lançamento |
+
+**Rotas e transportes públicos (proposta, não implementada):** indicações entre atividades do itinerário, estimativas a pé e de carro, linhas, paragens e ligações de transporte público, horas de partida e chegada quando existirem, desenho do percurso, avisos de tempo de deslocação insuficiente e ligações para navegação externa. Fornecedor, licenças, cobertura geográfica e custos ficam para uma avaliação de arquitetura própria.
