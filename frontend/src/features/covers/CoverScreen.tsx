@@ -28,6 +28,7 @@ import { coverHref } from './hrefs';
 import {
   COVER_REMOVED_MESSAGE,
   COVER_SAVED_MESSAGE,
+  COVER_UNREADABLE_MESSAGE,
   describeCoverError,
   NOT_REMOVED_MESSAGE,
   NOT_SAVED_MESSAGE,
@@ -176,6 +177,9 @@ function CoverDialog({ first, live }: { first: TripDto; live: TripResult }) {
   const userId = useAuth().user?.id ?? null;
   const trip = live.trip ?? first;
   const currentId = trip.cover?.photoId ?? null;
+  const unreadableCover = trip.coverUnreadable === true;
+  /** There is a cover to replace or remove, whether or not it can be shown. */
+  const hasCover = currentId !== null || unreadableCover;
   const toast = useToast();
   const { confirm } = useAlert();
   const writes = useCoverWrites(id);
@@ -271,6 +275,10 @@ function CoverDialog({ first, live }: { first: TripDto; live: TripResult }) {
         setPhase('idle');
         setNotice(removing ? NOT_REMOVED_MESSAGE : NOT_SAVED_MESSAGE);
         return;
+      case 'unreadable':
+        setPhase('idle');
+        setNotice(COVER_UNREADABLE_MESSAGE);
+        return;
       case 'unconfirmed':
         setPhase('unconfirmed');
         setNotice(SAVE_UNCERTAIN_MESSAGE);
@@ -339,7 +347,7 @@ function CoverDialog({ first, live }: { first: TripDto; live: TripResult }) {
       else backToDetails(id);
     });
 
-  const title = currentId ? 'Change cover' : 'Add cover';
+  const title = hasCover ? 'Change cover' : 'Add cover';
   const gate =
     live.unavailable || refused === 'gone'
       ? 'gone'
@@ -389,7 +397,7 @@ function CoverDialog({ first, live }: { first: TripDto; live: TripResult }) {
             ) : null}
           </View>
           <View style={styles.actions}>
-            {currentId ? (
+            {hasCover ? (
               <Button
                 label="Remove cover"
                 variant="ghost"
@@ -422,6 +430,11 @@ function CoverDialog({ first, live }: { first: TripDto; live: TripResult }) {
       }
     >
       <View style={styles.body}>
+        {unreadableCover ? (
+          <Text color="muted">
+            {"The saved cover can't be shown. You can replace it or remove it."}
+          </Text>
+        ) : null}
         <View style={styles.searchRow}>
           <View style={styles.field}>
             <TextField

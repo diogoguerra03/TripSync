@@ -39,6 +39,8 @@ export function TripOverview({ trip, isOwner, busy, editHref, onOpen }: Props) {
   const duration = formatDuration(trip.startDate, trip.endDate);
   const activities = useCachedActivityCount(trip.id);
   const members = trip.memberCount === null ? null : plural(trip.memberCount, 'member', 'members');
+  // A saved cover that cannot be shown is still there to be changed or removed.
+  const coverAction = trip.cover || trip.coverUnreadable ? 'Change cover' : 'Add cover';
 
   return (
     <>
@@ -69,8 +71,8 @@ export function TripOverview({ trip, isOwner, busy, editHref, onOpen }: Props) {
             <View style={styles.coverAction}>
               <TextLink
                 href={coverHref(trip.id)}
-                text={trip.cover ? 'Change cover' : 'Add cover'}
-                label={trip.cover ? 'Change cover' : 'Add cover'}
+                text={coverAction}
+                label={coverAction}
                 disabled={busy}
               />
             </View>

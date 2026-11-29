@@ -134,11 +134,11 @@ beforeEach(() => {
   getMock.mockImplementation(async () => server);
   searchMock.mockImplementation(async () => page(['a', 'b']));
   selectMock.mockImplementation(async (_t, id: string) => {
-    server = { ...server, cover: cover(id) };
+    server = { ...server, cover: cover(id), coverUnreadable: undefined };
     return server;
   });
   removeMock.mockImplementation(async () => {
-    server = { ...server, cover: null };
+    server = { ...server, cover: null, coverUnreadable: undefined };
     return server;
   });
 });
@@ -895,6 +895,123 @@ describe('the photograph itself', () => {
     expect(images[0].props.source.uri).toContain('w=400&h=225');
     await fireEvent(images[0], 'error');
     expect(screen.getByText('Preview unavailable', { includeHiddenElements: true })).toBeTruthy();
+  });
+});
+
+describe('a saved cover the app cannot read', () => {
+  const { asTrip } = jest.requireActual<typeof import('@/api/trips')>('@/api/trips');
+  const UNSAFE = 'https://evil.test/photo';
+  /** As the client reads it: the same parsing as a real answer. */
+  const unreadable = (over: Partial<TripDto> = {}) =>
+    asTrip({ ...owned, ...over, cover: { ...cover('a'), imageUrl: UNSAFE, photoUrl: UNSAFE } });
+  const removeConfirmed = async () => {
+    await press('Remove cover');
+    await fireEvent.press(
+      within(screen.getByTestId('alert-dialog')).getByRole('button', { name: 'Remove cover' }),
+    );
+    await act(async () => {});
+  };
+  const nothingOfItShown = () => {
+    expect(screen.queryByTestId('cover-banner')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Author a' })).toBeNull();
+    expect(JSON.stringify(screen.toJSON())).not.toContain('evil.test');
+  };
+
+  it('shows nothing of it, and lets the owner remove it without any search', async () => {
+    server = unreadable();
+    await openDialog('Change cover');
+    nothingOfItShown();
+    expect(screen.getByText(/The saved cover can't be shown/)).toBeTruthy();
+
+    await removeConfirmed();
+    await closed();
+
+    expect(removeMock).toHaveBeenCalledWith('t1', 'user-1');
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(cached()?.cover).toBeNull();
+    expect(cached()?.coverUnreadable).toBeUndefined();
+    expect(screen.getByRole('link', { name: 'Add cover' })).toBeTruthy();
+  });
+
+  it.each([
+    ['the answer', () => removeMock.mockImplementation(async () => server)],
+    [
+      'the read after no answer',
+      () => removeMock.mockRejectedValue(new ApiError('network', 0, 'x')),
+    ],
+  ])('does not claim a removal while %s still has it', async (_name, arrange) => {
+    server = unreadable();
+    arrange();
+    await openDialog('Change cover');
+    await removeConfirmed();
+
+    expect(await screen.findByText(/The cover is still on the server/)).toBeTruthy();
+    expect(screen.queryByText('Cover removed')).toBeNull();
+    expect(button('Remove cover')).toBeTruthy();
+  });
+
+  it('is replaced like any other', async () => {
+    server = unreadable();
+    await openDialog('Change cover');
+    await search();
+    await pick('b');
+    await press('Save cover');
+    await closed();
+
+    expect(selectMock).toHaveBeenCalledWith('t1', 'b', 'user-1');
+    expect(cached()?.cover?.photoId).toBe('b');
+    expect(cached()?.coverUnreadable).toBeUndefined();
+    expect(screen.getByTestId('cover-banner')).toBeTruthy();
+  });
+
+  it('says a save could not be confirmed when what is saved cannot be read', async () => {
+    selectMock.mockImplementation(async () => {
+      server = unreadable();
+      return server;
+    });
+    await openDialog();
+    await search();
+    await pick('a');
+    await press('Save cover');
+    await act(async () => {});
+
+    expect(screen.getByText(/so the save couldn't be confirmed/)).toBeTruthy();
+    expect(screen.queryByText('Cover saved')).toBeNull();
+    expect(screen.queryByText(/That cover is not on the server/)).toBeNull();
+    await waitFor(() => expect(button('Remove cover')).toBeTruthy());
+    // The links of the search results are theirs; nothing of the saved one is on the page.
+    expect(screen.queryByTestId('cover-banner')).toBeNull();
+    expect(JSON.stringify(screen.toJSON())).not.toContain('evil.test');
+  });
+
+  it('finds it by "Check again" too, and still claims no save', async () => {
+    selectMock.mockRejectedValue(new ApiError('network', 0, 'x'));
+    await openDialog();
+    await search();
+    await pick('a');
+    getMock.mockRejectedValue(new ApiError('network', 0, 'x'));
+    await press('Save cover');
+    await act(async () => {});
+    server = unreadable();
+    getMock.mockImplementation(async () => server);
+    await press('Check again');
+
+    expect(await screen.findByText(/so the save couldn't be confirmed/)).toBeTruthy();
+    expect(screen.queryByText('Cover saved')).toBeNull();
+    await waitFor(() => expect(button('Remove cover')).toBeTruthy());
+  });
+
+  it('gives a member nothing to see or to manage', async () => {
+    server = unreadable({ role: 'MEMBER', ownerId: 'user-9' });
+    await renderRouter(routes, { initialUrl: '/trips/t1' });
+    await screen.findByRole('header', { name: 'Spring in Lisbon' });
+    nothingOfItShown();
+    expect(screen.queryByRole('link', { name: 'Change cover' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add cover' })).toBeNull();
+
+    await act(async () => router.push('/trips/t1/cover'));
+    expect(await screen.findByText('Only the owner can change the cover')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove cover' })).toBeNull();
   });
 });
 

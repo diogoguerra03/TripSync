@@ -87,6 +87,15 @@ describe('what of a cover is trusted', () => {
       ['odd', undefined],
     ]);
     expect(trips[3].cover).toBeNull();
+    // A cover that is there but cannot be trusted is told apart from none, and from no field.
+    expect(trips.map((t) => t.coverUnreadable === true)).toEqual([false, false, false, true, true]);
+    expect(trips[0]).not.toHaveProperty('cover');
+    expect(JSON.stringify(trips[3])).not.toContain('evil.test');
+    // The app's own mark: what a server says of it is not taken.
+    fetchMock.mockResolvedValue({ ...trip, cover: null, coverUnreadable: true });
+    expect((await getTrip('t1')).coverUnreadable).toBeUndefined();
+    fetchMock.mockResolvedValue({ ...trip, coverUnreadable: true });
+    expect((await getTrip('t1')).coverUnreadable).toBeUndefined();
     expect(mapTrip(trips[2]).cover).toEqual(cover('p1'));
     expect(mapTrip(trips[1])).not.toHaveProperty('cover');
 

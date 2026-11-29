@@ -2942,6 +2942,79 @@ describe('itinerary workspace: list and map', () => {
     expect(selected()).toBeNull();
   });
 
+  it('follows what the form saves: a new pinned activity, then its pin removed', async () => {
+    (searchPlaces as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          name: 'Market',
+          address: 'Market, Lisbon',
+          category: null,
+          resultType: 'amenity',
+          city: 'Lisbon',
+          country: 'Portugal',
+          place: at(5, 5),
+        },
+      ],
+      attribution: [{ text: 'Powered by Geoapify', url: 'https://www.geoapify.com/' }],
+    });
+    createMock.mockImplementation(async (_t, input) => {
+      const created = activity('lunch', input.title, { ...input, position: 9 });
+      server = [...server, created];
+      return created;
+    });
+    const MARKET = '5.000000,5.000000';
+    const keys = () => mockMapProps!.places.map((p) => p.key);
+    await split();
+    expect(keys()).not.toContain(MARKET);
+
+    await press('Add activity to this day');
+    await type('Title', 'Lunch');
+    await type('Search for a place', 'Market');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(400);
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await press(/^Market,/);
+    await press('Add activity');
+    await waitFor(() => expect(keys()).toContain(MARKET));
+    await waitFor(() => path().toHavePathname('/trips/t1'));
+
+    await showOnMap('Lunch');
+    expect(selected()).toBe('lunch');
+    await menuAction('Edit', 'Lunch');
+    await screen.findByRole('header', { name: 'Edit activity' });
+    await press('Remove map location');
+    await press('Save changes');
+    await waitFor(() => expect(keys()).not.toContain(MARKET));
+    expect(selected()).toBeNull();
+    expect(button(/Show Lunch on map/)).toBeNull();
+    expect(mockMapMounts).toBe(1);
+  });
+
+  // Phase 6.8, "failure 360": the path of that check. The map here is a stand-in with no failure and
+  // the renderer has no layout: the failed map is tripMap.dom.test, covering was a browser check.
+  it('keeps the cards’ actions working after going from the map back to the list', async () => {
+    await narrow();
+    await view('Map');
+    await view('List');
+    expect(map()).toBeNull();
+    expect(mockMapProps!.visible).toBe(false);
+
+    await chooseStatus('Completed', 'Breakfast');
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    await menuAction('Edit', 'Fado dinner');
+    await screen.findByRole('header', { name: 'Edit activity' });
+    await press('Cancel');
+    await waitFor(() => path().toHavePathname('/trips/t1'));
+
+    await view('Map');
+    expect(map()).toBeTruthy();
+    expect(mockMapProps!.visible).toBe(true);
+    expect(mockMapMounts).toBe(1);
+  });
+
   it('takes the map away with a trip that is gone', async () => {
     await split();
     expect(map()).toBeTruthy();

@@ -31,4 +31,6 @@ export type TripDetails = Trip & {
   role: 'OWNER' | 'MEMBER' | null;
   /** Members including the owner; null when the answer did not say. */
   memberCount: number | null;
+  /** A cover is saved that cannot be shown (see `TripDto.coverUnreadable`). */
+  coverUnreadable: boolean;
 };

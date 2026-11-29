@@ -20,6 +20,11 @@ export type TripDto = {
   memberCount?: number;
   /** The cover photograph; null without one, absent in older answers. */
   cover?: TripCoverDto | null;
+  /**
+   * Set by `asTrip`, never read from the server: a cover is saved but cannot be trusted. `cover` is
+   * then null, so nothing of it can be shown; the owner can still remove or replace it.
+   */
+  coverUnreadable?: boolean;
 };
 
 /** Body of POST /trips. The owner is always the token's user; there is nothing to send for it. */
@@ -61,7 +66,13 @@ function isTripDto(value: unknown): value is TripDto {
 /** The trip of an answer. A cover that cannot be trusted is dropped, never the trip (see `parseCover`). */
 export function asTrip(value: unknown): TripDto {
   if (!isTripDto(value)) throw unreadable();
-  return value.cover === undefined ? value : { ...value, cover: parseCover(value.cover) };
+  const { coverUnreadable: _ignored, ...trip } = value;
+  // Absent in answers from an older backend: left absent.
+  if (trip.cover === undefined) return trip;
+  const cover = parseCover(trip.cover);
+  return cover === null && trip.cover !== null
+    ? { ...trip, cover, coverUnreadable: true }
+    : { ...trip, cover };
 }
 
 /** GET /trips: the signed-in user's trips (the server orders them by start date, max 200). */

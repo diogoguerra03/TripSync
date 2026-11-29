@@ -451,6 +451,29 @@ it('treats a failure before the style as fatal and makes a new map only when ask
   expect(reload()).toBeUndefined();
 });
 
+// Phase 6.8, "failure 360": a failed map, left for the list and come back to.
+it('has no map while hidden after a failure, and tries once more when shown again', async () => {
+  const view = await show();
+  await emit('error');
+  expect(text()).toContain(MAP_MESSAGES.failed);
+  expect(reload()).toBeTruthy();
+  expect(markers()).toHaveLength(2);
+  const failed = live();
+
+  await view.set({ visible: false });
+  expect(failed.remove).toHaveBeenCalledTimes(1);
+  expect(markers()).toHaveLength(0);
+  expect(mockMaps).toHaveLength(1);
+
+  await view.set({});
+  expect(mockMaps).toHaveLength(2);
+  await emit('style.load');
+  await emit('load');
+  expect(text()).not.toContain(MAP_MESSAGES.failed);
+  expect(reload()).toBeUndefined();
+  expect(markers()).toHaveLength(2);
+});
+
 it('keeps the map when something fails after the style', async () => {
   await show();
   await emit('style.load');

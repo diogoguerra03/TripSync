@@ -21,12 +21,16 @@ export type CoverOutcome =
   | { kind: 'failed'; error: unknown }
   /** Read again after an unclear answer: the server does not have it. */
   | { kind: 'notDone' }
+  /** A photograph was asked for, and the saved cover cannot be read: it may or may not be that one. */
+  | { kind: 'unreadable' }
   /** Nothing is known: only a read can tell. */
   | { kind: 'unconfirmed' }
   | { kind: 'lost' }
   | { kind: 'forbidden' };
 
-const has = (trip: TripDto, intent: CoverIntent) => (trip.cover?.photoId ?? null) === intent;
+/** An unreadable cover is a cover all the same: it never counts as removed. */
+const has = (trip: TripDto, intent: CoverIntent) =>
+  intent === null ? !trip.cover && !trip.coverUnreadable : trip.cover?.photoId === intent;
 
 /**
  * Choosing and removing a cover. Success is only reported when the trip the server returns has
@@ -68,7 +72,8 @@ export function useCoverWrites(tripId: string) {
     try {
       const trip = await getTrip(tripId, undefined, owner);
       await apply(owner, trip);
-      return { kind: has(trip, intent) ? 'done' : 'notDone' };
+      if (has(trip, intent)) return { kind: 'done' };
+      return { kind: intent !== null && trip.coverUnreadable ? 'unreadable' : 'notDone' };
     } catch (error) {
       return isTripUnavailable(error) ? lost(owner) : { kind: 'unconfirmed' };
     }

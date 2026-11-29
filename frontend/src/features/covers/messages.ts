@@ -4,6 +4,8 @@ export const COVER_SAVED_MESSAGE = 'Cover saved';
 export const COVER_REMOVED_MESSAGE = 'Cover removed';
 export const NOT_SAVED_MESSAGE = 'That cover is not on the server. You can save again.';
 export const NOT_REMOVED_MESSAGE = 'The cover is still on the server. You can remove it again.';
+export const COVER_UNREADABLE_MESSAGE =
+  "The trip has a cover this app can't read, so the save couldn't be confirmed. You can remove it or choose another photo.";
 export const SAVE_UNCERTAIN_MESSAGE =
   "We couldn't confirm what happened to the cover. Check before trying again.";
 export const PHOTO_GONE_MESSAGE = "That photo can't be used any more. Choose another one.";

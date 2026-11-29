@@ -42,6 +42,7 @@ export function mapTripDetails(dto: TripDto): TripDetails {
     ownerId: dto.ownerId,
     role: dto.role === 'OWNER' || dto.role === 'MEMBER' ? dto.role : null,
     memberCount: typeof dto.memberCount === 'number' ? dto.memberCount : null,
+    coverUnreadable: dto.coverUnreadable === true,
   };
 }
 
