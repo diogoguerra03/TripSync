@@ -153,7 +153,7 @@ function CurrencyForm({
             <Text variant="heading">{`${summary.currency} · ${CURRENCY_NAME[summary.currency]}`}</Text>
             <Text color="muted">
               {summary.currencyLocked
-                ? 'The currency is permanent once the trip has had an expense, even a deleted one.'
+                ? 'The currency is permanent once the trip has had an expense or a recorded payment, even a deleted one.'
                 : 'Only the trip owner can change the currency.'}
             </Text>
           </>

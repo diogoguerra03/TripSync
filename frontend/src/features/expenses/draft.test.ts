@@ -7,7 +7,7 @@ import {
   sameExpense,
   type DraftValues,
 } from './draft';
-import { ANA, BRUNO, CARLA, expense, summaryOf } from './testFixtures';
+import { ANA, BRUNO, CARLA, expense, settlement, summaryOf } from './testFixtures';
 import { reconciles } from './useFinance';
 
 // `useFinance` reaches the API client, which needs a configured session library.
@@ -167,6 +167,20 @@ describe('another version while editing', () => {
 });
 
 describe('whether a summary and a list are of one state', () => {
+  it('counts the recorded payments too, and each person’s sent and received', () => {
+    const list = [expense()];
+    const payments = [settlement({ amountMinor: 1000 })];
+    const summary = summaryOf(list, { settlements: payments });
+    expect(reconciles(summary, list, payments)).toBe(true);
+    expect(reconciles(summary, list, [])).toBe(false);
+    expect(reconciles(summaryOf(list), list, payments)).toBe(false);
+    // Another amount, direction or currency than the one counted.
+    expect(reconciles(summary, list, [settlement({ amountMinor: 999 })])).toBe(false);
+    const reversed = settlement({ fromParticipantId: ANA, toParticipantId: BRUNO });
+    expect(reconciles(summary, list, [reversed])).toBe(false);
+    expect(reconciles(summary, list, [settlement({ currency: 'USD' })])).toBe(false);
+  });
+
   const list = [expense(), expense({ id: 'e2', payerParticipantId: BRUNO })];
 
   it('agrees for a matching pair, with an unprepared member', () => {
@@ -178,15 +192,15 @@ describe('whether a summary and a list are of one state', () => {
       shareMinor: 0,
       balanceMinor: 0,
     };
-    expect(reconciles(summary, list)).toBe(true);
+    expect(reconciles(summary, list, [])).toBe(true);
   });
 
   it('does not when the total, the count, anybody’s figures or the currency differ', () => {
-    expect(reconciles(summaryOf(list), list.slice(1))).toBe(false);
-    expect(reconciles(summaryOf([list[0]]), list)).toBe(false);
+    expect(reconciles(summaryOf(list), list.slice(1), [])).toBe(false);
+    expect(reconciles(summaryOf([list[0]]), list, [])).toBe(false);
     // The same total and count, but another payer.
     const moved = [list[0], { ...list[1], payerParticipantId: CARLA }];
-    expect(reconciles(summaryOf(list), moved)).toBe(false);
-    expect(reconciles(summaryOf(list, { over: { currency: 'USD' } }), list)).toBe(false);
+    expect(reconciles(summaryOf(list), moved, [])).toBe(false);
+    expect(reconciles(summaryOf(list, { over: { currency: 'USD' } }), list, [])).toBe(false);
   });
 });

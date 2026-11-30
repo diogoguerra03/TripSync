@@ -77,6 +77,23 @@ export default function TripLayout() {
           contentStyle: { backgroundColor: 'transparent' },
         }}
       />
+      {/* Payments made outside TripSync: recording one and looking at one. */}
+      <Stack.Screen
+        name="payments/new"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+      <Stack.Screen
+        name="payments/[settlementId]"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
       <Stack.Screen
         name="currency"
         options={{

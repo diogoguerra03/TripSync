@@ -12,6 +12,7 @@ import { router } from 'expo-router';
 import { Text } from 'react-native';
 
 import { ApiError } from '@/api/client';
+import { getFinance } from '@/api/finance';
 import {
   createInvitation,
   leaveTrip,
@@ -31,6 +32,15 @@ import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
 import TripInvite from '@/app/(tabs)/trips/[id]/invite';
 import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
+import {
+  ANA,
+  BRUNO,
+  CARLA,
+  expense,
+  person,
+  settlement,
+  summaryOf,
+} from '@/features/expenses/testFixtures';
 import { afterAccepted } from '@/features/invitations/invitationCache';
 import { memberKeys } from '@/features/members/memberKeys';
 import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
@@ -93,6 +103,11 @@ jest.mock('@/api/trips', () => ({
   getTrip: jest.fn(),
   deleteTrip: jest.fn(),
 }));
+// The confirmations read the balances to say what an action does to them.
+jest.mock('@/api/finance', () => ({
+  ...jest.requireActual('@/api/finance'),
+  getFinance: jest.fn(),
+}));
 
 const hidden = { includeHiddenElements: true };
 const listMock = listTrips as jest.Mock;
@@ -102,6 +117,27 @@ const removeMock = removeMember as jest.Mock;
 const leaveMock = leaveTrip as jest.Mock;
 const transferMock = transferOwnership as jest.Mock;
 const invitationsMock = listInvitations as jest.Mock;
+const financeMock = getFinance as jest.Mock;
+
+/** Bo owes 5.00 to Ana, as seen by `me`. */
+function money(me: string, settledUp = false) {
+  const people = [
+    person(ANA, 'user-1', 'Ana'),
+    person(BRUNO, 'user-2', 'Bo'),
+    person(CARLA, 'user-3', 'Cy'),
+  ];
+  const dinner = expense({
+    amountMinor: 1000,
+    shares: [
+      { participantId: ANA, amountMinor: 500 },
+      { participantId: BRUNO, amountMinor: 500 },
+    ],
+  });
+  const settlements = settledUp ? [settlement({ amountMinor: 500 })] : [];
+  return summaryOf([dinner], { me, people, settlements });
+}
+const description = () =>
+  String(dialog().getByText(/lose access|permanently deleted/).props.children);
 
 const owned: TripDto = {
   id: 'old',
@@ -169,6 +205,8 @@ beforeEach(() => {
   client = createQueryClient({ retryDelay: 0 });
   seedCurrentUsers(client);
   server = [owned];
+  financeMock.mockReset();
+  financeMock.mockRejectedValue(new ApiError('network', 0, 'x'));
   members = [
     member('user-1', 'Ana', 'OWNER'),
     member('user-2', 'Bo', 'MEMBER'),
@@ -247,9 +285,10 @@ describe('the owner', () => {
     await openTrip();
     await start('Remove Bo from the trip');
     expect(await screen.findByText('Remove member?')).toBeTruthy();
+    // No figures could be read: said, never taken for a settled balance.
     expect(
       dialog().getByText(
-        'Bo will lose access to the trip. They can only rejoin through a new invitation.',
+        "Bo will lose access to the trip. They can only rejoin through a new invitation. We couldn't check their balance. Their expenses, payments and any balance stay on the trip.",
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/user-2/)).toBeNull();
@@ -346,7 +385,7 @@ describe('a member', () => {
     expect(await screen.findByText('Leave this trip?')).toBeTruthy();
     expect(
       dialog().getByText(
-        "You'll lose access to this trip. To join again, you'll need a new invitation.",
+        "You'll lose access to this trip. To join again, you'll need a new invitation. We couldn't check your balance. Any expenses, payments and balance you have stay on the trip.",
       ),
     ).toBeTruthy();
     await fireEvent.press(dialog().getByRole('button', { name: 'Cancel' }));
@@ -1016,5 +1055,146 @@ describe('transferring ownership', () => {
     expect(client.getQueryData(tripKeys.list('user-2'))).toEqual([theirs]);
     expect(client.getQueryData(memberKeys.list('user-2', 'old'))).toEqual(roster2);
     expect(await offersAction('Delete trip')).toBe(true);
+  });
+});
+
+describe('what the confirmations say about money', () => {
+  const removeBo = () => pressAndConfirm('Remove Bo from the trip', 'Remove member');
+
+  it('tells the owner what the person owes, and removes them all the same', async () => {
+    financeMock.mockImplementation(async () => money('user-1'));
+    removeMock.mockResolvedValue(undefined);
+    await openTrip();
+    await start('Remove Bo from the trip');
+    await screen.findByTestId('alert-dialog');
+
+    expect(description()).toMatch(/Bo still owes €5\.00 overall\./);
+    expect(financeMock).toHaveBeenCalledWith('old', expect.anything(), 'user-1');
+    await fireEvent.press(dialog().getByRole('button', { name: 'Remove member' }));
+    expect(removeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a settled person is settled, and reads afresh each time', async () => {
+    financeMock.mockImplementation(async () => money('user-1', true));
+    await openTrip();
+    await start('Remove Bo from the trip');
+    await screen.findByTestId('alert-dialog');
+    expect(description()).toMatch(/Bo is settled up\./);
+    await fireEvent.press(dialog().getByRole('button', { name: 'Cancel' }));
+
+    financeMock.mockImplementation(async () => money('user-1'));
+    await start('Remove Bo from the trip');
+    expect(await screen.findByText(/Bo still owes/)).toBeTruthy();
+    expect(financeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('removes even when the balances cannot be read', async () => {
+    removeMock.mockResolvedValue(undefined);
+    await openTrip();
+    await removeBo();
+    expect(removeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for ever, and asks once however often it is pressed', async () => {
+    financeMock.mockImplementation(() => new Promise(() => {}));
+    await openTrip();
+    await start('Remove Bo from the trip');
+    await start('Remove Cy from the trip');
+    expect(screen.queryByTestId('alert-dialog')).toBeNull();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3100);
+    });
+
+    expect(description()).toMatch(/^Bo will lose access.*couldn't check their balance/);
+    expect(financeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing once the members are no longer being looked at', async () => {
+    let answer!: (value: unknown) => void;
+    financeMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await openTrip();
+    await start('Remove Bo from the trip');
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await act(async () => answer(money('user-1')));
+
+    expect(screen.queryByTestId('alert-dialog')).toBeNull();
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it('warns more strongly before deleting a trip with unsettled balances', async () => {
+    financeMock.mockImplementation(async () => money('user-1'));
+    await openTrip();
+    await chooseAction('Delete trip');
+
+    expect(await screen.findByText('Delete a trip with unsettled balances?')).toBeTruthy();
+    expect(description()).toMatch(/Not everyone is settled up\..*permanently deleted/);
+
+    await fireEvent.press(dialog().getByRole('button', { name: 'Keep trip' }));
+    financeMock.mockRejectedValue(new ApiError('network', 0, 'x'));
+    await chooseAction('Delete trip');
+    expect(await screen.findByText(/couldn't check the expenses/)).toBeTruthy();
+    expect(deleteTrip).not.toHaveBeenCalled();
+  });
+
+  it('prepares one confirmation at a time, also across the members and the trip', async () => {
+    let answer!: (value: unknown) => void;
+    financeMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await openTrip();
+    await start('Remove Bo from the trip');
+    await chooseAction('Delete trip');
+    expect(financeMock).toHaveBeenCalledTimes(1);
+    await act(async () => answer(money('user-1')));
+
+    expect(screen.getByText('Remove member?')).toBeTruthy();
+    expect(screen.queryByText(/Delete (this|a) trip/)).toBeNull();
+  });
+
+  describe('for a member leaving', () => {
+    beforeEach(() => {
+      mockUserId = 'user-2';
+      server = [joined];
+    });
+
+    it('says what they owe, and lets them leave', async () => {
+      financeMock.mockImplementation(async () => money('user-2'));
+      leaveMock.mockImplementation(async () => {
+        server = [];
+      });
+      await openTrip();
+      await start('Leave trip');
+      await screen.findByTestId('alert-dialog');
+
+      expect(description()).toMatch(/You still owe €5\.00 overall\..*no longer see them/);
+      await fireEvent.press(dialog().getByRole('button', { name: 'Leave trip' }));
+      expect(leaveMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nothing when the account changed while the balances were read', async () => {
+      let answer!: (value: unknown) => void;
+      financeMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      await openTrip();
+      await start('Leave trip');
+      await switchUser('user-3');
+      await act(async () => answer(money('user-2')));
+
+      expect(screen.queryByTestId('alert-dialog')).toBeNull();
+      expect(leaveMock).not.toHaveBeenCalled();
+    });
+
+    it('says it is checking when the read is slow', async () => {
+      financeMock.mockImplementation(() => new Promise(() => {}));
+      await openTrip();
+      await start('Leave trip');
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(500);
+      });
+      expect(screen.getByText('Checking balances...')).toBeTruthy();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+      expect(screen.queryByText('Checking balances...')).toBeNull();
+      expect(description()).toMatch(/couldn't check your balance/);
+    });
   });
 });

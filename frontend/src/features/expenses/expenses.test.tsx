@@ -14,6 +14,7 @@ import {
   deleteExpense,
   getExpenses,
   getFinance,
+  getSettlements,
   prepareParticipants,
   updateExpense,
   type ExpenseDto,
@@ -78,6 +79,7 @@ jest.mock('@/api/finance', () => ({
   ...jest.requireActual('@/api/finance'),
   getFinance: jest.fn(),
   getExpenses: jest.fn(),
+  getSettlements: jest.fn(),
   prepareParticipants: jest.fn(),
   createExpense: jest.fn(),
   updateExpense: jest.fn(),
@@ -176,6 +178,7 @@ beforeEach(() => {
     check();
     return server;
   });
+  (getSettlements as jest.Mock).mockImplementation(async () => []);
   prepareMock.mockImplementation(async () =>
     people
       .filter((p) => p.currentMember)
@@ -305,8 +308,10 @@ describe('the section', () => {
     expect(screen.getByText('Dora')).toBeTruthy();
     expect(screen.getByText('Is owed €60.00')).toBeTruthy();
     expect(screen.getByText('Bruno pays Ana (you)')).toBeTruthy();
-    expect(screen.getByText(/Nothing has been paid or recorded/)).toBeTruthy();
-    expect(query(/Record|Settle up/)).toBeNull();
+    expect(screen.getByText(/Nothing is paid from here/)).toBeTruthy();
+    // Recording is offered; nothing offers to pay.
+    expect(query(/Settle up|^Pay/)).toBeNull();
+    expect(screen.getByText('No payments recorded yet.')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
     await fireEvent.press(screen.getByRole('tab', { name: 'Expenses' }));

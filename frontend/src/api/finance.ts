@@ -56,6 +56,9 @@ export type FinancePersonDto = {
   shareMinor: number;
   /** Positive: the person is owed. Negative: the person owes. */
   balanceMinor: number;
+  /** Recorded payments they made and were made to them. */
+  sentMinor: number;
+  receivedMinor: number;
 };
 
 export type TransferDto = {
@@ -74,6 +77,8 @@ export type FinanceSummaryDto = {
   overBudget: boolean;
   totalSpentMinor: number;
   expenseCount: number;
+  /** Live recorded payments. They are not spending. */
+  settlementCount: number;
   me: FinancePersonDto;
   participants: FinancePersonDto[];
   suggestedTransfers: TransferDto[];
@@ -101,6 +106,32 @@ export type ExpenseInput = {
 };
 
 export type CreateExpenseInput = ExpenseInput & { clientKey: string };
+
+/** A payment made outside TripSync, as recorded. */
+export type SettlementDto = {
+  id: string;
+  tripId: string;
+  currency: Currency;
+  fromParticipantId: string;
+  toParticipantId: string;
+  amountMinor: number;
+  date: string;
+  note: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  canDelete: boolean;
+};
+
+export type SettlementInput = {
+  currency: Currency;
+  fromParticipantId: string;
+  toParticipantId: string;
+  amountMinor: number;
+  date: string;
+  note: string | null;
+};
+
+export type CreateSettlementInput = SettlementInput & { clientKey: string };
 
 export const FINANCE_WRITE_DEADLINE_MS = 20_000;
 
@@ -162,7 +193,9 @@ function isPerson(value: unknown): value is FinancePersonDto {
     typeof value.currentMember === 'boolean' &&
     natural(value.paidMinor) &&
     natural(value.shareMinor) &&
-    integer(value.balanceMinor)
+    integer(value.balanceMinor) &&
+    natural(value.sentMinor) &&
+    natural(value.receivedMinor)
   );
 }
 
@@ -179,6 +212,7 @@ export function isSummary(value: unknown): value is FinanceSummaryDto {
     typeof value.overBudget === 'boolean' &&
     natural(value.totalSpentMinor) &&
     natural(value.expenseCount) &&
+    natural(value.settlementCount) &&
     isPerson(value.me) &&
     Array.isArray(participants) &&
     participants.every(isPerson) &&
@@ -194,6 +228,25 @@ export function isSummary(value: unknown): value is FinanceSummaryDto {
     categories.every(
       (c) => object(c) && oneOf(EXPENSE_CATEGORIES, c.category) && positive(c.amountMinor),
     )
+  );
+}
+
+export function isSettlement(value: unknown): value is SettlementDto {
+  return (
+    object(value) &&
+    text(value.id) &&
+    text(value.tripId) &&
+    oneOf(CURRENCIES, value.currency) &&
+    text(value.fromParticipantId) &&
+    text(value.toParticipantId) &&
+    value.fromParticipantId !== value.toParticipantId &&
+    positive(value.amountMinor) &&
+    typeof value.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value.date) &&
+    textOrNull(value.note) &&
+    text(value.createdByUserId) &&
+    typeof value.createdAt === 'string' &&
+    typeof value.canDelete === 'boolean'
   );
 }
 
@@ -318,6 +371,45 @@ export async function deleteExpense(
   expectUserId: string,
 ): Promise<void> {
   await write(`${trip(tripId)}/expenses/${encodeURIComponent(expenseId)}`, {
+    method: 'DELETE',
+    expectUserId,
+  });
+}
+
+/** The live recorded payments in the server's order, which is kept. */
+export async function getSettlements(
+  tripId: string,
+  signal: AbortSignal | undefined,
+  expectUserId: string,
+): Promise<SettlementDto[]> {
+  const body = await apiFetch<unknown>(`${trip(tripId)}/settlements`, { signal, expectUserId });
+  return items(body, isSettlement);
+}
+
+/**
+ * Records a payment made elsewhere; no money moves. 201 for a new record, 200 for the replay of one
+ * already made. Send the same body again only with the same `clientKey`.
+ */
+export async function createSettlement(
+  tripId: string,
+  input: CreateSettlementInput,
+  expectUserId: string,
+): Promise<SettlementDto> {
+  const body = await write(`${trip(tripId)}/settlements`, {
+    method: 'POST',
+    json: input,
+    expectUserId,
+  });
+  if (!isSettlement(body)) throw unreadable();
+  return body;
+}
+
+export async function deleteSettlement(
+  tripId: string,
+  settlementId: string,
+  expectUserId: string,
+): Promise<void> {
+  await write(`${trip(tripId)}/settlements/${encodeURIComponent(settlementId)}`, {
     method: 'DELETE',
     expectUserId,
   });

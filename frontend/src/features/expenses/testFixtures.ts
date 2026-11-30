@@ -1,4 +1,4 @@
-import type { ExpenseDto, FinancePersonDto, FinanceSummaryDto } from '@/api/finance';
+import type { ExpenseDto, FinancePersonDto, FinanceSummaryDto, SettlementDto } from '@/api/finance';
 
 /** Participant ids, in id order: Ana, Bruno, Carla. */
 export const ANA = '00000000-0000-4000-8000-00000000000a';
@@ -18,6 +18,23 @@ export const person = (
   paidMinor: 0,
   shareMinor: 0,
   balanceMinor: 0,
+  sentMinor: 0,
+  receivedMinor: 0,
+  ...over,
+});
+
+export const settlement = (over: Partial<SettlementDto> = {}): SettlementDto => ({
+  id: 's1',
+  tripId: 't1',
+  currency: 'EUR',
+  fromParticipantId: BRUNO,
+  toParticipantId: ANA,
+  amountMinor: 1000,
+  date: '2099-03-13',
+  note: null,
+  createdByUserId: 'user-2',
+  createdAt: '2026-01-02T00:00:00Z',
+  canDelete: true,
   ...over,
 });
 
@@ -46,6 +63,31 @@ export const expense = (over: Partial<ExpenseDto> = {}): ExpenseDto => ({
   ...over,
 });
 
+/** As the server's SuggestedTransfers: largest balances first, then by id, until all are zero. */
+function suggest(people: FinancePersonDto[]): FinanceSummaryDto['suggestedTransfers'] {
+  const side = (sign: number) =>
+    people
+      .filter((p) => Math.sign(p.balanceMinor) === sign)
+      .map((p) => ({ id: p.participantId!, left: Math.abs(p.balanceMinor) }))
+      .sort((a, b) => b.left - a.left || (a.id < b.id ? -1 : 1));
+  const creditors = side(1);
+  const debtors = side(-1);
+  const transfers = [];
+  for (let c = 0, d = 0; c < creditors.length && d < debtors.length;) {
+    const amountMinor = Math.min(creditors[c].left, debtors[d].left);
+    transfers.push({
+      fromParticipantId: debtors[d].id,
+      toParticipantId: creditors[c].id,
+      amountMinor,
+    });
+    creditors[c].left -= amountMinor;
+    debtors[d].left -= amountMinor;
+    if (creditors[c].left === 0) c++;
+    if (debtors[d].left === 0) d++;
+  }
+  return transfers;
+}
+
 /** The summary the server would give for these expenses, seen by `me` (default Ana, the owner). */
 export function summaryOf(
   expenses: ExpenseDto[],
@@ -56,8 +98,14 @@ export function summaryOf(
       person(BRUNO, 'user-2', 'Bruno'),
       person(CARLA, 'user-3', 'Carla'),
     ],
+    settlements = [],
     over = {},
-  }: { me?: string; people?: FinancePersonDto[]; over?: Partial<FinanceSummaryDto> } = {},
+  }: {
+    me?: string;
+    people?: FinancePersonDto[];
+    settlements?: SettlementDto[];
+    over?: Partial<FinanceSummaryDto>;
+  } = {},
 ): FinanceSummaryDto {
   const filled = people.map((p) => {
     const paid = expenses
@@ -67,34 +115,37 @@ export function summaryOf(
       .flatMap((e) => e.shares)
       .filter((s) => s.participantId === p.participantId)
       .reduce((sum, s) => sum + s.amountMinor, 0);
-    return { ...p, paidMinor: paid, shareMinor: share, balanceMinor: paid - share };
+    const sent = settlements
+      .filter((s) => s.fromParticipantId === p.participantId)
+      .reduce((sum, s) => sum + s.amountMinor, 0);
+    const received = settlements
+      .filter((s) => s.toParticipantId === p.participantId)
+      .reduce((sum, s) => sum + s.amountMinor, 0);
+    return {
+      ...p,
+      paidMinor: paid,
+      shareMinor: share,
+      sentMinor: sent,
+      receivedMinor: received,
+      balanceMinor: paid - share + sent - received,
+    };
   });
   const total = expenses.reduce((sum, e) => sum + e.amountMinor, 0);
   const mine = filled.find((p) => p.userId === me)!;
-  const debtor = filled.find((p) => p.balanceMinor < 0);
-  const creditor = filled.find((p) => p.balanceMinor > 0);
   return {
     currency: 'EUR',
     minorUnitDigits: 2,
-    currencyLocked: expenses.length > 0,
+    currencyLocked: expenses.length + settlements.length > 0,
     canManageSettings: me === 'user-1',
     budgetMinor: null,
     budgetRemainingMinor: null,
     overBudget: false,
     totalSpentMinor: total,
     expenseCount: expenses.length,
+    settlementCount: settlements.length,
     me: mine,
     participants: filled,
-    suggestedTransfers:
-      debtor && creditor
-        ? [
-            {
-              fromParticipantId: debtor.participantId!,
-              toParticipantId: creditor.participantId!,
-              amountMinor: Math.min(-debtor.balanceMinor, creditor.balanceMinor),
-            },
-          ]
-        : [],
+    suggestedTransfers: suggest(filled),
     categories: total ? [{ category: 'FOOD_AND_DRINK', amountMinor: total }] : [],
     ...over,
   };

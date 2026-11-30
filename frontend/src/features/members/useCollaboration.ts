@@ -5,6 +5,7 @@ import type { InvitationDto, InvitationFilter, MemberDto } from '@/api/collabora
 import { isTripUnavailable } from '@/api/describeError';
 import { useAlert, useToast } from '@/components/feedback';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { readForWarning, removeWarning } from '@/features/expenses/warnings';
 
 import { formatInviteeIdentity } from './inviteeIdentity';
 import { memberKeys } from './memberKeys';
@@ -56,6 +57,8 @@ type Options = {
   active: boolean;
   /** The trip itself is busy (being deleted or left): nothing here may start. */
   disabled: boolean;
+  /** Set while the page is preparing a confirmation of its own, and by this hook for its own. */
+  confirming?: { current: boolean };
 };
 
 /**
@@ -65,7 +68,10 @@ type Options = {
  * owner controls are cosmetic: every request is authorized by the server, and a 403 here (the role
  * changed while the page was open) hides them at once and reads the trip again.
  */
-export function useCollaboration(tripId: string, { isOwner, active, disabled }: Options) {
+export function useCollaboration(
+  tripId: string,
+  { isOwner, active, disabled, confirming }: Options,
+) {
   const userId = useAuth().user?.id ?? null;
   const toast = useToast();
   const { confirm } = useAlert();
@@ -131,8 +137,17 @@ export function useCollaboration(tripId: string, { isOwner, active, disabled }: 
   const sawNotOwner = useRef(false);
   const actions = useInvitationActions(tripId);
   const removal = useRemoveMember(tripId);
-  // One confirmation, and one membership write, at a time (removal or transfer).
-  const confirmingMember = useRef(false);
+  // One confirmation, and one membership write, at a time (removal or transfer). The page shares
+  // it with leaving and deleting: while one is being prepared, no other is started.
+  const own = useRef(false);
+  const confirmingMember = confirming ?? own;
+  const looking = useRef({ active, userId });
+  useEffect(() => {
+    looking.current = { active, userId };
+    return () => {
+      looking.current = { active: false, userId };
+    };
+  }, [active, userId]);
   const memberBusy = removal.removing !== null || handover.transferring !== null;
   // While ownership is on its way, no other owner action starts: it could only be refused.
   const held = disabled || handover.transferring !== null;
@@ -234,10 +249,22 @@ export function useCollaboration(tripId: string, { isOwner, active, disabled }: 
     confirmingMember.current = true;
     let confirmed = false;
     try {
+      // What the confirmation says about their money. A read that fails never stops a removal.
+      const asker = userId;
+      const checking = `member-balance:${tripId}`;
+      const money = await readForWarning(asker, tripId, () =>
+        toast.info('Checking balances...', { id: checking }),
+      );
+      toast.dismiss(checking);
+      // The members are not being looked at any more, or by somebody else: nothing is asked.
+      if (!looking.current.active || looking.current.userId !== asker) return;
+      const name = memberName(member);
       confirmed = await confirm({
         variant: 'danger',
         title: REMOVE_CONFIRM_TITLE,
-        description: removeConfirmDescription(memberName(member)),
+        description: [removeConfirmDescription(name), removeWarning(money, member.userId, name)]
+          .filter(Boolean)
+          .join(' '),
         confirmLabel: REMOVE_CONFIRM_LABEL,
         cancelLabel: REMOVE_CANCEL_LABEL,
         defaultFocus: 'cancel',

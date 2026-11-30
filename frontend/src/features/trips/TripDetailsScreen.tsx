@@ -29,6 +29,7 @@ import { Screen } from '@/components/Screen';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { ExpensesSection } from '@/features/expenses/ExpensesSection';
 import { dropFinance } from '@/features/expenses/financeCache';
+import { deleteWarning, leaveWarning, readForWarning } from '@/features/expenses/warnings';
 import { parseTab, type ExpensesTab } from '@/features/expenses/hrefs';
 import { parseView, type ItineraryView } from '@/features/itinerary/hrefs';
 import { ItinerarySection } from '@/features/itinerary/ItinerarySection';
@@ -190,6 +191,23 @@ function TripDetailsPage({
   // A refusal (the only outcome kept here): everything uncertain is in `del.status`.
   const [refusal, setRefusal] = useState<string | null>(null);
   const confirming = useRef(false);
+  // The balances are being read for a confirmation, and it is taking a moment.
+  const [checkingMoney, setCheckingMoney] = useState(false);
+  const currentUser = useRef(userId);
+  useEffect(() => {
+    currentUser.current = userId;
+  }, [userId]);
+  /**
+   * The figures a confirmation mentions. Undefined: the page or the account is not the one that
+   * asked any more, so nothing is to be asked. Null: they could not be read, which never stops the
+   * action.
+   */
+  async function moneyForWarning() {
+    const asker = userId;
+    const summary = await readForWarning(asker, id, () => setCheckingMoney(true));
+    setCheckingMoney(false);
+    return looking.current && currentUser.current === asker ? summary : undefined;
+  }
   const goneOnBlur = useRef(false);
   const leftOnBlur = useRef(false);
   // Whether the user is looking at THIS trip's page right now: it is the focused screen and still
@@ -211,6 +229,7 @@ function TripDetailsPage({
   // Members and invitations live here, not in their section: whichever section is looked at, a
   // request under way keeps its lock and a lost role is still acted on.
   const collaboration = useCollaboration(id, {
+    confirming,
     isOwner: trip ? isOwner : null,
     active: focused && !quiet && trip !== null && section === 'members',
     disabled: busy,
@@ -361,10 +380,12 @@ function TripDetailsPage({
     setLeaveProblem(null);
     let confirmed = false;
     try {
+      const money = await moneyForWarning();
+      if (money === undefined) return;
       confirmed = await confirm({
         variant: 'danger',
         title: LEAVE_CONFIRM_TITLE,
-        description: LEAVE_CONFIRM_DESCRIPTION,
+        description: [LEAVE_CONFIRM_DESCRIPTION, leaveWarning(money)].filter(Boolean).join(' '),
         confirmLabel: LEAVE_LABEL,
         cancelLabel: LEAVE_CANCEL_LABEL,
         defaultFocus: 'cancel',
@@ -422,10 +443,13 @@ function TripDetailsPage({
     setRefusal(null);
     let confirmed = false;
     try {
+      const money = await moneyForWarning();
+      if (money === undefined) return;
+      const warning = deleteWarning(money);
       confirmed = await confirm({
         variant: 'danger',
-        title: 'Delete this trip?',
-        description: `"${trip.name}" will be permanently deleted. This cannot be undone.`,
+        title: warning.unsettled ? 'Delete a trip with unsettled balances?' : 'Delete this trip?',
+        description: `"${trip.name}" will be permanently deleted. This cannot be undone. ${warning.message}`,
         confirmLabel: 'Delete trip',
         cancelLabel: 'Keep trip',
         defaultFocus: 'cancel',
@@ -495,6 +519,7 @@ function TripDetailsPage({
     body = (
       <>
         {result.isRefreshing ? <Banner tone="info" message="Refreshing this trip..." /> : null}
+        {checkingMoney ? <Banner tone="info" message="Checking balances..." /> : null}
         {result.refreshFailed ? (
           <Banner
             tone="error"

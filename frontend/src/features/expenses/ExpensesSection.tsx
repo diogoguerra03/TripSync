@@ -1,10 +1,9 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
-import type { ExpenseDto, FinanceSummaryDto } from '@/api/finance';
+import type { ExpenseDto, FinanceSummaryDto, SettlementDto } from '@/api/finance';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -22,12 +21,12 @@ import { formatShortDate } from '@/features/trips/format';
 import { colors, focusRing, MIN_TOUCH, radii, spacing, useLayout } from '@/theme';
 
 import { BalancesView } from './BalancesView';
-import { financeKeys, type PendingCreation } from './financeCache';
 import {
   currencyHref,
   editExpenseHref,
   expenseHref,
   newExpenseHref,
+  newPaymentHref,
   type ExpensesTab,
 } from './hrefs';
 import { balanceText, EXPENSE_CATEGORY, namesOf, type Names } from './labels';
@@ -41,7 +40,9 @@ import {
   NOT_DELETED_MESSAGE,
 } from './messages';
 import { useFinance } from './useFinance';
+import { deletePaymentProblem, useDeletePayment } from './useDeletePayment';
 import { useFinanceWrites, type DeleteOutcome } from './useFinanceWrites';
+import { usePending } from './usePending';
 
 /** Deleting an expense, with its question and what to say afterwards. Used here and in details. */
 export function useDeleteExpense(tripId: string) {
@@ -132,10 +133,15 @@ function Summary({
         <Stat label="Your share" value={money(summary.me.shareMinor)} />
         <Stat label="Expenses" value={String(summary.expenseCount)} />
       </View>
+      {summary.me.sentMinor || summary.me.receivedMinor ? (
+        <Text variant="caption" color="muted">
+          {`Your balance includes recorded payments: ${money(summary.me.sentMinor)} sent, ${money(summary.me.receivedMinor)} received.`}
+        </Text>
+      ) : null}
       <View style={[styles.currencyRow, wide && styles.currencyRowWide]}>
         <Text variant="caption" color="muted" style={styles.grow}>
           {summary.currencyLocked
-            ? `Currency: ${summary.currency}. Fixed since the first expense.`
+            ? `Currency: ${summary.currency}. ${summary.expenseCount > 0 ? 'Fixed since the first expense.' : 'It can no longer change.'}`
             : `Currency: ${summary.currency}`}
         </Text>
         {summary.canManageSettings && !summary.currencyLocked ? (
@@ -285,18 +291,12 @@ type Props = {
 
 export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props) {
   const userId = useAuth().user?.id ?? null;
-  const queryClient = useQueryClient();
   const { isWide } = useLayout();
   const finance = useFinance(tripId, { enabled: active });
   const deletion = useDeleteExpense(tripId);
-  const pending = useQuery<PendingCreation | null>({
-    queryKey: financeKeys.pending(userId, tripId),
-    queryFn: () => null,
-    // Only ever written by a creation; this just watches it.
-    enabled: false,
-    gcTime: Infinity,
-    initialData: () => queryClient.getQueryData(financeKeys.pending(userId, tripId)),
-  }).data;
+  const paymentDeletion = useDeletePayment(tripId);
+  const pending = usePending(userId, tripId);
+  const pendingPayment = usePending(userId, tripId, 'settlement');
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   if (openMenu !== null && !active) setOpenMenu(null);
@@ -321,10 +321,15 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
     );
   }
 
-  const { summary, expenses, settled } = data;
+  const { summary, expenses, settlements, settled } = data;
   const digits = summary.minorUnitDigits;
   const me = summary.me.participantId;
   const names = namesOf(summary.participants, me);
+
+  async function onDeletePayment(payment: SettlementDto) {
+    setProblem(null);
+    setProblem(deletePaymentProblem(await paymentDeletion.remove(payment)));
+  }
 
   async function onDelete(expense: ExpenseDto) {
     setProblem(null);
@@ -352,6 +357,19 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
               label="Review it"
               variant="secondary"
               onPress={() => router.push(newExpenseHref(tripId))}
+            />
+          }
+        />
+      ) : null}
+      {pendingPayment?.state === 'unknown' ? (
+        <Banner
+          tone="error"
+          message="A payment you sent may not have been recorded."
+          action={
+            <Button
+              label="Review payment"
+              variant="secondary"
+              onPress={() => router.push(newPaymentHref(tripId))}
             />
           }
         />
@@ -387,7 +405,16 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
       />
 
       {tab === 'balances' ? (
-        <BalancesView summary={summary} wide={isWide} />
+        <BalancesView
+          tripId={tripId}
+          summary={summary}
+          settlements={settlements}
+          wide={isWide}
+          active={active}
+          disabled={disabled}
+          deleting={paymentDeletion.running}
+          onDelete={(payment) => void onDeletePayment(payment)}
+        />
       ) : expenses.length === 0 ? (
         <Card padding="default">
           <EmptyState

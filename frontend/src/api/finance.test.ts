@@ -4,6 +4,7 @@ import { apiFetch } from './client';
 import {
   changeFinanceSettings,
   createExpense,
+  createSettlement,
   deleteExpense,
   getExpenses,
   getFinance,
@@ -91,6 +92,9 @@ describe('what of an answer is accepted', () => {
       { suggestedTransfers: [{ fromParticipantId: 'a', toParticipantId: 'b', amountMinor: 0 }] },
     ],
     ['a budget of zero', { budgetMinor: 0 }],
+    ['no count of payments', { settlementCount: undefined }],
+    ['a person without what they sent', { me: { ...summaryOf([]).me, sentMinor: undefined } }],
+    ['a person with a negative receipt', { me: { ...summaryOf([]).me, receivedMinor: -1 } }],
   ])('refuses a summary with %s', (_name, over) => {
     expect(isSummary({ ...summaryOf([]), ...over })).toBe(false);
   });
@@ -112,6 +116,20 @@ describe('what of an answer is accepted', () => {
 });
 
 describe('requests', () => {
+  it('treats an unreadable answer to a recording as unreadable, never as recorded', async () => {
+    fetch.mockResolvedValue({});
+    const input = {
+      clientKey: 'k',
+      currency: 'EUR' as const,
+      fromParticipantId: ANA,
+      toParticipantId: 'b',
+      amountMinor: 1,
+      date: '2099-01-01',
+      note: null,
+    };
+    await expect(createSettlement('t', input, 'u')).rejects.toEqual(unreadable);
+  });
+
   const sent = () => {
     const [url, init] = fetch.mock.calls[0];
     return { url, method: init.method ?? 'GET', json: init.json, user: init.expectUserId };

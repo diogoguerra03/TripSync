@@ -1,4 +1,3 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   router,
   useIsFocused,
@@ -6,10 +5,9 @@ import {
   useNavigation,
   usePreventRemove,
 } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
 import type { ExpenseDto, PreparedMemberDto } from '@/api/finance';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
@@ -24,13 +22,14 @@ import { spacing } from '@/theme';
 
 import { ExpenseForm, leaveDialog } from './ExpenseForm';
 import { deleteProblem, useDeleteExpense } from './ExpensesSection';
-import { financeKeys, type PendingCreation } from './financeCache';
 import { editExpenseHref } from './hrefs';
 import { EXPENSE_CATEGORY, namesOf } from './labels';
 import { formatMoney } from './money';
 import { EXPENSE_GONE_MESSAGE } from './messages';
 import { useFinance, type Finance, type FinanceResult } from './useFinance';
+import { usePending } from './usePending';
 import { usePrepare } from './usePrepare';
+import { Waiting } from './Waiting';
 
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value) ?? '';
@@ -38,40 +37,6 @@ const first = (value: string | string[] | undefined) =>
 function useParams() {
   const params = useLocalSearchParams<{ id: string; expenseId?: string }>();
   return { tripId: first(params.id), expenseId: first(params.expenseId) };
-}
-
-/** The dialog while there is nothing to fill in or show yet. */
-function Waiting({
-  title,
-  tripId,
-  lost,
-  children,
-}: {
-  title: string;
-  tripId: string;
-  lost: boolean;
-  children: ReactNode;
-}) {
-  const close = () => {
-    if (lost) router.navigate('/');
-    else leaveDialog(tripId);
-  };
-  return (
-    <ModalSheet title={title} onClose={close}>
-      {lost ? (
-        <EmptyState
-          title="Trip not found"
-          description={TRIP_UNAVAILABLE_MESSAGE}
-          action={<Button label="Back to My Trips" onPress={close} />}
-        />
-      ) : (
-        <View style={styles.stack}>
-          {children}
-          <Button label="Close" variant="secondary" onPress={close} />
-        </View>
-      )}
-    </ModalSheet>
-  );
 }
 
 const problem = (title: string, retry: () => void) => (
@@ -83,19 +48,6 @@ function useShown<T>(value: T | undefined): T | undefined {
   const [shown, setShown] = useState(value);
   if (shown === undefined && value !== undefined) setShown(value);
   return value ?? shown;
-}
-
-function usePending(userId: string | null, tripId: string) {
-  const queryClient = useQueryClient();
-  return (
-    useQuery<PendingCreation | null>({
-      queryKey: financeKeys.pending(userId, tripId),
-      queryFn: () => null,
-      enabled: false,
-      gcTime: Infinity,
-      initialData: () => queryClient.getQueryData(financeKeys.pending(userId, tripId)),
-    }).data ?? null
-  );
 }
 
 export function NewExpenseScreen() {
@@ -142,7 +94,7 @@ function NewExpense({ tripId, userId }: { tripId: string; userId: string | null 
     );
   }
   return (
-    <Waiting title="Add expense" tripId={tripId} lost={lost}>
+    <Waiting title="Add expense" lost={lost} onClose={() => leaveDialog(tripId)}>
       {finance.failed || (finance.refreshFailed && !finance.verified) ? (
         problem('Could not load the expenses', finance.refetch)
       ) : prepare.failed ? (
@@ -190,7 +142,7 @@ function EditExpense({ tripId, expenseId }: { tripId: string; expenseId: string 
   if (ready && data && shown) {
     if (!shown.canEdit) {
       return (
-        <Waiting title="Edit expense" tripId={tripId} lost={lost}>
+        <Waiting title="Edit expense" lost={lost} onClose={() => leaveDialog(tripId)}>
           <EmptyState
             title="You can't edit this expense"
             description="Only the trip owner or the person who added it can."
@@ -213,7 +165,7 @@ function EditExpense({ tripId, expenseId }: { tripId: string; expenseId: string 
     );
   }
   return (
-    <Waiting title="Edit expense" tripId={tripId} lost={lost}>
+    <Waiting title="Edit expense" lost={lost} onClose={() => leaveDialog(tripId)}>
       {finance.verified && !current ? (
         <EmptyState title="Expense not found" description={EXPENSE_GONE_MESSAGE} />
       ) : finance.failed || (finance.refreshFailed && !finance.verified) ? (
@@ -355,7 +307,7 @@ function ExpenseDetails({ tripId, expenseId }: { tripId: string; expenseId: stri
     return <Details tripId={tripId} data={finance.data} expense={expense} finance={finance} />;
   }
   return (
-    <Waiting title="Expense" tripId={tripId} lost={finance.unavailable}>
+    <Waiting title="Expense" lost={finance.unavailable} onClose={() => leaveDialog(tripId)}>
       {finance.data && finance.verified ? (
         <EmptyState title="Expense not found" description={EXPENSE_GONE_MESSAGE} />
       ) : finance.failed || finance.refreshFailed ? (

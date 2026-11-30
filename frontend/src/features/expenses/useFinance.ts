@@ -2,7 +2,14 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { useState } from 'react';
 
 import { isTripUnavailable } from '@/api/describeError';
-import { getExpenses, getFinance, type ExpenseDto, type FinanceSummaryDto } from '@/api/finance';
+import {
+  getExpenses,
+  getFinance,
+  getSettlements,
+  type ExpenseDto,
+  type FinanceSummaryDto,
+  type SettlementDto,
+} from '@/api/finance';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
 
@@ -11,16 +18,21 @@ import { financeKeys } from './financeCache';
 export type Finance = {
   summary: FinanceSummaryDto;
   expenses: ExpenseDto[];
-  /** False when something changed between the two reads: they are not of one state. */
+  settlements: SettlementDto[];
+  /** False when something changed between the reads: they are not of one state. */
   settled: boolean;
 };
 
 /**
- * Whether a summary and a list can be of the same state: the same currency, count and total, and
- * everybody's paid and share equal to what the list adds up to. It checks; it never replaces the
- * server's figures with its own.
+ * Whether a summary and the two lists can be of the same state: the same currency, counts and total,
+ * and everybody's paid, share, sent and received equal to what the lists add up to. It checks; it
+ * never replaces the server's figures with its own.
  */
-export function reconciles(summary: FinanceSummaryDto, expenses: readonly ExpenseDto[]): boolean {
+export function reconciles(
+  summary: FinanceSummaryDto,
+  expenses: readonly ExpenseDto[],
+  settlements: readonly SettlementDto[],
+): boolean {
   const paid = new Map<string, number>();
   const share = new Map<string, number>();
   let total = 0;
@@ -34,24 +46,35 @@ export function reconciles(summary: FinanceSummaryDto, expenses: readonly Expens
     }
   }
   if (total !== summary.totalSpentMinor || expenses.length !== summary.expenseCount) return false;
+  if (settlements.length !== summary.settlementCount) return false;
+  const sent = new Map<string, number>();
+  const received = new Map<string, number>();
+  for (const payment of settlements) {
+    if (payment.currency !== summary.currency) return false;
+    const { fromParticipantId: from, toParticipantId: to, amountMinor } = payment;
+    sent.set(from, (sent.get(from) ?? 0) + amountMinor);
+    received.set(to, (received.get(to) ?? 0) + amountMinor);
+  }
   const known = new Set<string>();
   for (const person of summary.participants) {
     const id = person.participantId;
     if (id !== null) known.add(id);
     if (
       person.paidMinor !== (id === null ? 0 : (paid.get(id) ?? 0)) ||
-      person.shareMinor !== (id === null ? 0 : (share.get(id) ?? 0))
+      person.shareMinor !== (id === null ? 0 : (share.get(id) ?? 0)) ||
+      person.sentMinor !== (id === null ? 0 : (sent.get(id) ?? 0)) ||
+      person.receivedMinor !== (id === null ? 0 : (received.get(id) ?? 0))
     ) {
       return false;
     }
   }
-  return [...paid.keys(), ...share.keys()].every((id) => known.has(id));
+  return [paid, share, sent, received].every((map) => [...map.keys()].every((id) => known.has(id)));
 }
 
 /**
- * The summary and the list, as one cache entry, so a screen never shows one from now beside the
- * other from before. They are two server reads: if a change lands between them, they are read once
- * more.
+ * The summary and the two lists, as one cache entry, so a screen never shows one from now beside
+ * another from before. They are three server reads: if a change lands between them, they are read
+ * once more.
  */
 export async function fetchFinance(
   client: QueryClient,
@@ -60,11 +83,13 @@ export async function fetchFinance(
   signal?: AbortSignal,
 ): Promise<Finance> {
   const read = async () => {
-    const [summary, expenses] = await Promise.all([
+    const [summary, expenses, settlements] = await Promise.all([
       getFinance(tripId, signal, owner),
       getExpenses(tripId, signal, owner),
+      getSettlements(tripId, signal, owner),
     ]);
-    return { summary, expenses, settled: reconciles(summary, expenses) };
+    const settled = reconciles(summary, expenses, settlements);
+    return { summary, expenses, settlements, settled };
   };
   try {
     const first = await read();

@@ -25,13 +25,48 @@ export const DELETE_CONFIRM_TITLE = 'Delete this expense?';
 export const DELETE_CONFIRM_DESCRIPTION =
   'Everyone’s balance changes accordingly. It cannot be restored.';
 
+export const PAYMENT_ADDED_MESSAGE = 'Payment recorded';
+export const PAYMENT_DELETED_MESSAGE = 'Payment record deleted';
+export const PAYMENT_INTRO =
+  'Record a payment made outside TripSync. No money will be transferred.';
+export const PAYMENT_UNKNOWN_MESSAGE =
+  "We couldn't confirm whether this payment was recorded. Send it again to find out: the same submission is never recorded twice.";
+export const PAYMENT_ALREADY_DELETED_MESSAGE =
+  'This payment had been recorded and was then deleted. It was not recorded again.';
+export const PAYMENT_GONE_MESSAGE =
+  'This payment record is no longer there. Someone may have deleted it.';
+export const PAYMENT_DELETE_UNKNOWN_MESSAGE =
+  "We couldn't confirm whether the payment record was deleted. Check the history before trying again.";
+export const PAYMENT_NOT_DELETED_MESSAGE =
+  'The payment record is still there. You can delete it again.';
+export const PAYMENT_DELETE_TITLE = 'Delete this payment record?';
+export const PAYMENT_DELETE_DESCRIPTION =
+  'Outstanding balances will be recalculated. No money is moved. The record can’t be restored.';
+export const PAYMENT_DELETE_FORBIDDEN_MESSAGE =
+  'Only the trip owner, whoever recorded it, or the sender or recipient can delete this record.';
+export const PAYMENT_NOT_YOURS_MESSAGE = 'You can only record a payment you made or received.';
+
+/** Refusals whose wording depends on what was being written. */
+export function describePaymentError(error: unknown): string {
+  if (hasCode(error, 'participant_not_eligible')) {
+    return 'Someone selected can’t be part of this payment any more. Check who is selected.';
+  }
+  if (hasCode(error, 'duplicate_key_mismatch')) {
+    return 'This submission was already used for a different payment. Check the history.';
+  }
+  if (isHttp(error, 403)) return PAYMENT_NOT_YOURS_MESSAGE;
+  return describeFinanceError(error);
+}
+
 export const isHttp = (error: unknown, status: number): error is ApiError =>
   error instanceof ApiError && error.kind === 'http' && error.status === status;
 export const hasCode = (error: unknown, code: string) =>
   error instanceof ApiError && error.kind === 'http' && error.code === code;
 export const isExpenseGone = (error: unknown) => hasCode(error, 'expense_not_found');
-/** A 404 without that code is about the trip itself. */
-export const isTripGone = (error: unknown) => isHttp(error, 404) && !isExpenseGone(error);
+export const isPaymentGone = (error: unknown) => hasCode(error, 'settlement_not_found');
+/** A 404 without one of those codes is about the trip itself. */
+export const isTripGone = (error: unknown) =>
+  isHttp(error, 404) && !isExpenseGone(error) && !isPaymentGone(error);
 
 /** For a request that was refused, so nothing was written. */
 export function describeFinanceError(error: unknown): string {
@@ -48,13 +83,17 @@ export function describeFinanceError(error: unknown): string {
       case 'currency_changed':
         return 'The trip’s currency changed. Nothing was saved.';
       case 'currency_locked':
-        return 'The currency can’t change once the trip has an expense.';
+        return 'The currency can’t change once the trip has an expense or a payment.';
       case 'participant_not_eligible':
         return 'Someone selected can no longer be part of this expense. Check who is selected.';
       case 'duplicate_key_mismatch':
         return 'This submission was already used for a different expense. Check the list.';
       case 'expense_limit_reached':
         return 'This trip has reached its limit of expenses.';
+      case 'settlement_not_found':
+        return PAYMENT_GONE_MESSAGE;
+      case 'settlement_limit_reached':
+        return 'This trip has reached its limit of recorded payments.';
       case 'participant_limit_reached':
         return 'This trip has reached its limit of people in its expense history.';
     }

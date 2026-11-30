@@ -6,11 +6,15 @@ import { isUncertainOutcome } from '@/api/describeError';
 import {
   changeFinanceSettings,
   createExpense,
+  createSettlement,
   deleteExpense,
+  deleteSettlement,
   getExpenses,
   getFinance,
+  getSettlements,
   updateExpense,
   type CreateExpenseInput,
+  type CreateSettlementInput,
   type ExpenseDto,
   type ExpenseInput,
 } from '@/api/finance';
@@ -18,9 +22,16 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
 
 import { sameExpense } from './draft';
-import { financeKeys, readPending, refreshFinance, writePending } from './financeCache';
+import {
+  financeKeys,
+  readPending,
+  refreshFinance,
+  writePending,
+  type PendingCreation,
+  type PendingKind,
+} from './financeCache';
 import type { Currency } from './money';
-import { isExpenseGone, isHttp, isTripGone } from './messages';
+import { isExpenseGone, isHttp, isPaymentGone, isTripGone } from './messages';
 
 /** Nothing was done, nothing to report, or the trip is not there any more. */
 type Common = { kind: 'failed'; error: unknown } | { kind: 'ignored' } | { kind: 'unavailable' };
@@ -105,7 +116,7 @@ export function useFinanceWrites(tripId: string) {
   );
 
   const gone = (owner: string): Common => {
-    writePending(queryClient, owner, tripId, null);
+    // Takes the unsettled submissions with it.
     dropUnavailableTrip(queryClient, owner, tripId);
     // Whoever is showing the money asks, and is told the same.
     void queryClient.invalidateQueries({ queryKey: financeKeys.trip(owner, tripId) });
@@ -113,39 +124,93 @@ export function useFinanceWrites(tripId: string) {
   };
   const refresh = (owner: string) => void refreshFinance(queryClient, owner, tripId);
 
-  /** Sends exactly `input`, which is what is remembered until the server has answered clearly. */
-  const send = (input: CreateExpenseInput) =>
-    run<CreateOutcome>('new', async (owner) => {
-      const unsettled = readPending(queryClient, owner, tripId);
+  /**
+   * Sends exactly `input`, which is what is remembered until the server has answered clearly.
+   * `post` answers whether the stored record has been changed since it was created.
+   */
+  const createVia = <K extends PendingKind>(
+    kind: K,
+    target: string,
+    input: PendingCreation<K>['input'],
+    post: (owner: string) => Promise<boolean>,
+  ) =>
+    run<CreateOutcome>(target, async (owner) => {
+      const read = () => readPending(queryClient, owner, tripId, kind);
+      const keep = (state: PendingCreation['state'] | null) =>
+        writePending(queryClient, owner, tripId, state && { input, state }, kind);
+      const unsettled = read();
       if (unsettled && unsettled.input.clientKey !== input.clientKey) return { kind: 'blocked' };
-      writePending(queryClient, owner, tripId, { input, state: 'sending' });
+      keep('sending');
       try {
-        const saved = await createExpense(tripId, input, owner);
+        const changedSince = await post(owner);
         // Answers for an account that has gone create nothing: its entry went with it.
-        writePending(queryClient, owner, tripId, null);
+        keep(null);
         refresh(owner);
-        // A creation is version 0; only a later edit raises it, so a replay says by this alone.
-        // (Comparing text would call the server's own tidying of it a change.)
-        return { kind: 'created', changedSince: saved.version > 0 };
+        return { kind: 'created', changedSince };
       } catch (error) {
         if (currentUser.current !== owner) return { kind: 'ignored' };
-        if (isExpenseGone(error)) {
-          writePending(queryClient, owner, tripId, null);
+        if (isExpenseGone(error) || isPaymentGone(error)) {
+          keep(null);
           refresh(owner);
           return { kind: 'gone' };
         }
         if (isTripGone(error)) return gone(owner);
         if (isUncertainOutcome(error)) {
           // Gone meanwhile (signed out, or the trip was dropped): nothing is brought back.
-          if (readPending(queryClient, owner, tripId) === null) return { kind: 'ignored' };
-          writePending(queryClient, owner, tripId, { input, state: 'unknown' });
+          if (read() === null) return { kind: 'ignored' };
+          keep('unknown');
           refresh(owner);
           return { kind: 'unknown' };
         }
         // A clear refusal: the server looked for the key first, so it was not created.
-        writePending(queryClient, owner, tripId, null);
+        keep(null);
         refresh(owner);
         return { kind: 'failed', error };
+      }
+    });
+
+  const send = (input: CreateExpenseInput) =>
+    createVia('expense', 'new', input, async (owner) => {
+      const saved = await createExpense(tripId, input, owner);
+      // A creation is version 0; only a later edit raises it, so a replay says by this alone.
+      // (Comparing text would call the server's own tidying of it a change.)
+      return saved.version > 0;
+    });
+
+  /** Records a payment. Nothing is paid by this; there is no editing, so nothing changes since. */
+  const pay = (input: CreateSettlementInput) =>
+    createVia('settlement', 'new-payment', input, async (owner) => {
+      await createSettlement(tripId, input, owner);
+      return false;
+    });
+
+  const removePayment = (settlementId: string) =>
+    run<DeleteOutcome>(settlementId, async (owner) => {
+      try {
+        await deleteSettlement(tripId, settlementId, owner);
+        refresh(owner);
+        return { kind: 'deleted' };
+      } catch (error) {
+        if (isPaymentGone(error)) {
+          refresh(owner);
+          return { kind: 'deleted' };
+        }
+        if (isTripGone(error)) return gone(owner);
+        if (!isUncertainOutcome(error)) {
+          refresh(owner);
+          return { kind: 'failed', error };
+        }
+        try {
+          // No clear answer: only a read tells, and nothing is sent again by itself.
+          await queryClient.cancelQueries({ queryKey: financeKeys.trip(owner, tripId) });
+          const payments = await getSettlements(tripId, undefined, owner);
+          refresh(owner);
+          return { kind: payments.some((p) => p.id === settlementId) ? 'present' : 'deleted' };
+        } catch (readError) {
+          if (isTripGone(readError)) return gone(owner);
+          refresh(owner);
+          return { kind: 'unknown' };
+        }
       }
     });
 
@@ -243,5 +308,5 @@ export function useFinanceWrites(tripId: string) {
       }
     });
 
-  return { create: send, update, remove, settings, running };
+  return { create: send, update, remove, settings, pay, removePayment, running };
 }
