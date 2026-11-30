@@ -8,7 +8,7 @@ product plan and roadmap (written in Portuguese).
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
 > activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
 > and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
-> balances and currency; settlements and budget screens are not built. Drag and drop and real invitation email
+> balances, currency and recording payments made elsewhere; budget and statistics screens are not built. Drag and drop and real invitation email
 > delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -153,19 +153,20 @@ means the app is ready for public release. The later phases are
 
 Approved: one currency per trip (EUR, USD, GBP, CHF, SEK, NOK, DKK, PLN, CZK, CAD, AUD, BRL or JPY), fixed once any
 expense exists (deleted ones included); one payer; equal or exact splits (no percentages yet); soft deletion; the
-creator or the owner manages an expense; settlements (not built yet) are records of payments made elsewhere.
+creator or the owner manages an expense; settlements are records of payments made elsewhere (TripSync moves no
+money).
 
 **Rules (7.2).** Money is an integer in the currency's minor unit (`amountMinor`, 1 to 99,999,999,999; JPY has no
 decimals). People in the finances are **participants** with their own IDs, independent of trip membership: leaving
 keeps the history, rejoining finds the same identity, and a participant grants no access. An equal split gives the
 remainder, one unit each, in ascending participant ID order (as lower-case text); an exact split must add up.
-Balance = paid − shares (+ settlements sent − received, later); it sums to zero. Suggested payments match the largest
+Balance = paid − shares + settlements sent − received; it sums to zero. Suggested payments match the largest
 debtor with the largest creditor: deterministic, not always the fewest transfers.
 
 ### In the app (7.4)
 
 - A trip section **Expenses** (`?section=expenses`, `&tab=balances`): summary, list by date, details, balances and
-  suggested payments. Settlements, budget management and statistics screens are not built.
+  suggested payments (and, since 7.5, recording payments). Budget management and statistics screens are not built.
 - Dialogs: `/trips/{id}/expenses/new`, `/expenses/{expenseId}`, `/expenses/edit/{expenseId}`, `/currency`.
 - Amounts are shown as `€224.58`, `£100.00`, `US$`, `CA$`, `A$`, `R$`, `¥1,500`, `100.00 zł` and `100.00 Kč`; CHF, SEK,
   NOK and DKK keep their code. ISO codes stay in settings, the summary and the amount field.
@@ -176,7 +177,7 @@ debtor with the largest creditor: deterministic, not always the fewest transfers
 - Client keys come from `expo-crypto` random bytes. After an unclear result the app keeps the exact submission **in
   memory** and offers only to send it again. **Reloading or closing the app forgets it**: check the list before adding
   the expense again.
-- Summary and list are cached together per account and trip, never written to disk.
+- Summary, expenses and payments are cached together per account and trip, never written to disk.
 
 Seen in the real application by the project owner: the equal-split preview, saved expenses in the list, correct
 summary values for those expenses, and correct balances and suggested payment. Everything else (exact-split saving,
@@ -188,7 +189,7 @@ delayed first request could still arrive after a resend was refused.
 
 ### API (7.3)
 
-All routes are under `/api/v1/trips/{tripId}`. A missing trip, an outsider and a former member get the same
+All routes are under `/api/v1/trips/{tripId}`. The settlement routes are in their own part below. A missing trip, an outsider and a former member get the same
 `404 "Trip not found."`. Bodies are at most 32 KiB. `participantId` is a financial identity; `userId` is an account.
 
 | Route | Who | Answers |
@@ -238,16 +239,18 @@ budget is always the number sent, never an old one carried into a new currency.
 ```json
 { "currency": "EUR", "minorUnitDigits": 2, "currencyLocked": true, "canManageSettings": false,
   "budgetMinor": 20000, "budgetRemainingMinor": -3000, "overBudget": true,
-  "totalSpentMinor": 23000, "expenseCount": 3,
+  "totalSpentMinor": 23000, "expenseCount": 3, "settlementCount": 1,
   "me": { "participantId": "…", "userId": "…", "displayName": "Bob", "currentMember": true,
-          "paidMinor": 4000, "shareMinor": 6333, "balanceMinor": -2333 },
+          "paidMinor": 4000, "shareMinor": 6333, "balanceMinor": -1333, "sentMinor": 1000, "receivedMinor": 0 },
   "participants": [ "… same shape; current members first, then former ones …" ],
   "suggestedTransfers": [{ "fromParticipantId": "…", "toParticipantId": "…", "amountMinor": 1667 }],
   "categories": [{ "category": "TRANSPORT", "amountMinor": 10000 }] }
 ```
 
 A positive balance is owed to that person. A current member who was never prepared has `participantId: null` and
-zeros. `budgetRemainingMinor` is `null` without a budget. Suggestions are never recorded or paid.
+zeros. `budgetRemainingMinor` is `null` without a budget. Suggestions are never recorded or paid by themselves.
+`currencyLocked` is true once any expense or settlement exists, deleted ones included. Settlements change balances,
+`sentMinor`, `receivedMinor` and suggestions, never spending, shares, budget or categories.
 
 **Errors** (`application/problem+json`): `400` with `errors[{field,message}]` or a malformed body; `403`;
 `404 expense_not_found`; `409` `expense_changed`, `currency_changed`, `currency_locked`, `participant_not_eligible`,
@@ -258,7 +261,44 @@ zeros. `budgetRemainingMinor` is `null` without a budget. Suggestions are never 
 the same body after an unclear result, never resend by itself, and resolve it before sending changed data as a new
 expense. A replay answers the expense as it is now.
 
-Roadmap: 7.5 settlements; 7.6 budget and statistics UI; 7.7 integration and QA.
+### Settlements (7.5)
+
+A record that money changed hands **outside TripSync**. Nothing is paid, requested or confirmed by the other person.
+
+| Route | Who | Answers |
+| --- | --- | --- |
+| `GET /settlements` | member | 200 `{items}`: live ones, date then creation newest first, then ID |
+| `POST /settlements` | owner between any two; a member only as sender or recipient | 201 + `Location`, or 200 for a replay |
+| `DELETE /settlements/{settlementId}` | owner, active creator, active sender or recipient | 204 (soft delete) |
+
+```json
+{ "clientKey": "<uuid>", "currency": "EUR", "fromParticipantId": "<paid>", "toParticipantId": "<was paid>",
+  "amountMinor": 10000, "date": "2027-05-03", "note": null }
+```
+
+A record answers `id`, `tripId`, `currency`, `fromParticipantId`, `toParticipantId`, `amountMinor`, `date`, `note`,
+`createdByUserId`, `createdAt` and `canDelete`.
+
+- `amountMinor` 1 to 99,999,999,999; `note` optional, up to 200; sender and recipient differ. No edit and no restore.
+- Any amount may be recorded: partial, or more than suggested (balances then reverse). No suggestion has to exist.
+- **Who may be named:** current members, and former ones while their balance is not zero, checked under the trip lock.
+- **Idempotency:** as for expenses, with its own fingerprint. The same key and request answer the record (200), also
+  after people left or settled; a different request is `409 duplicate_key_mismatch`; a deleted record is
+  `404 settlement_not_found` and never recorded again.
+- Limits: 1000 live, 5000 including deleted (`409 settlement_limit_reached`). Other errors as for expenses.
+- **Database (V13):** table `settlements`, with participants of the same trip, the trip's currency (which then cannot
+  change), the soft-delete pair and a client key unique per trip and creator. Deleting the trip removes them.
+
+**In the app:** Balances offers **Record** on the suggested payments you may record, a general **Record payment**, and a
+**Payment history** with details and deletion. Dialogs: `/trips/{id}/payments/new` (`?from=&to=` prefills a
+suggestion) and `/trips/{id}/payments/{settlementId}`. The form previews both balances, warns about more than is
+suggested and about an identical record, and handles an unclear result like an expense (kept in memory only,
+separately from a pending expense; **a reload forgets it**).
+
+**Warnings:** leaving, removing a member and deleting a trip read the balances first (at most 3 s) and say what stays or
+is lost. If they cannot be read the confirmation says so; the action is never blocked.
+
+Roadmap: 7.6 budget and statistics UI; 7.7 integration and QA.
 
 **Proposed, not implemented: routing and public transport** (before smart travel planning): directions between
 itinerary activities, walking and driving estimates, public transport lines, stops and connections, departure and
@@ -375,6 +415,11 @@ verified; the frontend was not changed or run.
 After Phase 7.4 and its visual polish: frontend 102 suites, 2470 tests (2392 React Native environment, 78 web DOM);
 typecheck, lint, formatting (ignoring line endings) and web export clean. The backend was not changed or run.
 
+After Phase 7.5 (awaiting approval): backend 3065 offline and 3876 with PostgreSQL 18.1 (0 skipped),
+packaging verified; frontend 105 suites, 2548 tests (2470 React Native environment, 78 web DOM);
+typecheck, lint, formatting (ignoring line endings) and web export clean. Browser checks used a mock API; settlements
+have not been tried by hand.
+
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
 
@@ -472,6 +517,8 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   without recording the departure and accept invitations without checking it.
 - Migration V12 (expenses) is additive: trips get a currency (EUR for existing ones) and an optional budget, plus
   the participant, expense and share tables. The expense and finance routes (7.3) need it.
+- Migration V13 (settlements) is additive: one new table. Deploy the backend **before** the 7.5 frontend, which
+  refuses a summary without the new fields; an older frontend ignores them.
 - Migration V11 (trip cover) is additive. Deploy the backend before a frontend that offers covers.
 - Migration V10 (activity location) is additive. Deploy the backend **before** any frontend that sends `place`: an
   older backend ignores it without an error, and an older instance that changes an address leaves the old location

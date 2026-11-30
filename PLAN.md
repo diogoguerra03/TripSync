@@ -660,7 +660,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 7 — Despesas e orçamento (em curso: 7.1 a 7.4 aprovadas; polimento visual da 7.4 feito, à espera de aprovação para a fechar)
+### Fase 7 — Despesas e orçamento (em curso: 7.1 a 7.4 aprovadas; 7.5 implementada, à espera de aprovação)
 
 O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por confirmar pelo utilizador.
 
@@ -684,7 +684,7 @@ O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por co
 | 7.2 | Domínio e persistência: V12, dinheiro, divisões, saldos e sugestões (aprovada) |
 | 7.3 | Backend: despesas, idempotência, permissões, resumo (saldos, sugestões, categorias), moeda e orçamento (aprovada) |
 | 7.4 | UI: separador Expenses, lista, adicionar/editar, saldos, escolha da moeda (aprovada) |
-| 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar |
+| 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar (implementada) |
 | 7.6 | UI de orçamento e estatísticas |
 | 7.7 | Integração, QA e documentação; rever a fiabilidade da criação por confirmar antes de publicar |
 
@@ -753,6 +753,23 @@ A 7.4 foi aprovada tecnicamente. Aprovados visualmente, com capturas da aplicaç
 - **Divisão exata:** caixa, nome e campo de valor na mesma linha, campo de 144 px alinhado à direita; nomes longos passam para a linha seguinte; abaixo de cerca de 312 px úteis o campo fica por baixo do nome. Por baixo da lista: "Assigned X of Y." e o que falta ou está a mais. Divisão igual inalterada.
 - **Corrigido na verificação:** um nome muito longo em "Paid by" alargava o diálogo em ecrãs estreitos; as opções passam agora o texto para várias linhas.
 - **Validação:** frontend 102 suites, 2470 testes (2392 no ambiente React Native, 78 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros; Chrome sem interface com **API simulada**, 2, 8 e 50 participantes, 320 a 1920 px. Sem dependências, migrações nem alterações no backend.
+
+**7.5 — Liquidações (implementada; à espera de aprovação)**
+
+A 7.4 e o seu polimento foram aprovados tecnicamente. Uma liquidação **regista dinheiro que já mudou de mãos fora do TripSync**: nada é pago, pedido ou confirmado pelo destinatário. Contratos no README, secção "Settlements".
+
+- **V13** (`create_settlements`), aditiva: `id`, viagem, moeda (a da viagem), participantes de origem e destino (da mesma viagem, diferentes), valor (1 a 99 999 999 999), data, nota (200), `created_by`, `client_key`, `create_fingerprint`, `created_at`, `deleted_at`/`deleted_by`. Referências a participantes verificadas no commit; apagar a viagem leva tudo. V1 a V12 inalteradas.
+- **Rotas:** `GET`, `POST` e `DELETE /trips/{id}/settlements`. Sem edição nem restauro; apagar é lógico e mantém chave, impressão e histórico.
+- **Permissões:** o dono regista entre quaisquer dois; um membro só como pagador ou recebedor. Apagam o dono atual, o criador ativo e o pagador ou recebedor ativo. Antigos membros e estranhos recebem o 404 da viagem.
+- **Elegibilidade:** membros atuais; antigos só com saldo diferente de zero, verificado sob o lock da viagem. Valores parciais ou acima do sugerido são aceites; não é preciso haver sugestão. Limites: 1000 vivas, 5000 registos.
+- **Idempotência:** `clientKey` e impressão `settlement-v1`; a repetição é resolvida antes das verificações de moeda, permissão, elegibilidade e limite.
+- **Saldos:** pago − quotas + enviadas − recebidas; soma zero. O resumo traz `sentMinor`, `receivedMinor` e `settlementCount`, numa só fotografia. Despesa total, quotas, orçamento e categorias não mudam. A moeda fica fixa com qualquer liquidação, mesmo apagada.
+- **App:** "Record" nos pagamentos sugeridos permitidos, "Record payment" geral, histórico com detalhes e eliminação; diálogo com pré-visualização dos saldos, aviso de excesso e de possível duplicado. Resumo, despesas e pagamentos numa só entrada de cache, comparados entre si. A recuperação de uma criação incerta é a mesma das despesas, com entradas separadas, só em memória.
+- **Avisos:** sair, remover e apagar leem os saldos (no máximo 3 s) e dizem o que fica ou se perde; se não for possível ler, dizem-no. A leitura nunca bloqueia a ação.
+- **Revisões independentes** (código e testes): sem defeitos materiais; corrigidos três pontos menores (mensagem de eliminação recusada, resultado da eliminação perdido ao mudar de separador, duas confirmações em paralelo) e os testes que não podiam falhar ou faltavam.
+- **Validação:** backend 3065 offline e 3876 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; frontend 105 suites, 2548 testes (2470 no ambiente React Native, 78 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros; Chrome sem interface com **API simulada**. **Nada validado manualmente.** PostgreSQL 17 por verificar.
+- **Limitações:** a submissão por confirmar perde-se ao recarregar; o histórico não tem paginação; se as duas partes registarem o mesmo pagamento conta duas vezes (há aviso, não impedimento); sem confirmação do destinatário nem registo de atividade; os avisos usam os saldos do momento em que se perguntou, e podem mudar antes da resposta.
+- **Deploy:** backend (V13) antes da UI da 7.5.
 
 ---
 
@@ -1042,9 +1059,9 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 17. **Quotas dos fornecedores:** os contadores do Geoapify e do Unsplash são em memória, por instância; é preciso proteção persistente ou distribuída.
 18. **Firefox, Safari e leitores de ecrã:** sem validação.
 19. **Privacidade e licenças dos fornecedores:** política de privacidade publicada e revisão de privacidade e licenças (Geoapify, OpenFreeMap, Unsplash).
-20. **Dados financeiros (Fase 7):** a revisão de privacidade e a futura eliminação de contas têm de abranger participantes e despesas; os convidados não têm gestão nem ligação a contas.
-21. **UI de despesas (7.4):** submissão por confirmar perdida ao recarregar; lista sem paginação nem virtualização; validação nativa e em dispositivos do teclado decimal, calendário e diálogos; faltam os avisos ao sair, remover e apagar com saldos (7.5).
-22. **Fiabilidade financeira, a rever na 7.7 antes de publicar:** a recuperação de uma criação incerta perde-se ao recarregar o browser; e um primeiro pedido atrasado pode chegar depois de um reenvio ter sido recusado, criando uma despesa que a app já deu como não criada.
+20. **Dados financeiros (Fase 7):** a revisão de privacidade e a futura eliminação de contas têm de abranger participantes, despesas e liquidações; os convidados não têm gestão nem ligação a contas.
+21. **UI de despesas (7.4):** submissão por confirmar perdida ao recarregar; lista sem paginação nem virtualização; validação nativa e em dispositivos do teclado decimal, calendário e diálogos; o mesmo vale para os diálogos de pagamentos (7.5).
+22. **Fiabilidade financeira, a rever na 7.7 antes de publicar:** a recuperação de uma criação incerta perde-se ao recarregar o browser; e um primeiro pedido atrasado pode chegar depois de um reenvio ter sido recusado, criando uma despesa que a app já deu como não criada. O mesmo se aplica aos pagamentos registados (7.5).
 
 ### Melhorias de produto
 
