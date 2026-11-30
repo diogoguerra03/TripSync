@@ -28,7 +28,7 @@ final class Balances {
     record Expense(UUID payerId, long amountMinor, List<Share> shares, boolean deleted) {
     }
 
-    /** One payment made outside the application. Nothing stores these yet. */
+    /** One payment made outside the application. */
     record Settlement(UUID fromId, UUID toId, long amountMinor, boolean deleted) {
     }
 

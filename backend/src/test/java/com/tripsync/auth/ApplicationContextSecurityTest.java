@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.tripsync.expense.ExpenseService;
 import com.tripsync.expense.ExpenseStore;
 import com.tripsync.expense.FinanceService;
+import com.tripsync.expense.SettlementService;
+import com.tripsync.expense.SettlementStore;
 import com.tripsync.trip.TripFinances;
 import com.tripsync.invitation.InvitationRepository;
 import com.tripsync.invitation.InvitationService;
@@ -88,6 +90,12 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private FinanceService financeService; // the same
+
+    @MockitoBean
+    private SettlementStore settlementStore; // needs SettlementRepository (JPA)
+
+    @MockitoBean
+    private SettlementService settlementService; // the same
 
     @MockitoBean
     private TripFinances tripFinances; // needs TripRepository (JPA)

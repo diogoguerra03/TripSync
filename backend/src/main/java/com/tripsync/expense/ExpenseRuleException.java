@@ -17,7 +17,10 @@ class ExpenseRuleException extends IllegalArgumentException {
         DESCRIPTION,
         NOTES,
         DATE,
-        MISSING_VALUE
+        MISSING_VALUE,
+        /** A settlement from somebody to themselves. */
+        SAME_PARTY,
+        SETTLEMENT_NOTE
     }
 
     private final Rule rule;

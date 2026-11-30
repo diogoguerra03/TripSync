@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
  * The money of a trip.
  *
  * <pre>
- * GET  /api/v1/trips/{tripId}/finance                       200 summary (any member)
+ * GET  /api/v1/trips/{tripId}/finance                       200 summary (any member), settlements counted
  * PUT  /api/v1/trips/{tripId}/finance/settings              200 summary (owner). body {currency, budgetMinor|null},
  *                                                           both required | 409 currency_locked
  * POST /api/v1/trips/{tripId}/finance/participants/prepare  200 {items} (any member). no body

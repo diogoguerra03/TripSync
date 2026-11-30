@@ -14,19 +14,21 @@ public final class FinanceResponses {
 
     /**
      * @param budgetRemainingMinor budget minus spending, negative when over; null without a budget
+     * @param settlementCount live recorded payments; they are not spending
      * @param participants current members (owner first, as in the member list), then everyone else with history
      */
     public record Summary(String currency, int minorUnitDigits, boolean currencyLocked, boolean canManageSettings,
             Long budgetMinor, Long budgetRemainingMinor, boolean overBudget, long totalSpentMinor, int expenseCount,
-            Person me, List<Person> participants, List<Transfer> suggestedTransfers, List<Category> categories) {
+            int settlementCount, Person me, List<Person> participants, List<Transfer> suggestedTransfers, List<Category> categories) {
         @Override
         public String toString() {
             return "Summary[redacted]";
         }
     }
 
+    /** balance = paid - share + sent - received; sent and received are of live settlements. */
     public record Person(UUID participantId, UUID userId, String displayName, boolean currentMember, long paidMinor,
-            long shareMinor, long balanceMinor) {
+            long shareMinor, long balanceMinor, long sentMinor, long receivedMinor) {
         @Override
         public String toString() {
             return "Person[redacted]";

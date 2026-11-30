@@ -214,6 +214,50 @@ abstract class ExpenseApiSupport {
         return send(as, delete(base() + "/expenses/" + expenseId));
     }
 
+    // ---- settlements
+
+    /** A recording body in EUR, with a new client key. */
+    Map<String, Object> payment(long amount, UUID from, UUID to) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("clientKey", UUID.randomUUID().toString());
+        body.put("currency", "EUR");
+        body.put("fromParticipantId", ids.get(from).toString());
+        body.put("toParticipantId", ids.get(to).toString());
+        body.put("amountMinor", amount);
+        body.put("date", "2027-05-03");
+        return body;
+    }
+
+    ResultActions pay(UUID as, Map<String, Object> body) throws Exception {
+        return send(as, post(base() + "/settlements"), text(body));
+    }
+
+    /** A recorded payment's id. */
+    UUID paid(UUID as, Map<String, Object> body) throws Exception {
+        ResultActions result = pay(as, body);
+        if (statusOf(result) != 201) {
+            throw new AssertionError("pay " + result.andReturn().getResponse().getContentAsString());
+        }
+        return UUID.fromString(json(result).get("id").asString());
+    }
+
+    ResultActions payments(UUID as) throws Exception {
+        return send(as, get(base() + "/settlements"));
+    }
+
+    ResultActions unpay(UUID as, UUID settlementId) throws Exception {
+        return send(as, delete(base() + "/settlements/" + settlementId));
+    }
+
+    /** Settlements of 1 from the owner to Ana, written directly. */
+    void seedPayments(int count, boolean deleted) {
+        jdbc.update("INSERT INTO settlements (trip_id, currency, from_participant_id, to_participant_id, "
+                + "amount_minor, paid_on, created_by, client_key, create_fingerprint, deleted_at, deleted_by) "
+                + "SELECT ?, 'EUR', ?, ?, 1, date '2027-05-02', ?, gen_random_uuid(), repeat('0', 64), "
+                + "CASE WHEN ? THEN now() END, CASE WHEN ? THEN ?::uuid END FROM generate_series(1, ?)",
+                trip, ids.get(owner), ids.get(ana), owner, deleted, deleted, owner, count);
+    }
+
     Map<String, Object> row(UUID expenseId) {
         return jdbc.queryForMap("SELECT * FROM expenses WHERE id = ?", expenseId);
     }

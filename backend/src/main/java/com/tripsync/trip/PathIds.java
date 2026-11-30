@@ -39,6 +39,10 @@ public final class PathIds {
         return parse(id, "Invalid expense id.");
     }
 
+    public static UUID settlementId(String id) {
+        return parse(id, "Invalid settlement id.");
+    }
+
     /** Whether the text is an id in the one accepted form, for ids that arrive in a body. */
     public static boolean isId(String text) {
         return UUID_TEXT.matcher(text).matches();

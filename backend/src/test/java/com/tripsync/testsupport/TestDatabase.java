@@ -34,7 +34,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  *       migration and schema tests (TripMembersMigrationTest, InvitationsMigrationTest, InvitationSendsMigrationTest,
  *       UsernamesMigrationTest, UsernamesSchemaTest, InvitationUserBindingMigrationTest, ActivitiesMigrationTest,
  *       ActivitiesSchemaTest, ActivityLocationMigrationTest, TripCoverMigrationTest, ExpenseMigrationTest,
- *       ExpenseAllocationTest), which create and drop (CASCADE) scratch schemas named v3_scratch_ .. v12_scratch_ +
+ *       ExpenseAllocationTest, SettlementMigrationTest), which create and drop (CASCADE) scratch schemas named
+ *       v3_scratch_ .. v13_scratch_ +
  *       12 random hex digits (see isScratchSchemaName), inside this same guarded database.</li>
  *   <li>Testcontainers postgres:17-alpine (same image as docker-compose.yml) when Docker is available.
  *       This is what CI uses.</li>
@@ -122,9 +123,9 @@ public final class TestDatabase {
         registry.add("spring.flyway.password", s::password);
     }
 
-    private static final Pattern SCRATCH_SCHEMA = Pattern.compile("^v(?:[3-9]|1[0-2])_scratch_[0-9a-f]{12}$");
+    private static final Pattern SCRATCH_SCHEMA = Pattern.compile("^v(?:[3-9]|1[0-3])_scratch_[0-9a-f]{12}$");
 
-    /** The only schema names tests may create and drop (CASCADE): v3..v12_scratch_ + 12 lower-case hex digits. */
+    /** The only schema names tests may create and drop (CASCADE): v3..v13_scratch_ + 12 lower-case hex digits. */
     public static boolean isScratchSchemaName(String name) {
         return name != null && SCRATCH_SCHEMA.matcher(name).matches();
     }

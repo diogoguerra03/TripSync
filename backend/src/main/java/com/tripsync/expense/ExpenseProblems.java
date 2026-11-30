@@ -8,7 +8,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
 
 /**
- * The refusals of the expense and finance routes, as problem+json with fixed texts that never repeat the input.
+ * The refusals of the expense, settlement and finance routes, as problem+json with fixed texts that never repeat the input.
  * Raised after the caller's membership was established (except for a body that cannot be read at all). The 404
  * of a trip and the 403 are the trip feature's own.
  */
@@ -45,7 +45,8 @@ final class ExpenseProblems {
     }
 
     static ErrorResponseException currencyLocked() {
-        return conflict("currency_locked", "The currency cannot change once the trip has an expense.");
+        return conflict("currency_locked",
+                "The currency cannot change once the trip has an expense or a recorded payment.");
     }
 
     static ErrorResponseException notEligible() {
@@ -59,6 +60,24 @@ final class ExpenseProblems {
 
     static ErrorResponseException expenseLimit() {
         return conflict("expense_limit_reached", "This trip has reached its expense limit.");
+    }
+
+    /** No such live settlement in this trip: unknown, deleted, or of another trip. */
+    static ErrorResponseException settlementNotFound() {
+        return problem(HttpStatus.NOT_FOUND, "Not Found", "settlement_not_found", "Payment record not found.");
+    }
+
+    static ErrorResponseException paymentNotEligible() {
+        return conflict("participant_not_eligible",
+                "Someone named here cannot be part of this payment. Reload the trip's people.");
+    }
+
+    static ErrorResponseException paymentKeyMismatch() {
+        return conflict("duplicate_key_mismatch", "This client key was already used for a different payment.");
+    }
+
+    static ErrorResponseException settlementLimit() {
+        return conflict("settlement_limit_reached", "This trip has reached its limit of recorded payments.");
     }
 
     /** @param unprepared current members that would have needed a new identity */

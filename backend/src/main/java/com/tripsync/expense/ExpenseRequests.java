@@ -16,7 +16,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The bodies of the expense and settings routes, parsed from bytes by the service after authorization. Strict
+ * The bodies of the expense, settlement and settings routes, parsed from bytes by the service after authorization. Strict
  * types: amounts and the version are JSON integers (never 12.5, 1e3 or "100"), everything else is a string in its
  * one accepted form. A repeated property or anything after the object is a malformed body; other properties are
  * ignored, so no client sets an id, a creator or a computed share. Errors name the field, never the value.
@@ -46,6 +46,13 @@ final class ExpenseRequests {
         @Override
         public String toString() {
             return "Settings[redacted]";
+        }
+    }
+
+    record NewSettlement(UUID clientKey, SettlementDraft draft) {
+        @Override
+        public String toString() {
+            return "NewSettlement[redacted]";
         }
     }
 
@@ -80,6 +87,24 @@ final class ExpenseRequests {
         }
         ExpenseDraft draft = request.draft();
         return new Replace(version.intValue(), draft);
+    }
+
+    /** Reads every field, reports all that is wrong, then applies the domain rules. */
+    static NewSettlement settlement(ObjectMapper json, byte[] body) {
+        ExpenseRequests request = new ExpenseRequests(object(json, body));
+        UUID clientKey = request.id(request.root.get("clientKey"), "clientKey");
+        TripCurrency currency = request.currency();
+        UUID from = request.id(request.root.get("fromParticipantId"), "fromParticipantId");
+        UUID to = request.id(request.root.get("toParticipantId"), "toParticipantId");
+        Long amount = request.integer(request.root.get("amountMinor"), "amountMinor");
+        LocalDate date = request.date();
+        String note = request.text("note", false);
+        request.failIfInvalid();
+        try {
+            return new NewSettlement(clientKey, SettlementDraft.of(currency, from, to, amount, date, note));
+        } catch (ExpenseRuleException e) {
+            throw ExpenseProblems.invalid(List.of(of(e.rule())));
+        }
     }
 
     /** Both properties are required, so that a budget is never kept by leaving it out; null means no budget. */
@@ -134,6 +159,9 @@ final class ExpenseRequests {
             case NOTES -> Map.of("field", "notes", "message",
                     "must be at most " + ExpenseLimits.MAX_NOTES + " allowed characters");
             case DATE -> Map.of("field", "date", "message", "must be a valid date (yyyy-MM-dd)");
+            case SAME_PARTY -> Map.of("field", "toParticipantId", "message", "must not be the person who paid");
+            case SETTLEMENT_NOTE -> Map.of("field", "note", "message",
+                    "must be at most " + ExpenseLimits.MAX_SETTLEMENT_NOTE + " allowed characters");
         };
     }
 

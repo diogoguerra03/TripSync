@@ -32,19 +32,24 @@ public class FinanceService {
     private final TripFinances finances;
     private final ExpenseStore store;
     private final ExpenseRepository expenses;
+    private final SettlementStore settlements;
+    private final SettlementRepository settlementRecords;
     private final TripParticipantRepository participants;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
     private final TransactionTemplate snapshot;
 
     FinanceService(TripParticipation participation, TripOwnership ownership, TripFinances finances,
-            ExpenseStore store, ExpenseRepository expenses, TripParticipantRepository participants,
+            ExpenseStore store, ExpenseRepository expenses, SettlementStore settlements,
+            SettlementRepository settlementRecords, TripParticipantRepository participants,
             ObjectMapper json, PlatformTransactionManager transactions) {
         this.participation = participation;
         this.ownership = ownership;
         this.finances = finances;
         this.store = store;
         this.expenses = expenses;
+        this.settlements = settlements;
+        this.settlementRecords = settlementRecords;
         this.participants = participants;
         this.json = json;
         this.writes = Transactions.writes(transactions);
@@ -58,9 +63,10 @@ public class FinanceService {
     }
 
     /**
-     * Currency and budget, always both. Under the trip lock, which every expense write takes too, so a first
-     * expense and a currency change cannot both happen. The currency is locked once any expense exists, deleted
-     * ones included; participants alone do not lock it. The answer is the summary as it is under the lock.
+     * Currency and budget, always both. Under the trip lock, which every financial write takes too, so a first
+     * record and a currency change cannot both happen. The currency is locked once any expense or settlement
+     * exists, deleted ones included; participants alone do not lock it. The answer is the summary as it is under
+     * the lock.
      */
     FinanceResponses.Summary changeSettings(Jwt jwt, UUID tripId, byte[] body) {
         UUID caller = TripService.subject(jwt);
@@ -69,7 +75,7 @@ public class FinanceService {
         return writes.execute(status -> {
             TripFinances.State trip = finances.lockAsOwner(caller, tripId);
             boolean currencyChanges = !wanted.currency().name().equals(trip.currency());
-            if (currencyChanges && expenses.countRecords(tripId) > 0) {
+            if (currencyChanges && hasRecords(tripId)) {
                 throw ExpenseProblems.currencyLocked();
             }
             if (currencyChanges || !Objects.equals(wanted.budgetMinor(), trip.budgetMinor())) {
@@ -106,6 +112,11 @@ public class FinanceService {
         });
     }
 
+    /** Whether anything financial was ever recorded, deleted or not. */
+    private boolean hasRecords(UUID tripId) {
+        return expenses.countRecords(tripId) > 0 || settlementRecords.countRecords(tripId) > 0;
+    }
+
     /** Participant id by account. */
     private static Map<UUID, UUID> identities(List<TripParticipantRepository.Person> people) {
         Map<UUID, UUID> byUser = new HashMap<>();
@@ -119,16 +130,17 @@ public class FinanceService {
      * financial and membership write takes).
      */
     private FinanceResponses.Summary summarize(UUID caller, UUID tripId, TripFinances.State trip) {
-        boolean locked = expenses.countRecords(tripId) > 0;
+        boolean locked = hasRecords(tripId);
         List<TripFinances.Member> members = finances.members(caller, tripId);
         List<TripParticipantRepository.Person> people = participants.people(tripId);
         List<Balances.Expense> ledger = store.ledger(tripId);
+        List<Balances.Settlement> payments = settlements.payments(tripId);
         Map<String, Long> byCategory = expenses.categoryTotals(tripId).stream().collect(Collectors.toMap(
                 ExpenseRepository.CategoryRow::getCategory, ExpenseRepository.CategoryRow::getAmountMinor));
 
         // Fails (500) rather than answer if the records do not add up to zero.
         Map<UUID, Balances.Balance> balances = Balances.of(
-                people.stream().map(TripParticipantRepository.Person::getParticipantId).toList(), ledger, List.of());
+                people.stream().map(TripParticipantRepository.Person::getParticipantId).toList(), ledger, payments);
         long spent = Balances.totalSpent(ledger);
 
         Map<UUID, TripParticipantRepository.Person> byUser = people.stream().filter(p -> p.getUserId() != null)
@@ -155,6 +167,7 @@ public class FinanceService {
         Long remaining = trip.budgetMinor() == null ? null : Math.subtractExact(trip.budgetMinor(), spent);
         return new FinanceResponses.Summary(currency.name(), currency.minorUnitDigits(), locked, trip.owner(),
                 trip.budgetMinor(), remaining, remaining != null && remaining < 0, spent, ledger.size(),
+                payments.size(),
                 shown.stream().filter(p -> caller.equals(p.userId())).findFirst().orElseThrow(), List.copyOf(shown),
                 SuggestedTransfers.of(net).stream()
                         .map(t -> new FinanceResponses.Transfer(t.fromId(), t.toId(), t.amountMinor()))
@@ -168,6 +181,6 @@ public class FinanceService {
     private static FinanceResponses.Person person(UUID participantId, UUID userId, String name, boolean current,
             Balances.Balance balance) {
         return new FinanceResponses.Person(participantId, userId, name, current, balance.paid(), balance.owed(),
-                balance.net());
+                balance.net(), balance.sent(), balance.received());
     }
 }
