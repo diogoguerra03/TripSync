@@ -30,6 +30,11 @@ public class TripAccess {
         return new TripMembership(tripId, userId, role);
     }
 
+    /** Whether the user is a current member; refuses nothing, for a caller already authorized for the trip. */
+    boolean isMember(UUID userId, UUID tripId) {
+        return members.findRole(tripId, userId).isPresent();
+    }
+
     /**
      * @throws TripNotFoundException the user is not a member (or the trip does not exist)
      * @throws TripForbiddenException the user is a member but not the OWNER

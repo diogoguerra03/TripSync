@@ -35,6 +35,14 @@ public final class PathIds {
         return parse(id, "Invalid activity id.");
     }
 
+    public static UUID checklistId(String id) {
+        return parse(id, "Invalid checklist id.");
+    }
+
+    public static UUID checklistItemId(String id) {
+        return parse(id, "Invalid item id.");
+    }
+
     public static UUID expenseId(String id) {
         return parse(id, "Invalid expense id.");
     }
