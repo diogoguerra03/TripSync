@@ -660,7 +660,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 7 — Despesas e orçamento (7.1 a 7.6 aprovadas; 7.7B implementada, à espera de aprovação)
+### Fase 7 — Despesas e orçamento (fechada para desenvolvimento; bloqueios de publicação em aberto, secção 15)
 
 O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por confirmar pelo utilizador.
 
@@ -686,7 +686,7 @@ O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por co
 | 7.4 | UI: separador Expenses, lista, adicionar/editar, saldos, escolha da moeda (aprovada) |
 | 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar (aprovada) |
 | 7.6 | UI de orçamento e estatísticas (aprovada) |
-| 7.7 | Fiabilidade financeira (7.7A aprovada), integração, QA e documentação (7.7B implementada, V14, à espera de aprovação) |
+| 7.7 | Fiabilidade financeira (7.7A aprovada), integração, QA e documentação (7.7B aprovada para fecho do desenvolvimento, V14) |
 
 **7.2 — Domínio e persistência**
 
@@ -783,7 +783,7 @@ A 7.5 foi aprovada técnica e visualmente. Só frontend: sem alterações no bac
 - **Validação:** frontend 106 suites, 2607 testes (2527 no ambiente React Native, 80 DOM na Web); typecheck, lint e export Web sem erros; formatação sem problemas nos ficheiros alterados (6 ficheiros não alterados falham só por fins de linha CRLF na cópia local). Backend inalterado e não executado (3065 offline, 3876 com PostgreSQL 18.1). Chrome sem interface com **API simulada**, 320 a 1920 px e janelas baixas. **Aprovada visualmente (incluindo o polimento do diálogo do orçamento). Mostrados pelo utilizador na aplicação: os estados do orçamento, as estatísticas e a apresentação em largura de telemóvel; mais nada é dado como validado manualmente. Nativo, Firefox, Safari e leitores de ecrã por validar.**
 - **Limitações:** a corrida de definições acima; percentagens arredondadas podem não somar 100%; a escolha Everyone/My share não fica no endereço; sem orçamentos por categoria ou pessoa, previsões nem exportação. A fiabilidade da criação por confirmar (incluindo recarregar e a ordem de pedidos atrasados) continua por rever na 7.7.
 
-**7.7A — Revisão da fiabilidade financeira (aprovada, com emendas)** e **7.7B — Integração e QA (implementada; à espera de aprovação)**
+**7.7A — Revisão da fiabilidade financeira (aprovada, com emendas)** e **7.7B — Integração e QA (aprovada para fecho do desenvolvimento)**
 
 Contratos, comportamento e medições no README, secção "Expenses".
 
@@ -796,6 +796,29 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Verificação final de segurança (sem alterações ao código de produção):** os gatilhos da V14 não bloqueiam nada por si; a serialização vem do lock da viagem, que as instâncias anteriores também tomam (teste com duas ligações). A elegibilidade de antigos membros continua a ser lida sob o lock. Não há dois pedidos com a mesma chave em curso (lock de mutação), pelo que uma recusa de um primeiro envio não apaga o marcador de outro. Capacidade esgotada: bloqueio de publicação (secção 15, ponto 24). Testes dirigidos: 31 de base de dados e 38 de recuperação no frontend; as suites completas não foram repetidas (só testes acrescentados: 2 no backend, 1 no frontend).
 - **Limitações:** ver o README; sem recuperação noutro dispositivo ou com o armazenamento limpo; duas abas a enviar no mesmo instante passam ambas; sem compressão de respostas (lista de despesas até 4,25 MB), paginação nem medição num telemóvel.
 - **Deploy:** todas as instâncias do backend com V14 antes da UI 7.7B; a UI antiga deixa de conseguir gravar definições até recarregar.
+- **Fecho da Fase 7:** só para desenvolvimento; não é prontidão para publicar. Mantêm-se o bloqueio da capacidade de cancelamentos e os restantes da secção 15. Nada da 7.7B foi validado manualmente.
+
+### Fase 8 — Checklists colaborativas (em curso: 8.1 aprovada; 8.2 implementada, à espera de aprovação)
+
+**8.1 (aprovada):** várias checklists por viagem; qualquer membro faz tudo, exceto apagar uma checklist inteira (dono, ou o criador enquanto for membro); um responsável opcional por item, que tem de ser membro; saída ou remoção desatribui automaticamente; sem datas limite; limites 20 checklists, 100 itens por checklist e 500 por viagem; modelos só na app, sem idempotência na criação.
+
+**Roteiro simplificado**
+
+| Fase | Conteúdo |
+| --- | --- |
+| 8.2 | Persistência e backend (implementada) |
+| 8.3 | UI das checklists e modelos |
+| 8.4 | Integração final e QA |
+
+**8.2 — Persistência e backend**
+
+- **V15** (`create_checklists`), aditiva, V1 a V14 inalteradas: `checklists` e `checklist_items`, com chaves compostas dentro da viagem. O responsável referencia `trip_members` com `ON DELETE SET NULL (assignee_id)` (**PostgreSQL 15 ou superior**); um gatilho sobe a versão do item desatribuído, para uma edição antiga não voltar a atribuir quem regressou (acrescento ao relatório 8.1).
+- **API:** a lista e as dez escritas propostas; contratos no README, secção "Checklists". Escritas sob o lock da viagem em READ COMMITTED; leitura numa só fotografia. `version` só para conteúdo; conclusão e ordem não a mexem.
+- **Acesso:** fachada própria `TripChecklists` (dono e membro), sem alargar `TripParticipation`.
+- **Fora de âmbito:** frontend, notificações, checklists privadas, tempo real, datas limite, arrastar e largar, mover itens entre checklists.
+- **Dívida técnica:** `created_by` e `completed_by` sem cascade (a futura eliminação de contas tem de os abranger); sem paginação (até 500 itens, não medido); criação repetida após resultado incerto pode duplicar.
+- **Validação:** backend 3068 offline e 3937 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; PostgreSQL 17 por verificar. Frontend não alterado nem executado.
+- **Deploy:** backend (V15) antes da UI da 8.3.
 
 ---
 
@@ -1072,7 +1095,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 4. **PostgreSQL 17.** O Docker Compose e o Testcontainers usam `postgres:17-alpine`, mas a validação da 5.9 foi feita em PostgreSQL 18, sem Docker. Correr a suite completa em 17.
 5. **Limite de corpo dos pedidos.** Só as atividades e a criação de convites limitam o corpo. Os restantes (`@RequestBody` em viagens, perfil, username e transferência) não têm limite explícito para um utilizador autenticado; limitar no proxy ou na aplicação. O suporte multipart do Spring continua ligado por omissão, sem nenhum endpoint de upload: um utilizador autenticado pode fazê-lo ler até aos limites por omissão antes do controlador (apontado na revisão, não reproduzido); desligar (`spring.servlet.multipart.enabled`).
 6. **Throttles distribuídos** antes de haver mais de uma instância (hoje contadores em memória, por instância).
-7. **Eliminação de contas e ciclo de vida da conta:** não existe; as FKs para `users` não têm cascade (`trips`, `trip_members`, convites, `activities.created_by`).
+7. **Eliminação de contas e ciclo de vida da conta:** não existe; as FKs para `users` não têm cascade (`trips`, `trip_members`, convites, `activities.created_by`, dados financeiros, lápides da V14, `checklists` e `checklist_items`).
 8. **`users.email` desatualizado** após mudança de email no Supabase (afeta só a verificação `already_member` do dono; ver 4.3B-3).
 9. **Publicação:** não há Dockerfile, deployment nem documentação OpenAPI.
 10. **Geoapify (antes de uso comercial):** a permissão de guardar resultados está nas páginas do produto e não nos termos, e as "limitações" do uso comercial no plano gratuito não estão definidas. Obter confirmação escrita (armazenamento, limitações, estabilidade do `place_id`). GDPR e acordos de tratamento de dados dos fornecedores não foram analisados.
@@ -1142,8 +1165,8 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | Fase | Tema |
 | --- | --- |
 | 6 | Mapas e locais (em curso; ver Fase 6 na secção 6) |
-| 7 | Despesas e orçamento (em curso; ver Fase 7 na secção 6) |
-| 8 | Checklists colaborativas |
+| 7 | Despesas e orçamento (fechada para desenvolvimento; ver Fase 7 na secção 6 e bloqueios na secção 15) |
+| 8 | Checklists colaborativas (em curso; ver Fase 8 na secção 6) |
 | 9 | Reservas e marcações |
 | 10 | Colaboração em tempo real |
 | 10B | Rotas e transportes públicos (proposta, antes do planeamento inteligente) |

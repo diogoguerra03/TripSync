@@ -8,7 +8,8 @@ product plan and roadmap (written in Portuguese).
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
 > activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
 > and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
-> balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere. Drag and drop
+> balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere; it is closed
+> for development, with public-release blockers open (PLAN.md section 15). Drag and drop
 > and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -414,6 +415,51 @@ itinerary activities, walking and driving estimates, public transport lines, sto
 arrival times where supported, route drawing, warnings when travel time is too short, and external navigation links.
 Provider, licensing, coverage and cost need their own evaluation.
 
+## Checklists (Phase 8, in progress: backend only)
+
+Shared checklists of a trip. **No screens yet** (8.3). Roadmap: 8.2 persistence and backend (done, awaiting
+approval); 8.3 checklists UI and templates; 8.4 final integration and QA.
+
+**Rules.** Every current member reads, creates, edits, ticks, assigns, orders and deletes items, and creates, renames
+and orders checklists. Deleting a whole checklist is for the current owner, or its creator while a member (`403`). A
+missing trip and a non-member get the same `404 "Trip not found."` before the body is read. An item may be assigned to
+one current member. Templates will live in the app and arrive as initial items; there is no template table. Creation
+has no client key: after an unclear result, read again and never resend by itself.
+
+**Departure.** Leaving or removal unassigns that person's items through the database (V15), moves those items'
+`version` (so a stale edit is refused and cannot assign them again after they rejoin) and keeps titles, completion and
+order. Rejoining restores nothing.
+
+**Routes** under `/api/v1/trips/{tripId}/checklists`; bodies up to 32 KiB:
+
+| Route | Body | Success |
+| --- | --- | --- |
+| `GET` | | 200 `{items: [checklist]}`, one snapshot, in order |
+| `POST` | `{title, items?: [{title}]}`, at most 50 | 201 + `Location`, the checklist; all or nothing |
+| `PATCH /{listId}` | `{version, title}` | 200 checklist |
+| `DELETE /{listId}` | | 204, with its items |
+| `PUT /order` | `{checklistIds}` | 204 |
+| `POST /{listId}/items` | `{title, assigneeUserId?}` | 201 + `Location`, the item |
+| `PATCH /{listId}/items/{itemId}` | `{version, title?, assigneeUserId?}`, `null` unassigns | 200 item |
+| `PUT /{listId}/items/{itemId}/completion` | `{completed}` | 200 item |
+| `DELETE /{listId}/items/{itemId}` | | 204 |
+| `PUT /{listId}/items/order` | `{itemIds}` | 204 |
+
+- **Checklist:** `{id, title, version, canDelete, items}`. **Item:** `{id, title, assigneeUserId, completed,
+  completedAt, version}`. Names come from the member list.
+- `title` is one line: 1 to 100 characters for a checklist, 1 to 200 for an item.
+- **Versions** belong to content (checklist title; item title and assignee). An unchanged edit with the current version
+  writes nothing. Deletion needs no version and wins over a concurrent edit.
+- **Completion** sets, never toggles: no version, does not move the item's version, and ticking an already completed
+  item keeps who did it first. Of two different calls the last wins.
+- **Ordering** takes exactly the current set (completed items included) or changes nothing; it moves no version. Of two
+  valid orders the last wins.
+- **Limits:** 20 checklists per trip, 100 items per checklist, 500 items per trip.
+- **Errors:** `400` (`errors[{field,message}]`, malformed body, nothing to update); `403`; `404` trip,
+  `checklist_not_found`, `checklist_item_not_found`; `409` `checklist_changed`, `checklist_item_changed`,
+  `checklists_changed`, `checklist_items_changed`, `assignee_not_member`, `checklist_limit_reached`,
+  `checklist_item_limit_reached`.
+
 ## Makefile shortcuts
 
 A root `Makefile` is a single entry point (needs GNU Make and Node.js; works on Windows, Linux and
@@ -532,10 +578,17 @@ After Phase 7.6: frontend 106 suites, 2607 tests (2527 React Native environment,
 typecheck, lint and web export clean; formatting clean in the changed files. The backend was not changed or run.
 Browser checks used a mock API.
 
-After Phase 7.7B (awaiting approval): backend 3067 offline and 3898 with PostgreSQL 18.1 (0 skipped), packaging
+Final Phase 7 baseline (7.7B, approved for development closure): backend 3067 offline and 3898 with PostgreSQL 18.1 (0 skipped), packaging
 verified; frontend 109 suites, 2656 tests (2573 React Native environment, 83 web DOM); typecheck, lint and web export
 clean; formatting clean in the changed files (6 untouched files differ only by line endings). 16 workflow checks in
 headless Chrome against the packaged backend on a throwaway database, with a local token issuer in place of Supabase.
+The final safety check then added 2 database tests and 1 frontend test, run only in targeted suites (31 database, 38
+recovery tests passed); the full suites were not rerun. Closure is not release readiness: cancellation capacity
+exhaustion and the other items in PLAN.md section 15 remain blockers, and manual validation is limited to what is
+listed under "Expenses".
+
+After Phase 8.2 (awaiting approval): backend 3068 offline and 3937 with PostgreSQL 18.1 (0 skipped), packaging
+verified; the frontend was not changed or run.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
@@ -641,6 +694,9 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   frontend (also a cached one) can no longer change currency or budget until reloaded, and may meet
   `similar_settlement` without being able to confirm. A new frontend against an old backend cannot settle uncertain
   submissions.
+- Migration V15 (checklists) is additive: two tables. It needs **PostgreSQL 15 or later** (`ON DELETE SET NULL` of
+  one column). Older instances ignore the tables, and their member removals and trip deletions are handled by the
+  database. Deploy the backend before the checklist screens.
 - Migration V11 (trip cover) is additive. Deploy the backend before a frontend that offers covers.
 - Migration V10 (activity location) is additive. Deploy the backend **before** any frontend that sends `place`: an
   older backend ignores it without an error, and an older instance that changes an address leaves the old location
