@@ -660,7 +660,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 7 — Despesas e orçamento (em curso: 7.1 a 7.4 aprovadas; 7.5 implementada, à espera de aprovação)
+### Fase 7 — Despesas e orçamento (em curso: 7.1 a 7.5 aprovadas; 7.6 implementada, à espera de aprovação)
 
 O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por confirmar pelo utilizador.
 
@@ -684,8 +684,8 @@ O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por co
 | 7.2 | Domínio e persistência: V12, dinheiro, divisões, saldos e sugestões (aprovada) |
 | 7.3 | Backend: despesas, idempotência, permissões, resumo (saldos, sugestões, categorias), moeda e orçamento (aprovada) |
 | 7.4 | UI: separador Expenses, lista, adicionar/editar, saldos, escolha da moeda (aprovada) |
-| 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar (implementada) |
-| 7.6 | UI de orçamento e estatísticas |
+| 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar (aprovada) |
+| 7.6 | UI de orçamento e estatísticas (implementada) |
 | 7.7 | Integração, QA e documentação; rever a fiabilidade da criação por confirmar antes de publicar |
 
 **7.2 — Domínio e persistência**
@@ -754,7 +754,7 @@ A 7.4 foi aprovada tecnicamente. Aprovados visualmente, com capturas da aplicaç
 - **Corrigido na verificação:** um nome muito longo em "Paid by" alargava o diálogo em ecrãs estreitos; as opções passam agora o texto para várias linhas.
 - **Validação:** frontend 102 suites, 2470 testes (2392 no ambiente React Native, 78 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros; Chrome sem interface com **API simulada**, 2, 8 e 50 participantes, 320 a 1920 px. Sem dependências, migrações nem alterações no backend.
 
-**7.5 — Liquidações (implementada; à espera de aprovação)**
+**7.5 — Liquidações (aprovada, técnica e visualmente)**
 
 A 7.4 e o seu polimento foram aprovados tecnicamente. Uma liquidação **regista dinheiro que já mudou de mãos fora do TripSync**: nada é pago, pedido ou confirmado pelo destinatário. Contratos no README, secção "Settlements".
 
@@ -770,6 +770,18 @@ A 7.4 e o seu polimento foram aprovados tecnicamente. Uma liquidação **regista
 - **Validação:** backend 3065 offline e 3876 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; frontend 105 suites, 2548 testes (2470 no ambiente React Native, 78 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros; Chrome sem interface com **API simulada**. **Nada validado manualmente.** PostgreSQL 17 por verificar.
 - **Limitações:** a submissão por confirmar perde-se ao recarregar; o histórico não tem paginação; se as duas partes registarem o mesmo pagamento conta duas vezes (há aviso, não impedimento); sem confirmação do destinatário nem registo de atividade; os avisos usam os saldos do momento em que se perguntou, e podem mudar antes da resposta.
 - **Deploy:** backend (V13) antes da UI da 7.5.
+
+**7.6 — Orçamento e estatísticas (implementada; à espera de aprovação)**
+
+A 7.5 foi aprovada técnica e visualmente. Só frontend: sem alterações no backend, na API, na base de dados (V13) nem nas dependências.
+
+- **Orçamento:** opcional, um para a despesa total do grupo, na moeda da viagem; só o dono define, altera e remove (com confirmação), mesmo com a moeda fixa. Diálogo `/trips/{id}/budget`. No resumo: orçamento, barra, percentagem usada e o que resta ou excede (com ícone e texto, não só cor); a barra para nos 100%. Sem orçamento, o dono vê "Set budget" e os membros não veem nada.
+- **Definições concorrentes:** o endpoint substitui moeda e orçamento juntos e não tem versão. Os diálogos do orçamento e da moeda voltam a ler antes de gravar e não enviam nada se o que estava no ecrã mudou. **Uma alteração entre essa leitura e a escrita ainda é substituída (ganha a última).**
+- **Estatísticas** (`tab=statistics`): despesa por categoria (Everyone, totais do servidor; My share, quotas do próprio somadas da lista, escondidas se os dados não baterem) e por participante (quota atribuída, não o que pagou nem o que deve; antigos membros com quota incluídos). Barras com rótulos, sem biblioteca de gráficos.
+- **Coerência:** o resumo é recusado se o que resta não resultar do orçamento e do total; os totais por categoria entram na comparação entre resumo e lista. Registar ou apagar um pagamento não altera orçamento nem estatísticas.
+- **Revisões independentes** (código e testes): um defeito menor corrigido (um campo intocado mantinha o orçamento antigo depois de este mudar noutro lado) e testes reforçados onde não podiam falhar ou faltavam.
+- **Validação:** frontend 106 suites, 2607 testes (2527 no ambiente React Native, 80 DOM na Web); typecheck, lint e export Web sem erros; formatação sem problemas nos ficheiros alterados (6 ficheiros não alterados falham só por fins de linha CRLF na cópia local). Backend inalterado e não executado (3065 offline, 3876 com PostgreSQL 18.1). Chrome sem interface com **API simulada**, 320 a 1920 px e janelas baixas. **Nada validado manualmente; nativo, Firefox, Safari e leitores de ecrã por validar.**
+- **Limitações:** a corrida de definições acima; percentagens arredondadas podem não somar 100%; a escolha Everyone/My share não fica no endereço; sem orçamentos por categoria ou pessoa, previsões nem exportação. A fiabilidade da criação por confirmar (incluindo recarregar e a ordem de pedidos atrasados) continua por rever na 7.7.
 
 ---
 
@@ -1060,8 +1072,9 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 18. **Firefox, Safari e leitores de ecrã:** sem validação.
 19. **Privacidade e licenças dos fornecedores:** política de privacidade publicada e revisão de privacidade e licenças (Geoapify, OpenFreeMap, Unsplash).
 20. **Dados financeiros (Fase 7):** a revisão de privacidade e a futura eliminação de contas têm de abranger participantes, despesas e liquidações; os convidados não têm gestão nem ligação a contas.
-21. **UI de despesas (7.4):** submissão por confirmar perdida ao recarregar; lista sem paginação nem virtualização; validação nativa e em dispositivos do teclado decimal, calendário e diálogos; o mesmo vale para os diálogos de pagamentos (7.5).
-22. **Fiabilidade financeira, a rever na 7.7 antes de publicar:** a recuperação de uma criação incerta perde-se ao recarregar o browser; e um primeiro pedido atrasado pode chegar depois de um reenvio ter sido recusado, criando uma despesa que a app já deu como não criada. O mesmo se aplica aos pagamentos registados (7.5).
+21. **UI de despesas (7.4):** submissão por confirmar perdida ao recarregar; lista sem paginação nem virtualização; validação nativa e em dispositivos do teclado decimal, calendário e diálogos; o mesmo vale para os diálogos de pagamentos (7.5) e do orçamento (7.6).
+22. **Fiabilidade financeira, a rever na 7.7 antes de publicar:** a recuperação de uma criação incerta perde-se ao recarregar o browser; e um primeiro pedido atrasado pode chegar depois de um reenvio ter sido recusado, criando uma despesa que a app já deu como não criada. O mesmo se aplica aos pagamentos registados (7.5). Na 7.7: cobrir a recuperação depois de recarregar e a ordem de pedidos atrasados.
+23. **Definições financeiras (7.6):** moeda e orçamento são gravados juntos e sem versão; entre a leitura de verificação e a escrita, ganha a última.
 
 ### Melhorias de produto
 

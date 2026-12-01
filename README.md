@@ -8,8 +8,8 @@ product plan and roadmap (written in Portuguese).
 > manual validation on the web. Phase 6 (maps and places) has started: the API can store an optional location per
 > activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
 > and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
-> balances, currency and recording payments made elsewhere; budget and statistics screens are not built. Drag and drop and real invitation email
-> delivery are not implemented. Android and
+> balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere. Drag and drop
+> and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
 ## Stack
@@ -165,9 +165,9 @@ debtor with the largest creditor: deterministic, not always the fewest transfers
 
 ### In the app (7.4)
 
-- A trip section **Expenses** (`?section=expenses`, `&tab=balances`): summary, list by date, details, balances and
-  suggested payments (and, since 7.5, recording payments). Budget management and statistics screens are not built.
-- Dialogs: `/trips/{id}/expenses/new`, `/expenses/{expenseId}`, `/expenses/edit/{expenseId}`, `/currency`.
+- A trip section **Expenses** (`?section=expenses`, `&tab=balances`, `&tab=statistics`): summary, list by date,
+  details, balances and suggested payments (since 7.5, recording payments; since 7.6, budget and statistics).
+- Dialogs: `/trips/{id}/expenses/new`, `/expenses/{expenseId}`, `/expenses/edit/{expenseId}`, `/currency`, `/budget`.
 - Amounts are shown as `€224.58`, `£100.00`, `US$`, `CA$`, `A$`, `R$`, `¥1,500`, `100.00 zł` and `100.00 Kč`; CHF, SEK,
   NOK and DKK keep their code. ISO codes stay in settings, the summary and the amount field.
 - Exact splits show name and amount on one line where there is room (stacked on very narrow screens), with the
@@ -298,7 +298,33 @@ separately from a pending expense; **a reload forgets it**).
 **Warnings:** leaving, removing a member and deleting a trip read the balances first (at most 3 s) and say what stays or
 is lost. If they cannot be read the confirmation says so; the action is never blocked.
 
-Roadmap: 7.6 budget and statistics UI; 7.7 integration and QA.
+### Budget and statistics (7.6)
+
+No backend, API or database change; it uses the summary, the expense list and `PUT /finance/settings` above.
+
+**Budget.** One optional budget for the whole group's spending, in the trip's currency. Only the current owner sets,
+changes or removes it (`/trips/{id}/budget`), also after the currency is locked. It is typed like any amount: whole
+minor units from 1 to 99,999,999,999, never rounded. The expense summary shows the budget, a progress bar, the
+percentage used and what is left or over; the bar stops at full while the text keeps the real percentage. Without a
+budget the owner sees **Set budget** and members see nothing. Recorded payments never count. A summary whose
+`budgetRemainingMinor` or `overBudget` does not follow from the budget and total is treated as unreadable.
+
+**Concurrent settings.** The endpoint replaces currency and budget together and has no version. Before writing, both
+the budget and the currency dialog read the settings again and send nothing if they differ from what was on screen.
+**A change landing between that read and the write is still overwritten (last write wins).**
+
+**Statistics** (`?section=expenses&tab=statistics`):
+
+- Spending by category, largest first, as labelled bars. **Everyone** uses the server's category totals. **My share**
+  adds the viewer's allocated shares from the expense list, whoever paid; it is not shown when the list and summary
+  disagree.
+- Spending by participant: each person's allocated share (`shareMinor`) of the total, not what they paid or owe.
+  Former members with a share and current members without one are listed.
+- Percentages are rounded to one decimal each and need not add up to exactly 100%.
+
+Headless Chrome with a mock API only; not validated in the real application or on devices.
+
+Roadmap: 7.7 integration and QA.
 
 **Proposed, not implemented: routing and public transport** (before smart travel planning): directions between
 itinerary activities, walking and driving estimates, public transport lines, stops and connections, departure and
@@ -415,10 +441,14 @@ verified; the frontend was not changed or run.
 After Phase 7.4 and its visual polish: frontend 102 suites, 2470 tests (2392 React Native environment, 78 web DOM);
 typecheck, lint, formatting (ignoring line endings) and web export clean. The backend was not changed or run.
 
-After Phase 7.5 (awaiting approval): backend 3065 offline and 3876 with PostgreSQL 18.1 (0 skipped),
+After Phase 7.5: backend 3065 offline and 3876 with PostgreSQL 18.1 (0 skipped),
 packaging verified; frontend 105 suites, 2548 tests (2470 React Native environment, 78 web DOM);
 typecheck, lint, formatting (ignoring line endings) and web export clean. Browser checks used a mock API; settlements
 have not been tried by hand.
+
+After Phase 7.6 (awaiting approval): frontend 106 suites, 2607 tests (2527 React Native environment, 80 web DOM);
+typecheck, lint and web export clean; formatting clean in the changed files. The backend was not changed or run.
+Browser checks used a mock API; budget and statistics have not been tried by hand.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
