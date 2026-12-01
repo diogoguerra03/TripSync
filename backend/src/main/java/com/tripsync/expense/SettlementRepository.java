@@ -1,5 +1,6 @@
 package com.tripsync.expense;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +34,13 @@ interface SettlementRepository extends Repository<Settlement, UUID> {
     @Query("select s from Settlement s where s.tripId = :tripId and s.deletedAt is null "
             + "order by s.date desc, s.createdAt desc, s.id")
     List<Settlement> live(@Param("tripId") UUID tripId);
+
+    /** The live payments between the same two, of the same amount, dated within the two days given. */
+    @Query("select s.id from Settlement s where s.tripId = :tripId and s.deletedAt is null "
+            + "and s.fromId = :fromId and s.toId = :toId and s.amountMinor = :amount "
+            + "and s.date between :first and :last order by s.date, s.id")
+    List<UUID> similar(@Param("tripId") UUID tripId, @Param("fromId") UUID fromId, @Param("toId") UUID toId,
+            @Param("amount") long amount, @Param("first") LocalDate first, @Param("last") LocalDate last);
 
     /** @return 1, or 0 if there is no such live settlement in this trip */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

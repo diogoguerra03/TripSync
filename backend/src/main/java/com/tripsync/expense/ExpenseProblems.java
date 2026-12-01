@@ -3,6 +3,7 @@ package com.tripsync.expense;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
@@ -78,6 +79,27 @@ final class ExpenseProblems {
 
     static ErrorResponseException settlementLimit() {
         return conflict("settlement_limit_reached", "This trip has reached its limit of recorded payments.");
+    }
+
+    /** The key was cancelled: nothing was or ever will be created with it. */
+    static ErrorResponseException creationCancelled() {
+        return conflict("creation_cancelled", "This submission was cancelled and cannot be recorded.");
+    }
+
+    static ErrorResponseException cancellationLimit() {
+        return conflict("cancellation_limit_reached", "This trip has reached your limit of cancelled submissions.");
+    }
+
+    static ErrorResponseException settingsChanged() {
+        return conflict("settings_changed", "The currency or budget was changed in the meantime.");
+    }
+
+    /** @param ids the live payments like this one that were not confirmed */
+    static ErrorResponseException similarSettlement(List<UUID> ids) {
+        ErrorResponseException problem = conflict("similar_settlement",
+                "A similar payment is already recorded. Confirm it if the money was paid again.");
+        problem.getBody().setProperty("similarIds", ids);
+        return problem;
     }
 
     /** @param unprepared current members that would have needed a new identity */

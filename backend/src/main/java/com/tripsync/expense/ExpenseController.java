@@ -25,7 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
  *                                                     payerParticipantId, splitMethod, shares, notes
  * PUT    /api/v1/trips/{tripId}/expenses/{expenseId}  200. the whole expense (without clientKey) and "version"
  * DELETE /api/v1/trips/{tripId}/expenses/{expenseId}  204
+ * POST   /api/v1/trips/{tripId}/expenses/cancellations  {clientKey} -> 200 {outcome: RECORDED|DELETED|CANCELLED,
+ *                                                     id} | 409 cancellation_limit_reached
  * </pre>
+ *
+ * POST with a cancelled client key is 409 creation_cancelled.
  *
  * Every route: 404 "Trip not found." for a missing trip and for a non-member alike; 400 for a bad id, a malformed
  * or oversized (32 KiB) body or invalid values ({@code errors:[{field,message}]}).
@@ -35,9 +39,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class ExpenseController {
 
     private final ExpenseService service;
+    private final CancellationService cancellations;
 
-    public ExpenseController(ExpenseService service) {
+    public ExpenseController(ExpenseService service, CancellationService cancellations) {
         this.service = service;
+        this.cancellations = cancellations;
+    }
+
+    /** Settles a creation of unknown outcome; see {@link CancellationService}. */
+    @PostMapping("/cancellations")
+    CancellationResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
+            HttpServletRequest request) {
+        return cancellations.cancel(jwt, PathIds.tripId(tripId), CreationKind.EXPENSE, ExpenseRequests.body(request));
     }
 
     @GetMapping

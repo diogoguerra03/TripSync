@@ -103,8 +103,8 @@ class SettlementApiTest extends ExpenseApiSupport {
     @Test
     void theOwnerRecordsBetweenAnyTwoAndAMemberOnlyWhatTheyPaidOrReceived() throws Exception {
         assertThat(statusOf(pay(owner, payment(5, ana, bob)))).as("owner, two others").isEqualTo(201);
-        assertThat(statusOf(pay(ana, payment(5, ana, bob)))).as("sender").isEqualTo(201);
-        assertThat(statusOf(pay(bob, payment(5, ana, bob)))).as("recipient").isEqualTo(201);
+        assertThat(statusOf(pay(ana, payment(6, ana, bob)))).as("sender").isEqualTo(201);
+        assertThat(statusOf(pay(bob, payment(7, ana, bob)))).as("recipient").isEqualTo(201);
         assertThat(statusOf(pay(ana, payment(5, owner, bob)))).as("neither").isEqualTo(403);
         assertThat(records()).hasSize(3);
     }
@@ -364,8 +364,11 @@ class SettlementApiTest extends ExpenseApiSupport {
             other.put(change.getKey(), change.getValue());
             assertThat(outcome(pay(ana, other))).as(change.getKey()).isEqualTo("409 duplicate_key_mismatch");
         }
-        // The key is the creator's: somebody else's equal value is another payment.
-        assertThat(statusOf(pay(bob, body))).isEqualTo(201);
+        // The key is the creator's: somebody else's equal value is another payment, once confirmed.
+        assertThat(outcome(pay(bob, body))).isEqualTo("409 similar_settlement");
+        var confirmed = new LinkedHashMap<>(body);
+        confirmed.put("confirmedSimilarIds", List.of(id.toString()));
+        assertThat(statusOf(pay(bob, confirmed))).isEqualTo(201);
 
         assertThat(statusOf(unpay(ana, id))).isEqualTo(204);
         assertThat(outcome(pay(ana, body))).isEqualTo("404 settlement_not_found");
@@ -410,14 +413,14 @@ class SettlementApiTest extends ExpenseApiSupport {
         var body = payment(1, owner, ana);
         paid(owner, body);
         seedPayments(ExpenseLimits.MAX_LIVE_SETTLEMENTS - 2, false);
-        assertThat(statusOf(pay(owner, payment(1, owner, ana)))).as("the thousandth").isEqualTo(201);
-        assertThat(outcome(pay(owner, payment(1, owner, ana)))).isEqualTo("409 settlement_limit_reached");
+        assertThat(statusOf(pay(owner, payment(2, owner, ana)))).as("the thousandth").isEqualTo(201);
+        assertThat(outcome(pay(owner, payment(3, owner, ana)))).isEqualTo("409 settlement_limit_reached");
         assertThat(statusOf(pay(owner, body))).isEqualTo(200);
 
         jdbc.update("UPDATE settlements SET deleted_at = now(), deleted_by = ? WHERE trip_id = ?", owner, trip);
         seedPayments(ExpenseLimits.MAX_SETTLEMENT_RECORDS - ExpenseLimits.MAX_LIVE_SETTLEMENTS - 1, true);
-        assertThat(statusOf(pay(owner, payment(1, owner, ana)))).as("the last record").isEqualTo(201);
-        assertThat(outcome(pay(owner, payment(1, owner, ana)))).isEqualTo("409 settlement_limit_reached");
+        assertThat(statusOf(pay(owner, payment(4, owner, ana)))).as("the last record").isEqualTo(201);
+        assertThat(outcome(pay(owner, payment(5, owner, ana)))).isEqualTo("409 settlement_limit_reached");
         assertThat(count("settlements WHERE trip_id = ?")).isEqualTo(ExpenseLimits.MAX_SETTLEMENT_RECORDS);
     }
 

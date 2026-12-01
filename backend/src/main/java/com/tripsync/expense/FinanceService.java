@@ -67,6 +67,10 @@ public class FinanceService {
      * record and a currency change cannot both happen. The currency is locked once any expense or settlement
      * exists, deleted ones included; participants alone do not lock it. The answer is the summary as it is under
      * the lock.
+     *
+     * <p>The caller says what it saw. Asking for what is already stored succeeds whatever that was, so a repeated
+     * request is harmless; otherwise a stored currency or budget other than the expected one is refused
+     * ({@code settings_changed}) and nothing is written.
      */
     FinanceResponses.Summary changeSettings(Jwt jwt, UUID tripId, byte[] body) {
         UUID caller = TripService.subject(jwt);
@@ -75,10 +79,14 @@ public class FinanceService {
         return writes.execute(status -> {
             TripFinances.State trip = finances.lockAsOwner(caller, tripId);
             boolean currencyChanges = !wanted.currency().name().equals(trip.currency());
-            if (currencyChanges && hasRecords(tripId)) {
-                throw ExpenseProblems.currencyLocked();
-            }
             if (currencyChanges || !Objects.equals(wanted.budgetMinor(), trip.budgetMinor())) {
+                if (!wanted.expectedCurrency().name().equals(trip.currency())
+                        || !Objects.equals(wanted.expectedBudgetMinor(), trip.budgetMinor())) {
+                    throw ExpenseProblems.settingsChanged();
+                }
+                if (currencyChanges && hasRecords(tripId)) {
+                    throw ExpenseProblems.currencyLocked();
+                }
                 finances.changeSettings(caller, tripId, wanted.currency().name(), wanted.budgetMinor());
             }
             return summarize(caller, tripId, finances.read(caller, tripId));

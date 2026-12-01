@@ -37,18 +37,20 @@ public class ExpenseService {
     private final ExpenseStore store;
     private final ExpenseRepository expenses;
     private final TripParticipantRepository participants;
+    private final CancellationRepository cancellations;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
     private final TransactionTemplate snapshot;
 
     ExpenseService(TripParticipation participation, TripFinances finances, ExpenseStore store,
-            ExpenseRepository expenses, TripParticipantRepository participants, ObjectMapper json,
-            PlatformTransactionManager transactions) {
+            ExpenseRepository expenses, TripParticipantRepository participants,
+            CancellationRepository cancellations, ObjectMapper json, PlatformTransactionManager transactions) {
         this.participation = participation;
         this.finances = finances;
         this.store = store;
         this.expenses = expenses;
         this.participants = participants;
+        this.cancellations = cancellations;
         this.json = json;
         this.writes = Transactions.writes(transactions);
         this.snapshot = Transactions.snapshot(transactions);
@@ -93,6 +95,9 @@ public class ExpenseService {
                         throw ExpenseProblems.notFound(); // never created again with this key
                     }
                     return new Created(false, response(known, true)); // the caller created it
+                }
+                if (cancellations.exists(tripId, caller, CreationKind.EXPENSE.name(), request.clientKey())) {
+                    throw ExpenseProblems.creationCancelled();
                 }
                 if (!draft.currency().name().equals(trip.currency())) {
                     throw ExpenseProblems.currencyChanged();

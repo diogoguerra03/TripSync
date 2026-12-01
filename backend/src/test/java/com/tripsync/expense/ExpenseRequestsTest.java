@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -146,16 +147,49 @@ class ExpenseRequestsTest {
 
     @Test
     void settingsAlwaysSayBothTheCurrencyAndTheBudget() {
-        var settings = ExpenseRequests.settings(JSON, bytes("{\"currency\":\"JPY\",\"budgetMinor\":null}"));
+        String seen = ",\"expected\":{\"currency\":\"EUR\",\"budgetMinor\":7}}";
+        var settings = ExpenseRequests.settings(JSON, bytes("{\"currency\":\"JPY\",\"budgetMinor\":null" + seen));
         assertThat(settings.currency()).isEqualTo(TripCurrency.JPY);
         assertThat(settings.budgetMinor()).isNull();
+        assertThat(settings.expectedCurrency()).isEqualTo(TripCurrency.EUR);
+        assertThat(settings.expectedBudgetMinor()).isEqualTo(7L);
         for (String body : List.of("{\"currency\":\"EUR\"}", "{\"currency\":\"EUR\",\"budgetMinor\":0}",
                 "{\"currency\":\"EUR\",\"budgetMinor\":1.5}", "{\"currency\":\"EUR\",\"budgetMinor\":\"5\"}",
                 "{\"currency\":\"EUR\",\"budgetMinor\":100000000000}")) {
-            assertThat(fields(() -> ExpenseRequests.settings(JSON, bytes(body)))).as(body)
+            String whole = body.substring(0, body.length() - 1) + seen;
+            assertThat(fields(() -> ExpenseRequests.settings(JSON, bytes(whole)))).as(body)
                     .containsExactly("budgetMinor");
         }
-        assertThat(fields(() -> ExpenseRequests.settings(JSON, bytes("{\"budgetMinor\":5}"))))
+        assertThat(fields(() -> ExpenseRequests.settings(JSON, bytes("{\"budgetMinor\":5" + seen))))
                 .containsExactly("currency");
+        String wanted = "{\"currency\":\"EUR\",\"budgetMinor\":5";
+        for (String missing : List.of("}", ",\"expected\":null}", ",\"expected\":\"EUR\"}")) {
+            assertThat(fields(() -> ExpenseRequests.settings(JSON, bytes(wanted + missing)))).as(missing)
+                    .containsExactly("expected");
+        }
+        assertThat(fields(() -> ExpenseRequests.settings(JSON, bytes(wanted + ",\"expected\":{}}"))))
+                .containsExactlyInAnyOrder("expected.budgetMinor", "expected.currency");
+    }
+
+    @Test
+    void confirmedSimilarPaymentsAreOptionalIdsAndNotPartOfThePayment() {
+        String body = "{\"clientKey\":\"" + UUID.randomUUID() + "\",\"currency\":\"EUR\",\"fromParticipantId\":\""
+                + UUID.randomUUID() + "\",\"toParticipantId\":\"" + UUID.randomUUID()
+                + "\",\"amountMinor\":5,\"date\":\"2027-05-02\"";
+        var absent = ExpenseRequests.settlement(JSON, bytes(body + "}"));
+        UUID seen = UUID.randomUUID();
+        var named = ExpenseRequests.settlement(JSON, bytes(body + ",\"confirmedSimilarIds\":[\"" + seen + "\"]}"));
+
+        assertThat(absent.confirmedSimilar()).isEmpty();
+        assertThat(ExpenseRequests.settlement(JSON, bytes(body + ",\"confirmedSimilarIds\":null}")).confirmedSimilar())
+                .isEmpty();
+        assertThat(named.confirmedSimilar()).containsExactly(seen);
+        assertThat(named.draft().fingerprint()).isEqualTo(absent.draft().fingerprint());
+        String many = "[" + String.join(",", java.util.Collections.nCopies(501, "\"" + seen + "\"")) + "]";
+        for (String wrong : List.of("\"x\"", "[\"x\"]", "[1]", "[null]", many)) {
+            assertThat(fields(() -> ExpenseRequests.settlement(JSON,
+                    bytes(body + ",\"confirmedSimilarIds\":" + wrong + "}")))).as(wrong)
+                    .allMatch(field -> field.startsWith("confirmedSimilarIds"));
+        }
     }
 }

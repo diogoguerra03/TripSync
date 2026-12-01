@@ -26,6 +26,11 @@ final class ExpenseLimits {
     /** Everyone who ever got a financial identity in the trip. */
     static final int MAX_PARTICIPANTS = 500;
 
+    /** Cancelled creations per trip, account and kind; freed only with the trip. */
+    static final int MAX_CANCELLATIONS = 500;
+    /** Similar payments one recording can confirm. */
+    static final int MAX_CONFIRMED_SIMILAR = 500;
+
     static final int MAX_DESCRIPTION = 100;
     static final int MAX_NOTES = 500;
     static final int MAX_SETTLEMENT_NOTE = 200;

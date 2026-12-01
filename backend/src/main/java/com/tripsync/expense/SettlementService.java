@@ -5,9 +5,11 @@ import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -36,19 +38,21 @@ public class SettlementService {
     private final SettlementRepository settlements;
     private final ExpenseStore expenses;
     private final TripParticipantRepository participants;
+    private final CancellationRepository cancellations;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
     private final TransactionTemplate snapshot;
 
     SettlementService(TripParticipation participation, TripFinances finances, SettlementStore store,
             SettlementRepository settlements, ExpenseStore expenses, TripParticipantRepository participants,
-            ObjectMapper json, PlatformTransactionManager transactions) {
+            CancellationRepository cancellations, ObjectMapper json, PlatformTransactionManager transactions) {
         this.participation = participation;
         this.finances = finances;
         this.store = store;
         this.settlements = settlements;
         this.expenses = expenses;
         this.participants = participants;
+        this.cancellations = cancellations;
         this.json = json;
         this.writes = Transactions.writes(transactions);
         this.snapshot = Transactions.snapshot(transactions);
@@ -69,7 +73,8 @@ public class SettlementService {
     /**
      * Records a payment, or answers the replay of a recording. Under the lock the client key is looked up FIRST: a
      * replay of what was already carried out succeeds even if its people have left or settled since, the caller's
-     * role changed or the trip is now full. Then, for a new one: currency, permission, who is named, capacity.
+     * role changed or the trip is now full. Then, for a new one: not cancelled, currency, permission, who is named,
+     * similar records, capacity.
      */
     Created create(Jwt jwt, UUID tripId, byte[] body) {
         UUID caller = TripService.subject(jwt);
@@ -89,6 +94,9 @@ public class SettlementService {
                     }
                     return new Created(false, SettlementResponse.of(known, true)); // the caller created it
                 }
+                if (cancellations.exists(tripId, caller, CreationKind.SETTLEMENT.name(), request.clientKey())) {
+                    throw ExpenseProblems.creationCancelled();
+                }
                 if (!draft.currency().name().equals(trip.currency())) {
                     throw ExpenseProblems.currencyChanged();
                 }
@@ -99,6 +107,7 @@ public class SettlementService {
                     }
                 }
                 requireEligible(tripId, draft);
+                requireConfirmed(tripId, draft, request.confirmedSimilar());
                 Settlement saved = store.create(tripId, caller, request.clientKey(), draft);
                 return new Created(true,
                         SettlementResponse.of(settlements.find(tripId, saved.getId()).orElseThrow(), true));
@@ -125,6 +134,21 @@ public class SettlementService {
         });
     }
 
+    /**
+     * The same two, the same amount and dates at most a day apart may be the same money recorded twice, often by the
+     * other person. It is recorded only if the caller names every such live record. Read under the trip lock, so one
+     * added meanwhile is seen. Different amounts, or dates further apart, are not noticed.
+     */
+    private void requireConfirmed(UUID tripId, SettlementDraft draft, Set<UUID> confirmed) {
+        List<UUID> unconfirmed = settlements.similar(tripId, draft.fromId(), draft.toId(), draft.amountMinor(),
+                        draft.date().minusDays(1), draft.date().plusDays(1)).stream()
+                .filter(id -> !confirmed.contains(id))
+                .toList();
+        if (!unconfirmed.isEmpty()) {
+            throw ExpenseProblems.similarSettlement(unconfirmed);
+        }
+    }
+
     /** The account's participant id in the trip, or null when it has none. */
     private UUID identity(UUID tripId, UUID userId) {
         return participants.findByUser(tripId, userId).map(TripParticipant::getId).orElse(null);
@@ -146,12 +170,17 @@ public class SettlementService {
         if (!people.containsKey(draft.fromId()) || !people.containsKey(draft.toId())) {
             throw ExpenseProblems.paymentNotEligible();
         }
+        List<UUID> former = Stream.of(draft.fromId(), draft.toId())
+                .filter(id -> !people.get(id).getCurrentMember())
+                .toList();
+        if (former.isEmpty()) {
+            // The usual case: the whole ledger is not read while everybody waits for the trip lock.
+            return;
+        }
         Map<UUID, Balances.Balance> balances =
                 Balances.of(people.keySet(), expenses.ledger(tripId), store.payments(tripId));
-        for (UUID id : List.of(draft.fromId(), draft.toId())) {
-            if (!people.get(id).getCurrentMember() && balances.get(id).net() == 0) {
-                throw ExpenseProblems.paymentNotEligible();
-            }
+        if (former.stream().anyMatch(id -> balances.get(id).net() == 0)) {
+            throw ExpenseProblems.paymentNotEligible();
         }
     }
 }

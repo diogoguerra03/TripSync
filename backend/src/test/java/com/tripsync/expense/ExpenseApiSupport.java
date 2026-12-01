@@ -159,9 +159,19 @@ abstract class ExpenseApiSupport {
         return json(summaryCall(as));
     }
 
+    /** As a client that has just read the settings: "expected" is what is stored now. */
     ResultActions settings(UUID as, String currency, Long budget) throws Exception {
-        return send(as, put(base() + "/finance/settings"),
-                "{\"currency\":\"" + currency + "\",\"budgetMinor\":" + budget + "}");
+        List<Map<String, Object>> stored = jdbc.queryForList(
+                "SELECT currency, budget_minor FROM trips WHERE id = ?", trip);
+        return settingsSeeing(as, currency, budget,
+                stored.isEmpty() ? "EUR" : (String) stored.get(0).get("currency"),
+                stored.isEmpty() ? null : (Long) stored.get(0).get("budget_minor"));
+    }
+
+    ResultActions settingsSeeing(UUID as, String currency, Long budget, String seenCurrency, Long seenBudget)
+            throws Exception {
+        return send(as, put(base() + "/finance/settings"), "{\"currency\":\"" + currency + "\",\"budgetMinor\":"
+                + budget + ",\"expected\":{\"currency\":\"" + seenCurrency + "\",\"budgetMinor\":" + seenBudget + "}}");
     }
 
     ResultActions list(UUID as) throws Exception {

@@ -5,8 +5,10 @@ import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,14 +44,16 @@ final class ExpenseRequests {
         }
     }
 
-    record Settings(TripCurrency currency, Long budgetMinor) {
+    /** What is wanted, and what the caller saw stored. */
+    record Settings(TripCurrency currency, Long budgetMinor, TripCurrency expectedCurrency, Long expectedBudgetMinor) {
         @Override
         public String toString() {
             return "Settings[redacted]";
         }
     }
 
-    record NewSettlement(UUID clientKey, SettlementDraft draft) {
+    /** {@code confirmedSimilar}: similar records the caller was shown. Not part of the payment or its fingerprint. */
+    record NewSettlement(UUID clientKey, SettlementDraft draft, Set<UUID> confirmedSimilar) {
         @Override
         public String toString() {
             return "NewSettlement[redacted]";
@@ -99,30 +103,80 @@ final class ExpenseRequests {
         Long amount = request.integer(request.root.get("amountMinor"), "amountMinor");
         LocalDate date = request.date();
         String note = request.text("note", false);
+        Set<UUID> confirmed = request.confirmedSimilar();
         request.failIfInvalid();
         try {
-            return new NewSettlement(clientKey, SettlementDraft.of(currency, from, to, amount, date, note));
+            return new NewSettlement(clientKey, SettlementDraft.of(currency, from, to, amount, date, note), confirmed);
         } catch (ExpenseRuleException e) {
             throw ExpenseProblems.invalid(List.of(of(e.rule())));
         }
     }
 
-    /** Both properties are required, so that a budget is never kept by leaving it out; null means no budget. */
+    /**
+     * Currency and budget, and under "expected" the ones the caller saw. Both properties are required in both, so
+     * that a budget is never kept or assumed by leaving it out; null means no budget.
+     */
     static Settings settings(ObjectMapper json, byte[] body) {
         ExpenseRequests request = new ExpenseRequests(object(json, body));
         TripCurrency currency = request.currency();
-        JsonNode value = request.root.get("budgetMinor");
-        Long budget = null;
-        if (value == null) {
-            request.error("budgetMinor", "is required (null for no budget)");
-        } else if (!value.isNull()) {
-            budget = request.integer(value, "budgetMinor");
-            if (budget != null && !ExpenseLimits.isAmount(budget)) {
-                request.error("budgetMinor", "is out of range");
-            }
+        Long budget = request.budget();
+        JsonNode seen = request.root.get("expected");
+        TripCurrency expectedCurrency = null;
+        Long expectedBudget = null;
+        if (seen == null || !seen.isObject()) {
+            request.error("expected", "is required (the currency and budget as last read)");
+        } else {
+            ExpenseRequests expected = new ExpenseRequests(seen);
+            expectedCurrency = expected.currency();
+            expectedBudget = expected.budget();
+            expected.errors.forEach(e -> request.error("expected." + e.get("field"), e.get("message")));
         }
         request.failIfInvalid();
-        return new Settings(currency, budget);
+        return new Settings(currency, budget, expectedCurrency, expectedBudget);
+    }
+
+    /** The client key of a creation to settle. */
+    static UUID cancellation(ObjectMapper json, byte[] body) {
+        ExpenseRequests request = new ExpenseRequests(object(json, body));
+        UUID clientKey = request.id(request.root.get("clientKey"), "clientKey");
+        request.failIfInvalid();
+        return clientKey;
+    }
+
+    private Long budget() {
+        JsonNode value = root.get("budgetMinor");
+        if (value == null) {
+            error("budgetMinor", "is required (null for no budget)");
+            return null;
+        }
+        if (value.isNull()) {
+            return null;
+        }
+        Long budget = integer(value, "budgetMinor");
+        if (budget != null && !ExpenseLimits.isAmount(budget)) {
+            error("budgetMinor", "is out of range");
+        }
+        return budget;
+    }
+
+    /** Absent or null means none was confirmed. */
+    private Set<UUID> confirmedSimilar() {
+        JsonNode value = root.get("confirmedSimilarIds");
+        if (value == null || value.isNull()) {
+            return Set.of();
+        }
+        if (!value.isArray() || value.size() > ExpenseLimits.MAX_CONFIRMED_SIMILAR) {
+            error("confirmedSimilarIds", "must be a list of at most " + ExpenseLimits.MAX_CONFIRMED_SIMILAR + " ids");
+            return Set.of();
+        }
+        Set<UUID> ids = new HashSet<>();
+        for (int i = 0; i < value.size(); i++) {
+            UUID id = id(value.get(i), "confirmedSimilarIds[" + i + "]");
+            if (id != null) {
+                ids.add(id);
+            }
+        }
+        return ids;
     }
 
     /** Reads every field, reports all that is wrong, then applies the domain rules. */

@@ -450,7 +450,7 @@ class ExpenseApiTest extends ExpenseApiSupport {
             assertThat(json(oversized).get("detail").asString()).isEqualTo("Malformed request body.");
         }
         ResultActions settings = send(owner, put(base() + "/finance/settings"), "{\"currency\":\"EUR\"}");
-        assertThat(strings(json(settings).get("errors"), "field")).containsExactly("budgetMinor");
+        assertThat(strings(json(settings).get("errors"), "field")).containsExactly("budgetMinor", "expected");
         assertThat(records()).isEqualTo(before);
         assertThat(jdbc.queryForObject("SELECT budget_minor FROM trips WHERE id = ?", Long.class, trip)).isNull();
     }

@@ -21,7 +21,9 @@ import org.springframework.web.bind.annotation.RestController;
  * GET    /api/v1/trips/{tripId}/settlements                 200 {items}: all live ones (at most 1000)
  * POST   /api/v1/trips/{tripId}/settlements                 201 + Location, or 200 for a replay. body: clientKey,
  *                                                           currency, fromParticipantId, toParticipantId,
- *                                                           amountMinor, date, note (optional)
+ *                                                           amountMinor, date, note (optional),
+ *                                                           confirmedSimilarIds (optional) | 409 similar_settlement
+ * POST   /api/v1/trips/{tripId}/settlements/cancellations   {clientKey}, as for expenses
  * DELETE /api/v1/trips/{tripId}/settlements/{settlementId}  204
  * </pre>
  *
@@ -32,9 +34,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class SettlementController {
 
     private final SettlementService service;
+    private final CancellationService cancellations;
 
-    public SettlementController(SettlementService service) {
+    public SettlementController(SettlementService service, CancellationService cancellations) {
         this.service = service;
+        this.cancellations = cancellations;
+    }
+
+    /** Settles a creation of unknown outcome; see {@link CancellationService}. */
+    @PostMapping("/cancellations")
+    CancellationResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
+            HttpServletRequest request) {
+        return cancellations.cancel(jwt, PathIds.tripId(tripId), CreationKind.SETTLEMENT, ExpenseRequests.body(request));
     }
 
     @GetMapping
