@@ -149,7 +149,7 @@ means the app is ready for public release. The later phases are
 | 11    | Smart travel planning     |
 | 12    | Production and launch     |
 
-## Expenses (Phase 7, in progress)
+## Expenses (Phase 7)
 
 Approved: one currency per trip (EUR, USD, GBP, CHF, SEK, NOK, DKK, PLN, CZK, CAD, AUD, BRL or JPY), fixed once any
 expense exists (deleted ones included); one payer; equal or exact splits (no percentages yet); soft deletion; the
@@ -174,18 +174,64 @@ debtor with the largest creditor: deterministic, not always the fewest transfers
   assigned total and what is left or too much below.
 - Amounts are typed with a dot or comma and read into integers; nothing is rounded. A malformed answer is shown as
   unreadable, never as zero.
-- Client keys come from `expo-crypto` random bytes. After an unclear result the app keeps the exact submission **in
-  memory** and offers only to send it again. **Reloading or closing the app forgets it**: check the list before adding
-  the expense again.
+- Client keys come from `expo-crypto` random bytes. Unclear results: see "Uncertain creations" below.
 - Summary, expenses and payments are cached together per account and trip, never written to disk.
+- Long lists (expenses, balances, payment history) mount 40 rows per turn until all are shown; there is no
+  pagination or virtualisation.
 
 Seen in the real application by the project owner: the equal-split preview, saved expenses in the list, correct
 summary values for those expenses, and correct balances and suggested payment. Everything else (exact-split saving,
 conflicts, recovery of an uncertain submission, physical phones, native) has only automated tests and a headless
 browser against a mock API.
 
-**To review in 7.7, before any public release:** recovery of an uncertain creation is lost on a browser reload, and a
-delayed first request could still arrive after a resend was refused.
+### Uncertain creations (7.7B)
+
+An expense or payment sent without a clear answer may or may not exist. "Not found" would only mean "not yet", so the
+app settles it with the server instead.
+
+**Routes** (any current member, about their own client keys only):
+
+| Route | Body | Answers |
+| --- | --- | --- |
+| `POST /expenses/cancellations` | `{ "clientKey": "<uuid>" }` | 200 `{ "outcome", "id" }` |
+| `POST /settlements/cancellations` | the same | the same |
+
+`outcome` is `RECORDED` (it exists, `id`), `DELETED` (recorded, then deleted, `id`) or `CANCELLED` (not recorded and
+never will be, `id: null`). Under the trip lock that creation takes; idempotent. A later `POST` with a cancelled key
+is `409 creation_cancelled`; the replay of a recorded one is still answered first. Keys are per trip, account and kind.
+
+**Capacity:** 500 cancellations per trip, account and kind (`409 cancellation_limit_reached`). **Public-release
+blocker:** at the limit, a submission that was never recorded cannot be settled. A recorded or already cancelled one
+is still answered, and in the form that has the request **Send again** may still record it. Otherwise it stays
+unresolved and blocks new ones of its kind on that device; other waiting ones can still be checked. **Clearing the
+app's or site's storage is not a remedy:** it forgets the key without stopping a delayed original, which could still be
+recorded, possibly beside a replacement. No proportionate fix exists in 7.7B: removing or raising the limit leaves
+storage unbounded or only moves it. A candidate for later is a per-account generation sent with each creation, so that
+one stored number cancels every older key; it changes the creation contract.
+
+**Database (V14):** `creation_cancellations` (trip, account, kind, key, time), kept until the trip is deleted. Insert
+triggers on `expenses` and `settlements` refuse a cancelled key even from an instance that predates V14. The triggers
+take no lock of their own: this relies on every writer taking the trip row lock first, as every released version does
+(direct SQL that does not is not protected). It holds no
+financial data; a future account deletion has to cover it.
+
+**In the app:**
+
+- Before sending, the device keeps only the client key and a time, per account, trip and kind: one `localStorage` entry
+  per operation on the web, SecureStore on native. Never the request. If that fails, the form says that only memory
+  has it.
+- Without a reload the form offers **Send again**. If the server refuses a resend, the app cancels the key before
+  giving it up, because the first request could still arrive.
+- Only success, "deleted", "cancelled" or a refusal of a first send (400, 403, a coded 409) ends a submission. Rate
+  limits, gateway errors, session trouble and lost access do not.
+- After a reload (or in another tab) a notice offers **Check what happened**, saying that what is not recorded by then
+  is permanently cancelled. Nothing is cancelled by itself. No new submission of that kind is sent until it is checked.
+- Markers survive sign-out and are shown only to their account. They also survive leaving or losing a trip, and can be
+  checked after rejoining. Deleting the trip does not remove them from the device.
+
+**Limits:** cleared storage or another device cannot recover a submission, and neither makes it safe to enter again.
+The app never has two requests with one key in flight; a proxy that resends a `POST` is not covered, so none may. Two tabs that submit in the same instant can
+both pass the "one at a time" check; both are then tracked separately. Someone removed from a trip cannot settle.
 
 ### API (7.3)
 
@@ -195,7 +241,7 @@ All routes are under `/api/v1/trips/{tripId}`. The settlement routes are in thei
 | Route | Who | Answers |
 | --- | --- | --- |
 | `GET /finance` | member | 200 summary |
-| `PUT /finance/settings` | owner | 200 summary; `409 currency_locked` |
+| `PUT /finance/settings` | owner | 200 summary; `409 settings_changed`, `409 currency_locked` |
 | `POST /finance/participants/prepare` | member | 200 `{items}`; `409 participant_limit_reached` |
 | `GET /expenses` | member | 200 `{items}`: live expenses, date then creation newest first, then ID; no pagination |
 | `POST /expenses` | member | 201 + `Location`, or 200 for a replay |
@@ -225,8 +271,15 @@ All routes are under `/api/v1/trips/{tripId}`. The settlement routes are in thei
   "canEdit": true, "canDelete": true }
 ```
 
-**Settings:** `{ "currency": "JPY", "budgetMinor": 150000 }`. Both properties are required; `null` means no budget. A
-budget is always the number sent, never an old one carried into a new currency.
+**Settings:**
+
+```json
+{ "currency": "JPY", "budgetMinor": 150000, "expected": { "currency": "EUR", "budgetMinor": null } }
+```
+
+All are required; `null` means no budget. A budget is always the number sent, never an old one carried into a new
+currency. `expected` is what the caller saw: if the stored values already equal the requested ones the answer is 200
+(so a repeat is harmless); otherwise, if they differ from `expected`, `409 settings_changed` and nothing is written.
 
 **Prepare** (no body), the current members with their identities:
 
@@ -253,7 +306,7 @@ zeros. `budgetRemainingMinor` is `null` without a budget. Suggestions are never 
 `sentMinor`, `receivedMinor` and suggestions, never spending, shares, budget or categories.
 
 **Errors** (`application/problem+json`): `400` with `errors[{field,message}]` or a malformed body; `403`;
-`404 expense_not_found`; `409` `expense_changed`, `currency_changed`, `currency_locked`, `participant_not_eligible`,
+`404 expense_not_found`; `409` `expense_changed`, `creation_cancelled`, `currency_changed`, `currency_locked`, `participant_not_eligible`,
 `duplicate_key_mismatch`, `expense_limit_reached` (1000 live, or 5000 including deleted),
 `participant_limit_reached` (500 in a trip's history; carries `limit` and `unprepared`).
 
@@ -273,13 +326,17 @@ A record that money changed hands **outside TripSync**. Nothing is paid, request
 
 ```json
 { "clientKey": "<uuid>", "currency": "EUR", "fromParticipantId": "<paid>", "toParticipantId": "<was paid>",
-  "amountMinor": 10000, "date": "2027-05-03", "note": null }
+  "amountMinor": 10000, "date": "2027-05-03", "note": null, "confirmedSimilarIds": [] }
 ```
 
 A record answers `id`, `tripId`, `currency`, `fromParticipantId`, `toParticipantId`, `amountMinor`, `date`, `note`,
 `createdByUserId`, `createdAt` and `canDelete`.
 
 - `amountMinor` 1 to 99,999,999,999; `note` optional, up to 200; sender and recipient differ. No edit and no restore.
+- **Similar payments (7.7B):** a live record with the same sender, recipient and amount, dated within one day, has to be
+  named in `confirmedSimilarIds` (up to 500; absent means none), or the answer is `409 similar_settlement` with
+  `similarIds`. Checked under the trip lock on every new recording; replays come first; the field is not part of the
+  idempotency fingerprint. Other amounts, or dates further apart, are not noticed.
 - Any amount may be recorded: partial, or more than suggested (balances then reverse). No suggestion has to exist.
 - **Who may be named:** current members, and former ones while their balance is not zero, checked under the trip lock.
 - **Idempotency:** as for expenses, with its own fingerprint. The same key and request answer the record (200), also
@@ -291,9 +348,9 @@ A record answers `id`, `tripId`, `currency`, `fromParticipantId`, `toParticipant
 
 **In the app:** Balances offers **Record** on the suggested payments you may record, a general **Record payment**, and a
 **Payment history** with details and deletion. Dialogs: `/trips/{id}/payments/new` (`?from=&to=` prefills a
-suggestion) and `/trips/{id}/payments/{settlementId}`. The form previews both balances, warns about more than is
-suggested and about an identical record, and handles an unclear result like an expense (kept in memory only,
-separately from a pending expense; **a reload forgets it**).
+suggestion) and `/trips/{id}/payments/{settlementId}`. The form previews both balances and warns about more than is
+suggested. Similar records are listed with their dates and the button reads **Record anyway**; one the server finds
+that the form had not is shown the same way and needs a second press.
 
 **Warnings:** leaving, removing a member and deleting a trip read the balances first (at most 3 s) and say what stays or
 is lost. If they cannot be read the confirmation says so; the action is never blocked.
@@ -309,9 +366,9 @@ percentage used and what is left or over; the bar stops at full while the text k
 budget the owner sees **Set budget** and members see nothing. Recorded payments never count. A summary whose
 `budgetRemainingMinor` or `overBudget` does not follow from the budget and total is treated as unreadable.
 
-**Concurrent settings.** The endpoint replaces currency and budget together and has no version. Before writing, both
-the budget and the currency dialog read the settings again and send nothing if they differ from what was on screen.
-**A change landing between that read and the write is still overwritten (last write wins).**
+**Concurrent settings.** The budget and currency dialogs send what was on screen as `expected`; if it changed, nothing
+is written, the new values are shown and saving again is a new decision. After a write with no answer the app reads the
+settings to see whether it happened; a request delayed beyond that read can still apply if nothing else changed.
 
 **Statistics** (`?section=expenses&tab=statistics`):
 
@@ -322,9 +379,35 @@ the budget and the currency dialog read the settings again and send nothing if t
   Former members with a share and current members without one are listed.
 - Percentages are rounded to one decimal each and need not add up to exactly 100%.
 
-Headless Chrome with a mock API only; not validated in the real application or on devices.
+Shown by the project owner in the application (7.5 and 7.6): a full settlement, the budget states, the statistics and
+the mobile-width presentation. No other manual check is claimed.
 
-Roadmap: 7.7 integration and QA.
+### Performance (7.7B)
+
+Measured on one development PC (i7-8700K, 16 GB, Windows 10, Java 21, PostgreSQL 18.1 local, Chrome 158 headless).
+Data: 999 live and 3900 deleted expenses, 999 live and 3900 deleted payments, 500 participants (492 former);
+*typical* 8 shares per expense, *worst* 50. Server: the application through MockMvc (no network), 40 samples after 10
+warm-up, measured on a database in the machine's WIN1252 encoding. p50 / p95 in ms:
+
+| Request | Typical | Worst | SQL | Worst size |
+| --- | --- | --- | --- | --- |
+| `GET /finance` | 92 / 108 | 469 / 557 | 7 | 194 KB |
+| `GET /expenses` | 95 / 106 | 452 / 482 | 3 | 4.25 MB |
+| `GET /settlements` | 23 / 24 | 21 / 24 | 3 | 393 KB |
+| `POST /settlements` | 10 / 14 | 8 / 9 | 14 | |
+| `POST /expenses` (8 shares) | 12 / 14 | 11 / 12 | 22 | |
+| `PUT /finance/settings` | 93 / 110 | 450 / 477 | 12 | 194 KB |
+| `POST` prepare / cancellations | under 8 | under 7 | 8 / 10 | |
+| two payments at once | 13 / 18 | 11 / 14 | | |
+
+Browser: production export answered with those response bodies by a local server, 10 samples after 1 warm-up. The
+longest task in any measured interaction was 172 ms (first render 70, Balances tab 140, Record payment 172); typing had
+no task over 120 ms. Time until the screen answers is longer than that: up to about 2 s to open Record payment (p95),
+1.2 s to open Add expense. The time for the last row of a 1000-row list to appear was not measured.
+
+Targets (reads under 1 s, writes under 500 ms at p95, no stall of 200 ms) are met. Two bottlenecks were fixed first:
+every payment read the whole ledger under the trip lock (two at once: 866 ms p95 worst case), and long lists mounted
+in one task (up to about 550 ms). Not done: response compression, pagination, a phone.
 
 **Proposed, not implemented: routing and public transport** (before smart travel planning): directions between
 itinerary activities, walking and driving estimates, public transport lines, stops and connections, departure and
@@ -443,12 +526,16 @@ typecheck, lint, formatting (ignoring line endings) and web export clean. The ba
 
 After Phase 7.5: backend 3065 offline and 3876 with PostgreSQL 18.1 (0 skipped),
 packaging verified; frontend 105 suites, 2548 tests (2470 React Native environment, 78 web DOM);
-typecheck, lint, formatting (ignoring line endings) and web export clean. Browser checks used a mock API; settlements
-have not been tried by hand.
+typecheck, lint, formatting (ignoring line endings) and web export clean. Browser checks used a mock API.
 
-After Phase 7.6 (awaiting approval): frontend 106 suites, 2607 tests (2527 React Native environment, 80 web DOM);
+After Phase 7.6: frontend 106 suites, 2607 tests (2527 React Native environment, 80 web DOM);
 typecheck, lint and web export clean; formatting clean in the changed files. The backend was not changed or run.
-Browser checks used a mock API; budget and statistics have not been tried by hand.
+Browser checks used a mock API.
+
+After Phase 7.7B (awaiting approval): backend 3067 offline and 3898 with PostgreSQL 18.1 (0 skipped), packaging
+verified; frontend 109 suites, 2656 tests (2573 React Native environment, 83 web DOM); typecheck, lint and web export
+clean; formatting clean in the changed files (6 untouched files differ only by line endings). 16 workflow checks in
+headless Chrome against the packaged backend on a throwaway database, with a local token issuer in place of Supabase.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
@@ -549,6 +636,11 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   the participant, expense and share tables. The expense and finance routes (7.3) need it.
 - Migration V13 (settlements) is additive: one new table. Deploy the backend **before** the 7.5 frontend, which
   refuses a summary without the new fields; an older frontend ignores them.
+- Migration V14 (cancellation tombstones) is additive. **Update every backend instance before deploying the 7.7B
+  frontend**, and ship that frontend with it: the new backend refuses a settings write without `expected`, so an older
+  frontend (also a cached one) can no longer change currency or budget until reloaded, and may meet
+  `similar_settlement` without being able to confirm. A new frontend against an old backend cannot settle uncertain
+  submissions.
 - Migration V11 (trip cover) is additive. Deploy the backend before a frontend that offers covers.
 - Migration V10 (activity location) is additive. Deploy the backend **before** any frontend that sends `place`: an
   older backend ignores it without an error, and an older instance that changes an address leaves the old location

@@ -660,7 +660,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 
 ---
 
-### Fase 7 — Despesas e orçamento (em curso: 7.1 a 7.5 aprovadas; 7.6 implementada, à espera de aprovação)
+### Fase 7 — Despesas e orçamento (7.1 a 7.6 aprovadas; 7.7B implementada, à espera de aprovação)
 
 O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por confirmar pelo utilizador.
 
@@ -685,8 +685,8 @@ O relatório técnico da 6.8 foi aprovado; o fecho manual da Web continua por co
 | 7.3 | Backend: despesas, idempotência, permissões, resumo (saldos, sugestões, categorias), moeda e orçamento (aprovada) |
 | 7.4 | UI: separador Expenses, lista, adicionar/editar, saldos, escolha da moeda (aprovada) |
 | 7.5 | Liquidações, backend e UI (V13), avisos ao sair, remover e apagar (aprovada) |
-| 7.6 | UI de orçamento e estatísticas (implementada) |
-| 7.7 | Integração, QA e documentação; rever a fiabilidade da criação por confirmar antes de publicar |
+| 7.6 | UI de orçamento e estatísticas (aprovada) |
+| 7.7 | Fiabilidade financeira (7.7A aprovada), integração, QA e documentação (7.7B implementada, V14, à espera de aprovação) |
 
 **7.2 — Domínio e persistência**
 
@@ -767,11 +767,11 @@ A 7.4 e o seu polimento foram aprovados tecnicamente. Uma liquidação **regista
 - **App:** "Record" nos pagamentos sugeridos permitidos, "Record payment" geral, histórico com detalhes e eliminação; diálogo com pré-visualização dos saldos, aviso de excesso e de possível duplicado. Resumo, despesas e pagamentos numa só entrada de cache, comparados entre si. A recuperação de uma criação incerta é a mesma das despesas, com entradas separadas, só em memória.
 - **Avisos:** sair, remover e apagar leem os saldos (no máximo 3 s) e dizem o que fica ou se perde; se não for possível ler, dizem-no. A leitura nunca bloqueia a ação.
 - **Revisões independentes** (código e testes): sem defeitos materiais; corrigidos três pontos menores (mensagem de eliminação recusada, resultado da eliminação perdido ao mudar de separador, duas confirmações em paralelo) e os testes que não podiam falhar ou faltavam.
-- **Validação:** backend 3065 offline e 3876 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; frontend 105 suites, 2548 testes (2470 no ambiente React Native, 78 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros; Chrome sem interface com **API simulada**. **Nada validado manualmente.** PostgreSQL 17 por verificar.
+- **Validação:** backend 3065 offline e 3876 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; frontend 105 suites, 2548 testes (2470 no ambiente React Native, 78 DOM na Web); typecheck, lint, formatação (ignorando fins de linha) e export Web sem erros; Chrome sem interface com **API simulada**. Mostrado depois pelo utilizador na aplicação: uma liquidação completa. PostgreSQL 17 por verificar.
 - **Limitações:** a submissão por confirmar perde-se ao recarregar; o histórico não tem paginação; se as duas partes registarem o mesmo pagamento conta duas vezes (há aviso, não impedimento); sem confirmação do destinatário nem registo de atividade; os avisos usam os saldos do momento em que se perguntou, e podem mudar antes da resposta.
 - **Deploy:** backend (V13) antes da UI da 7.5.
 
-**7.6 — Orçamento e estatísticas (implementada; à espera de aprovação)**
+**7.6 — Orçamento e estatísticas (aprovada)**
 
 A 7.5 foi aprovada técnica e visualmente. Só frontend: sem alterações no backend, na API, na base de dados (V13) nem nas dependências.
 
@@ -780,8 +780,22 @@ A 7.5 foi aprovada técnica e visualmente. Só frontend: sem alterações no bac
 - **Estatísticas** (`tab=statistics`): despesa por categoria (Everyone, totais do servidor; My share, quotas do próprio somadas da lista, escondidas se os dados não baterem) e por participante (quota atribuída, não o que pagou nem o que deve; antigos membros com quota incluídos). Barras com rótulos, sem biblioteca de gráficos.
 - **Coerência:** o resumo é recusado se o que resta não resultar do orçamento e do total; os totais por categoria entram na comparação entre resumo e lista. Registar ou apagar um pagamento não altera orçamento nem estatísticas.
 - **Revisões independentes** (código e testes): um defeito menor corrigido (um campo intocado mantinha o orçamento antigo depois de este mudar noutro lado) e testes reforçados onde não podiam falhar ou faltavam.
-- **Validação:** frontend 106 suites, 2607 testes (2527 no ambiente React Native, 80 DOM na Web); typecheck, lint e export Web sem erros; formatação sem problemas nos ficheiros alterados (6 ficheiros não alterados falham só por fins de linha CRLF na cópia local). Backend inalterado e não executado (3065 offline, 3876 com PostgreSQL 18.1). Chrome sem interface com **API simulada**, 320 a 1920 px e janelas baixas. **Nada validado manualmente; nativo, Firefox, Safari e leitores de ecrã por validar.**
+- **Validação:** frontend 106 suites, 2607 testes (2527 no ambiente React Native, 80 DOM na Web); typecheck, lint e export Web sem erros; formatação sem problemas nos ficheiros alterados (6 ficheiros não alterados falham só por fins de linha CRLF na cópia local). Backend inalterado e não executado (3065 offline, 3876 com PostgreSQL 18.1). Chrome sem interface com **API simulada**, 320 a 1920 px e janelas baixas. **Aprovada visualmente (incluindo o polimento do diálogo do orçamento). Mostrados pelo utilizador na aplicação: os estados do orçamento, as estatísticas e a apresentação em largura de telemóvel; mais nada é dado como validado manualmente. Nativo, Firefox, Safari e leitores de ecrã por validar.**
 - **Limitações:** a corrida de definições acima; percentagens arredondadas podem não somar 100%; a escolha Everyone/My share não fica no endereço; sem orçamentos por categoria ou pessoa, previsões nem exportação. A fiabilidade da criação por confirmar (incluindo recarregar e a ordem de pedidos atrasados) continua por rever na 7.7.
+
+**7.7A — Revisão da fiabilidade financeira (aprovada, com emendas)** e **7.7B — Integração e QA (implementada; à espera de aprovação)**
+
+Contratos, comportamento e medições no README, secção "Expenses".
+
+- **V14** (`creation_cancellations`), aditiva, V1 a V13 inalteradas: lápides de cancelamento por viagem, conta, tipo e `clientKey`, até a viagem ser apagada; no máximo 500 por viagem, conta e tipo. Gatilhos de inserção em `expenses` e `settlements` recusam uma chave cancelada mesmo vinda de uma instância anterior (acrescento ao relatório 7.7A). Uma futura eliminação de contas tem de as abranger.
+- **Criações incertas:** `POST .../expenses|settlements/cancellations` responde `RECORDED`, `DELETED` ou `CANCELLED` sob o lock da viagem. A app guarda no dispositivo só a chave e a hora; um reenvio recusado é cancelado antes de ser abandonado; depois de recarregar, "Check what happened", nunca automático. Falhas, limites de pedidos e perda de acesso nunca contam como prova.
+- **Definições:** `expected` obrigatório; `409 settings_changed`. Sem leitura prévia na app.
+- **Pagamentos semelhantes:** mesmo par e valor, data a ±1 dia; `confirmedSimilarIds` (ausente = vazio) ou `409 similar_settlement`.
+- **Desempenho:** dois gargalos medidos e corrigidos: o livro inteiro lido sob o lock em cada pagamento (agora só quando se nomeia um antigo membro) e listas longas montadas numa só tarefa (agora em lotes de 40, linhas memorizadas). Metas cumpridas no PC de desenvolvimento.
+- **Validação:** backend 3067 offline e 3898 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; frontend 109 suites, 2656 testes (2573 React Native, 83 DOM); typecheck, lint e export Web sem erros; 16 verificações em Chrome sem interface contra o backend real numa base temporária, com um emissor de tokens local. Revisões independentes do código (sem defeitos materiais, um menor corrigido) e dos testes (lacunas corrigidas). Cinco testes de Perfil e campos de texto falharam numa execução completa e passaram na seguinte (intermitentes, ficheiros não alterados).
+- **Verificação final de segurança (sem alterações ao código de produção):** os gatilhos da V14 não bloqueiam nada por si; a serialização vem do lock da viagem, que as instâncias anteriores também tomam (teste com duas ligações). A elegibilidade de antigos membros continua a ser lida sob o lock. Não há dois pedidos com a mesma chave em curso (lock de mutação), pelo que uma recusa de um primeiro envio não apaga o marcador de outro. Capacidade esgotada: bloqueio de publicação (secção 15, ponto 24). Testes dirigidos: 31 de base de dados e 38 de recuperação no frontend; as suites completas não foram repetidas (só testes acrescentados: 2 no backend, 1 no frontend).
+- **Limitações:** ver o README; sem recuperação noutro dispositivo ou com o armazenamento limpo; duas abas a enviar no mesmo instante passam ambas; sem compressão de respostas (lista de despesas até 4,25 MB), paginação nem medição num telemóvel.
+- **Deploy:** todas as instâncias do backend com V14 antes da UI 7.7B; a UI antiga deixa de conseguir gravar definições até recarregar.
 
 ---
 
@@ -1072,9 +1086,10 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 18. **Firefox, Safari e leitores de ecrã:** sem validação.
 19. **Privacidade e licenças dos fornecedores:** política de privacidade publicada e revisão de privacidade e licenças (Geoapify, OpenFreeMap, Unsplash).
 20. **Dados financeiros (Fase 7):** a revisão de privacidade e a futura eliminação de contas têm de abranger participantes, despesas e liquidações; os convidados não têm gestão nem ligação a contas.
-21. **UI de despesas (7.4):** submissão por confirmar perdida ao recarregar; lista sem paginação nem virtualização; validação nativa e em dispositivos do teclado decimal, calendário e diálogos; o mesmo vale para os diálogos de pagamentos (7.5) e do orçamento (7.6).
-22. **Fiabilidade financeira, a rever na 7.7 antes de publicar:** a recuperação de uma criação incerta perde-se ao recarregar o browser; e um primeiro pedido atrasado pode chegar depois de um reenvio ter sido recusado, criando uma despesa que a app já deu como não criada. O mesmo se aplica aos pagamentos registados (7.5). Na 7.7: cobrir a recuperação depois de recarregar e a ordem de pedidos atrasados.
-23. **Definições financeiras (7.6):** moeda e orçamento são gravados juntos e sem versão; entre a leitura de verificação e a escrita, ganha a última.
+21. **UI de despesas e pagamentos (7.4 a 7.7B):** sem paginação nem virtualização (montagem em lotes; abrir "Record payment" com 500 participantes demora cerca de 2 s) e sem compressão de respostas (até 4,25 MB no pior caso); desempenho não medido num telemóvel; validação nativa e em dispositivos do teclado decimal, calendário, diálogos e armazenamento das submissões por confirmar.
+22. **Fluxos financeiros por validar manualmente:** recuperação de submissões por confirmar, aviso de pagamento semelhante, conflitos de definições e de despesas, divisão exata. Só têm testes automáticos e Chrome sem interface.
+23. **Limites conhecidos da 7.7B:** os marcadores de uma viagem apagada ficam no dispositivo; uma escrita de definições atrasada pode aplicar-se depois de a app dizer que não foi gravada, se nada mais mudou; um proxy não pode reenviar `POST` por si.
+24. **Bloqueio de publicação — capacidade de cancelamentos (7.7B):** com 500 cancelamentos por viagem, conta e tipo, uma submissão nunca registada não pode ser resolvida: fica por resolver e impede novas desse tipo nesse dispositivo. Limpar o armazenamento **não** é solução: esquece a chave sem impedir que o pedido original atrasado seja registado. Tirar ou subir o limite não é proporcionado (armazenamento sem fim, ou o mesmo problema mais tarde). Candidato: uma geração por conta enviada em cada criação, que cancele todas as chaves anteriores com um só número (muda o contrato de criação).
 
 ### Melhorias de produto
 
