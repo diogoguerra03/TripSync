@@ -4,10 +4,12 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 
 import { ApiError } from '@/api/client';
 import {
+  cancelCreation,
   createSettlement,
   deleteSettlement,
   getExpenses,
@@ -30,6 +32,9 @@ import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
 import { readPending, writePending } from './financeCache';
 import { ANA, BRUNO, CARLA, expense, person, settlement, summaryOf } from './testFixtures';
+import { markerStorage } from './markerStorage';
+import { similarRecorded } from './payment';
+import { creationLedger, refusal } from './testServer';
 
 let mockUserId = 'user-1';
 const mockListeners = new Set<() => void>();
@@ -72,8 +77,10 @@ jest.mock('@/api/finance', () => ({
   prepareParticipants: jest.fn(),
   createSettlement: jest.fn(),
   deleteSettlement: jest.fn(),
+  cancelCreation: jest.fn(),
 }));
 
+let ledger = creationLedger();
 const createMock = createSettlement as jest.Mock;
 const deleteMock = deleteSettlement as jest.Mock;
 const historyMock = getSettlements as jest.Mock;
@@ -159,10 +166,13 @@ beforeEach(() => {
   });
   historyMock.mockReset().mockImplementation(async (_t, _s, user: string) => {
     check();
+    // As the server: the owner, whoever recorded it, the sender and the recipient.
     return history.map((s) => ({
       ...s,
       canDelete:
-        user === 'user-1' || [s.fromParticipantId, s.toParticipantId].includes(mineOf(user)!),
+        user === 'user-1' ||
+        s.createdByUserId === user ||
+        [s.fromParticipantId, s.toParticipantId].includes(mineOf(user)!),
     }));
   });
   (prepareParticipants as jest.Mock).mockImplementation(async () =>
@@ -175,13 +185,35 @@ beforeEach(() => {
         role: p.userId === 'user-1' ? 'OWNER' : 'MEMBER',
       })),
   );
-  createMock.mockReset().mockImplementation(async (_t, input) => {
-    const { clientKey: _key, ...rest } = input;
-    const made = settlement({ ...rest, id: `s${history.length + 1}`, createdByUserId: 'user-1' });
-    history = [made, ...history];
-    return made;
-  });
+  ledger = creationLedger();
+  createMock.mockReset().mockImplementation(async (_t, input, user: string) =>
+    ledger.create(
+      'settlement',
+      input,
+      (id) => history.find((s) => s.id === id),
+      () => {
+        const { clientKey: _key, confirmedSimilarIds = [], ...rest } = input;
+        const unconfirmed = similarRecorded(
+          history,
+          rest.fromParticipantId,
+          rest.toParticipantId,
+          rest.amountMinor,
+          rest.date,
+        ).filter((s) => !confirmedSimilarIds.includes(s.id));
+        if (unconfirmed.length) throw refusal(409, 'similar_settlement');
+        const made = settlement({ ...rest, id: `s${history.length + 1}`, createdByUserId: user });
+        history = [made, ...history];
+        return made;
+      },
+    ),
+  );
+  (cancelCreation as jest.Mock)
+    .mockReset()
+    .mockImplementation(async (_t, kind, key: string) =>
+      ledger.cancel(kind, key, (id) => history.some((s) => s.id === id)),
+    );
   deleteMock.mockReset().mockImplementation(async (_t, id: string) => {
+    ledger.remove(id);
     history = history.filter((s) => s.id !== id);
   });
 });
@@ -337,9 +369,11 @@ describe('the general form', () => {
     await choose('Paid to', /Ana/);
     await type('Amount (EUR)', '10');
 
-    expect(screen.getByText(/already recorded\. Record it again only if/)).toBeTruthy();
-    await record();
+    expect(screen.getByText(/already recorded on .+\. Record it again only if/)).toBeTruthy();
+    await pressInDialog('Record anyway');
     expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock.mock.calls[0][1].confirmedSimilarIds).toEqual(['s1']);
+    dialogGone();
   });
 
   it('offers a former member only while their balance is open', async () => {
@@ -413,7 +447,8 @@ describe('the general form', () => {
     await record();
 
     expect(dialog().getByText('Trip not found')).toBeTruthy();
-    expect(readPending(client, 'user-1', 't1', 'settlement')).toBeNull();
+    // Kept: it can be settled if access comes back.
+    expect(readPending(client, 'user-1', 't1', 'settlement')?.state).toBe('unknown');
   });
 });
 
@@ -421,7 +456,20 @@ describe('an ordinary member', () => {
   beforeEach(() => {
     mockUserId = 'user-2';
     (getTrip as jest.Mock).mockResolvedValue({ ...trip, role: 'MEMBER' });
-    history = [settlement({ id: 'other', fromParticipantId: CARLA, toParticipantId: ANA })];
+    history = [
+      settlement({
+        id: 'other',
+        fromParticipantId: CARLA,
+        toParticipantId: ANA,
+        createdByUserId: 'user-1',
+      }),
+    ];
+  });
+
+  it('may delete what they recorded, though they neither paid nor received it', async () => {
+    history = [settlement({ id: 'mine', fromParticipantId: CARLA, toParticipantId: ANA })];
+    await open();
+    expect(screen.getByRole('button', { name: /^Actions for payment/ })).toBeTruthy();
   });
 
   it('records and deletes only what is theirs', async () => {
@@ -727,6 +775,139 @@ describe('history and deletion', () => {
     await press(fromSuggestion);
     expect(amount().props.value).not.toBe('');
     expect(dialog().queryByText(/After this payment/)).toBeNull();
+  });
+});
+
+describe('staying put while a write is on its way', () => {
+  /** A write that answers only when told to. */
+  const held = (mock: jest.Mock, after: () => void = () => {}) => {
+    let done!: () => void;
+    mock.mockImplementationOnce(
+      () =>
+        new Promise<unknown>((resolve) => {
+          done = () => {
+            after();
+            resolve(settlement({ id: 'new' }));
+          };
+        }),
+    );
+    return () =>
+      act(async () => {
+        done();
+      });
+  };
+
+  it('cannot be closed or left by Back while a payment is saved', async () => {
+    const finishSaving = held(createMock);
+    await open();
+    await press(fromSuggestion);
+    await record();
+
+    for (const button of dialog().getAllByRole('button', { name: /^(Close|Cancel)$/ })) {
+      await fireEvent.press(button);
+    }
+    await act(async () => router.back());
+    await flush();
+    expect(amount().props.value).toBe('30.00');
+    expect(screen.queryByText('Discard this payment record?')).toBeNull();
+
+    await finishSaving();
+    await flush();
+    dialogGone();
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('cannot be left by Back while a record is deleted from its details', async () => {
+    history = [settlement({ note: 'cash' })];
+    const finishDeleting = held(deleteMock, () => (history = []));
+    await open();
+    await press(/^Bruno paid Ana/);
+    await pressInDialog('Delete payment');
+    await fireEvent.press(
+      within(screen.getByTestId('alert-dialog')).getByRole('button', { name: 'Delete payment' }),
+    );
+    await flush();
+
+    await act(async () => router.back());
+    await flush();
+    for (const button of dialog().getAllByRole('button', { name: 'Close' })) {
+      await fireEvent.press(button);
+    }
+    await flush();
+    expect(screen.getByTestId('modal-dialog')).toBeTruthy();
+
+    await finishDeleting();
+    await flush();
+    dialogGone();
+    expect(screen.getByText('No payments recorded yet.')).toBeTruthy();
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an earlier submission known only by its note', () => {
+  const scope = { userId: 'user-1', tripId: 't1', kind: 'settlement' as const };
+  const noted = () => markerStorage.add(scope, { clientKey: 'before-reload', createdAt: 1 });
+
+  it('is offered for checking, blocks a replacement and is never settled by itself', async () => {
+    await noted();
+    await open();
+    expect(screen.getByText(/A payment sent from this device has no known result/)).toBeTruthy();
+    await press('Record payment');
+    expect(dialog().getByText(/permanently cancelled/)).toBeTruthy();
+    expect(inDialog('Record payment').props.accessibilityState.disabled).toBe(true);
+    expect(cancelCreation).not.toHaveBeenCalled();
+
+    await pressInDialog('Check what happened');
+    expect(cancelCreation).toHaveBeenCalledWith('t1', 'settlement', 'before-reload', 'user-1');
+    expect(dialog().queryByText(/no known result/)).toBeNull();
+    expect(await markerStorage.list(scope)).toEqual([]);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('can be passed over once it is at capacity, to check a newer one', async () => {
+    await noted();
+    await markerStorage.add(scope, { clientKey: 'newer', createdAt: 2 });
+    (cancelCreation as jest.Mock).mockRejectedValueOnce(refusal(409, 'cancellation_limit_reached'));
+    await open();
+    await press('Check what happened');
+    expect(screen.getByText(/reached your limit of discarded submissions/)).toBeTruthy();
+
+    await press('Check what happened');
+    expect((cancelCreation as jest.Mock).mock.calls.map((call) => call[2])).toEqual([
+      'before-reload',
+      'newer',
+    ]);
+    // Never forgotten silently.
+    expect((await markerStorage.list(scope)).map((m) => m.clientKey)).toEqual(['before-reload']);
+  });
+
+  it('is not shown to another account', async () => {
+    await noted();
+    mockUserId = 'user-2';
+    await open();
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeTruthy();
+    expect(screen.queryByText(/no known result/)).toBeNull();
+    expect(await markerStorage.list(scope)).toHaveLength(1);
+  });
+});
+
+describe('a similar payment recorded by the other person meanwhile', () => {
+  it('is refused, shown from a new read, and recorded only on a second, explicit press', async () => {
+    await open();
+    await press(fromSuggestion);
+    // Recorded elsewhere after this dialog read the history.
+    history = [settlement({ id: 'theirs', amountMinor: 3000, date: today() })];
+    await record();
+
+    expect(screen.getByText(/A similar payment is already recorded/)).toBeTruthy();
+    expect(screen.getByText(/is already recorded on /)).toBeTruthy();
+    expect(createMock).toHaveBeenCalledTimes(1);
+
+    await pressInDialog('Record anyway');
+    expect(createMock.mock.calls[1][1].confirmedSimilarIds).toEqual(['theirs']);
+    expect(createMock.mock.calls[1][1].clientKey).not.toBe(createMock.mock.calls[0][1].clientKey);
+    expect(history).toHaveLength(2);
+    dialogGone();
   });
 });
 

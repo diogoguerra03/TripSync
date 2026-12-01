@@ -131,7 +131,11 @@ export type SettlementInput = {
   note: string | null;
 };
 
-export type CreateSettlementInput = SettlementInput & { clientKey: string };
+export type CreateSettlementInput = SettlementInput & {
+  clientKey: string;
+  /** Similar records the person was shown and records this one in spite of. Not part of the payment. */
+  confirmedSimilarIds?: string[];
+};
 
 export const FINANCE_WRITE_DEADLINE_MS = 20_000;
 
@@ -268,6 +272,8 @@ function isPrepared(value: unknown): value is PreparedMemberDto {
   );
 }
 
+export type SettingsValues = { currency: Currency; budgetMinor: number | null };
+
 const trip = (tripId: string) => `/trips/${encodeURIComponent(tripId)}`;
 
 function asSummary(body: unknown): FinanceSummaryDto {
@@ -328,10 +334,13 @@ export async function prepareParticipants(
   return items(body, isPrepared);
 }
 
-/** Currency and budget, always both (null: no budget). */
+/**
+ * Currency and budget, always both (null: no budget), with the ones the person saw: if the server has
+ * others by now it refuses with `settings_changed`, unless it already has what is asked.
+ */
 export async function changeFinanceSettings(
   tripId: string,
-  settings: { currency: Currency; budgetMinor: number | null },
+  settings: SettingsValues & { expected: SettingsValues },
   expectUserId: string,
 ): Promise<FinanceSummaryDto> {
   return asSummary(
@@ -410,6 +419,29 @@ export async function createSettlement(
   });
   if (!isSettlement(body)) throw unreadable();
   return body;
+}
+
+const OUTCOMES = ['RECORDED', 'DELETED', 'CANCELLED'] as const;
+export type CancellationOutcome = (typeof OUTCOMES)[number];
+
+/**
+ * Settles a creation of unknown outcome: says whether it was recorded (or recorded and deleted), and
+ * if it was not, makes sure that it never will be.
+ */
+export async function cancelCreation(
+  tripId: string,
+  kind: 'expense' | 'settlement',
+  clientKey: string,
+  expectUserId: string,
+): Promise<CancellationOutcome> {
+  const body = await write(`${trip(tripId)}/${kind}s/cancellations`, {
+    method: 'POST',
+    json: { clientKey },
+    expectUserId,
+  });
+  const outcome = object(body) ? body.outcome : undefined;
+  if (!oneOf(OUTCOMES, outcome)) throw unreadable();
+  return outcome as CancellationOutcome;
 }
 
 export async function deleteSettlement(

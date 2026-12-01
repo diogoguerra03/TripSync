@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
@@ -44,6 +44,9 @@ import {
 import { useFinance } from './useFinance';
 import { deletePaymentProblem, useDeletePayment } from './useDeletePayment';
 import { useFinanceWrites, type DeleteOutcome } from './useFinanceWrites';
+import { UncheckedNotice } from './UncheckedNotice';
+import { useMarkers } from './useMarkers';
+import { useProgressive, useStable } from './useProgressive';
 import { usePending } from './usePending';
 
 /** Deleting an expense, with its question and what to say afterwards. Used here and in details. */
@@ -161,7 +164,7 @@ function Summary({
   );
 }
 
-function ExpenseRow({
+const ExpenseRow = memo(function ExpenseRow({
   expense,
   names,
   me,
@@ -178,11 +181,12 @@ function ExpenseRow({
   me: string | null;
   digits: number;
   menuOpen: boolean;
-  onMenu: (open: boolean) => void;
+  /** The expense whose menu is open, or null. */
+  onMenu: (id: string | null) => void;
   busy: boolean;
-  onOpen: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
+  onOpen: (expense: ExpenseDto) => void;
+  onEdit: (expense: ExpenseDto) => void;
+  onDelete: (expense: ExpenseDto) => void;
 }) {
   const [focused, setFocused] = useState(false);
   const trigger = useRef<ComponentRef<typeof View>>(null);
@@ -198,7 +202,7 @@ function ExpenseRow({
             label: 'Edit expense',
             icon: 'create-outline' as const,
             opensSurface: true,
-            onSelect: onEdit,
+            onSelect: () => onEdit(expense),
           },
         ]
       : []),
@@ -210,7 +214,7 @@ function ExpenseRow({
             icon: 'trash-outline' as const,
             danger: true,
             opensSurface: true,
-            onSelect: onDelete,
+            onSelect: () => onDelete(expense),
           },
         ]
       : []),
@@ -220,7 +224,7 @@ function ExpenseRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${expense.description}, ${money(expense.amountMinor)}, ${paid}, ${share}`}
-        onPress={onOpen}
+        onPress={() => onOpen(expense)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         style={({ pressed }) => [
@@ -255,14 +259,14 @@ function ExpenseRow({
             label={`Actions for ${expense.description}`}
             expanded={menuOpen}
             loading={busy}
-            onPress={() => onMenu(!menuOpen)}
+            onPress={() => onMenu(menuOpen ? null : expense.id)}
           />
           {menuOpen && !busy ? (
             <MenuList
               label={`Actions for ${expense.description}`}
               trigger={trigger}
               align="end"
-              onClose={() => onMenu(false)}
+              onClose={() => onMenu(null)}
               options={options}
             />
           ) : null}
@@ -272,7 +276,7 @@ function ExpenseRow({
       )}
     </View>
   );
-}
+});
 
 /** The expenses grouped by their date, in the order the server gave. */
 function byDate(expenses: readonly ExpenseDto[]): [string, ExpenseDto[]][] {
@@ -302,9 +306,26 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
   const paymentDeletion = useDeletePayment(tripId);
   const pending = usePending(userId, tripId);
   const pendingPayment = usePending(userId, tripId, 'settlement');
+  const unchecked = useMarkers(userId, tripId, 'expense').orphans;
+  const uncheckedPayments = useMarkers(userId, tripId, 'settlement').orphans;
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   if (openMenu !== null && !active) setOpenMenu(null);
+  const participants = finance.data?.summary.participants;
+  const mine = finance.data?.summary.me.participantId ?? null;
+  const names = useMemo(() => namesOf(participants ?? [], mine), [participants, mine]);
+  const shown = useProgressive(tab === 'expenses' ? (finance.data?.expenses.length ?? 0) : 0);
+  async function onDelete(expense: ExpenseDto) {
+    setProblem(null);
+    setProblem(deleteProblem(await deletion.remove(expense)));
+  }
+  const openExpense = useStable((expense: ExpenseDto) =>
+    router.push(expenseHref(tripId, expense.id)),
+  );
+  const editExpense = useStable((expense: ExpenseDto) =>
+    router.push(editExpenseHref(tripId, expense.id)),
+  );
+  const removeExpense = useStable((expense: ExpenseDto) => void onDelete(expense));
   // A problem belongs to the visit it happened in.
   useEffect(() => {
     if (!active) return () => setProblem(null);
@@ -329,16 +350,10 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
   const { summary, expenses, settlements, settled } = data;
   const digits = summary.minorUnitDigits;
   const me = summary.me.participantId;
-  const names = namesOf(summary.participants, me);
 
   async function onDeletePayment(payment: SettlementDto) {
     setProblem(null);
     setProblem(deletePaymentProblem(await paymentDeletion.remove(payment)));
-  }
-
-  async function onDelete(expense: ExpenseDto) {
-    setProblem(null);
-    setProblem(deleteProblem(await deletion.remove(expense)));
   }
 
   return (
@@ -378,6 +393,12 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
             />
           }
         />
+      ) : null}
+      {!pending && unchecked.length ? (
+        <UncheckedNotice tripId={tripId} kind="expense" orphans={unchecked} />
+      ) : null}
+      {!pendingPayment && uncheckedPayments.length ? (
+        <UncheckedNotice tripId={tripId} kind="settlement" orphans={uncheckedPayments} />
       ) : null}
       {finance.refreshFailed ? (
         <Banner
@@ -432,7 +453,7 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
           />
         </Card>
       ) : (
-        byDate(expenses).map(([date, group]) => (
+        byDate(expenses.slice(0, shown)).map(([date, group]) => (
           <View key={date} style={styles.group}>
             <Text variant="label" color="muted" accessibilityRole="header" aria-level={3}>
               {formatShortDate(date) ?? date}
@@ -447,11 +468,11 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
                     me={me}
                     digits={digits}
                     menuOpen={openMenu === expense.id}
-                    onMenu={(open) => setOpenMenu(open ? expense.id : null)}
+                    onMenu={setOpenMenu}
                     busy={deletion.running.includes(expense.id)}
-                    onOpen={() => router.push(expenseHref(tripId, expense.id))}
-                    onEdit={() => router.push(editExpenseHref(tripId, expense.id))}
-                    onDelete={() => void onDelete(expense)}
+                    onOpen={openExpense}
+                    onEdit={editExpense}
+                    onDelete={removeExpense}
                   />
                 ))}
               </View>

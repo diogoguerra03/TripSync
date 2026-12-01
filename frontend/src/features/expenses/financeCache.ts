@@ -12,6 +12,9 @@ export const financeKeys = {
   /** A creation whose outcome is not known yet: one for an expense, one for a payment. */
   pending: (userId: string | null, tripId: string, kind: PendingKind = 'expense') =>
     ['finance-pending', userId, tripId, kind] as const,
+  /** The device's markers of unresolved creations, as last read (see `useMarkers`). */
+  markers: (userId: string | null, tripId: string, kind: PendingKind) =>
+    ['finance-markers', userId, tripId, kind] as const,
   prepare: (userId: string | null, tripId: string) => ['finance-prepare', userId, tripId] as const,
   /** Writes in the mutation cache: what is running survives a screen being rebuilt. */
   writes: (userId: string | null, tripId: string) => ['finance-write', userId, tripId] as const,
@@ -19,13 +22,15 @@ export const financeKeys = {
 
 /**
  * What was sent and may or may not have been carried out. The key and the body stay exactly as sent:
- * sending the same again is how the outcome is learnt. It is not written to disk, so a reload or a
- * closed app forgets it.
+ * sending the same again is one way to learn the outcome. The body is never written to disk; a reload
+ * or a closed app keeps only the marker (see `markerStorage`).
  */
 export type PendingCreation<K extends PendingKind = 'expense'> = {
   input: PendingInputs[K];
   /** `sending`: the request is still on its way. */
   state: 'sending' | 'unknown';
+  /** False: the device could not keep a marker, so a reload forgets this altogether. */
+  stored?: boolean;
 };
 
 type PendingInputs = { expense: CreateExpenseInput; settlement: CreateSettlementInput };
@@ -77,6 +82,5 @@ export async function refreshFinance(
 export function dropFinance(client: QueryClient, owner: string | null, tripId: string): void {
   client.removeQueries({ queryKey: financeKeys.trip(owner, tripId), type: 'inactive' });
   client.removeQueries({ queryKey: financeKeys.prepare(owner, tripId), type: 'inactive' });
-  // Both kinds.
-  client.removeQueries({ queryKey: ['finance-pending', owner, tripId] });
+  // Unsettled creations stay: losing access to a trip says nothing about what was sent.
 }

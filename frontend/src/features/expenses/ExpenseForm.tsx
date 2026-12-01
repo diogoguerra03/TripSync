@@ -55,15 +55,20 @@ import {
   ADDED_MESSAGE,
   ALREADY_ADDED_CHANGED_MESSAGE,
   ALREADY_ADDED_DELETED_MESSAGE,
+  CANCEL_FULL_MESSAGE,
+  CANNOT_READ_MARKERS_MESSAGE,
   CREATE_UNKNOWN_MESSAGE,
   describeFinanceError,
   EXPENSE_GONE_MESSAGE,
   NOT_SAVED_MESSAGE,
   SAVE_UNKNOWN_MESSAGE,
   SAVED_MESSAGE,
+  MEMORY_ONLY_MESSAGE,
 } from './messages';
 import { ParticipantRow, type Candidate } from './ParticipantRows';
+import { UncheckedNotice } from './UncheckedNotice';
 import { useFinanceWrites, type UpdateOutcome } from './useFinanceWrites';
+import { useMarkers } from './useMarkers';
 
 const DISCARD_NEW = {
   title: 'Discard this expense?',
@@ -161,6 +166,9 @@ export function ExpenseForm({
   });
   const { setDirty, setSaving: setGuardSaving } = guard;
 
+  const { orphans, unreadable } = useMarkers(userId, tripId, 'expense');
+  /** An earlier submission of unknown result: settled before another is sent. */
+  const unchecked = !editing && pending === null && orphans.length > 0;
   const everybody = candidates(summary, prepared, first);
   // The currency the amounts are typed in. It changes only when the user says so.
   const [money, setMoney] = useState<{ currency: Currency; digits: number }>(() => {
@@ -265,7 +273,14 @@ export function ExpenseForm({
   const exactIncomplete = values.method === 'EXACT' && !exact.complete;
   const away = lost || writeLost;
   const blocked =
-    currencyMoved || theirs !== null || unread || missing || gone || away || exactIncomplete;
+    currencyMoved ||
+    theirs !== null ||
+    unread ||
+    missing ||
+    gone ||
+    away ||
+    exactIncomplete ||
+    unchecked;
 
   function finish(message: string, tone: 'success' | 'info' = 'success') {
     setDone(true);
@@ -339,7 +354,10 @@ export function ExpenseForm({
       case 'unavailable':
         setWriteLost(true);
         return;
-      // 'unknown' and 'blocked' leave the unsettled submission, which the form then shows.
+      case 'unknown':
+        if (outcome.full) setNotice({ tone: 'error', message: CANCEL_FULL_MESSAGE });
+        return;
+      // 'blocked' leaves the unsettled one, which the form then shows.
     }
   }
 
@@ -452,7 +470,18 @@ export function ExpenseForm({
     >
       <View style={styles.form}>
         {locked ? <Banner tone="error" message={CREATE_UNKNOWN_MESSAGE} /> : null}
-        {notice && !locked ? <Banner tone={notice.tone} message={notice.message} /> : null}
+        {locked && unsettled.stored === false ? (
+          <Banner tone="info" message={MEMORY_ONLY_MESSAGE} />
+        ) : null}
+        {!editing && !locked && unreadable ? (
+          <Banner tone="info" message={CANNOT_READ_MARKERS_MESSAGE} />
+        ) : null}
+        {unchecked && !saving ? (
+          <UncheckedNotice tripId={tripId} kind="expense" orphans={orphans} />
+        ) : null}
+        {notice && (!locked || notice.message === CANCEL_FULL_MESSAGE) ? (
+          <Banner tone={notice.tone} message={notice.message} />
+        ) : null}
         {unread ? (
           <Button
             label="Reload the expense"

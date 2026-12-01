@@ -105,11 +105,14 @@ export function summaryOf(
       person(CARLA, 'user-3', 'Carla'),
     ],
     settlements = [],
+    deletedRecords = 0,
     over = {},
   }: {
     me?: string;
     people?: FinancePersonDto[];
     settlements?: SettlementDto[];
+    /** Soft-deleted expenses and payments: they count only for the currency lock. */
+    deletedRecords?: number;
     over?: Partial<FinanceSummaryDto>;
   } = {},
 ): FinanceSummaryDto {
@@ -142,7 +145,7 @@ export function summaryOf(
   return {
     currency: 'EUR',
     minorUnitDigits: 2,
-    currencyLocked: expenses.length + settlements.length > 0,
+    currencyLocked: expenses.length + settlements.length + deletedRecords > 0,
     canManageSettings: me === 'user-1',
     budgetMinor: budget,
     budgetRemainingMinor: budget === null ? null : budget - total,

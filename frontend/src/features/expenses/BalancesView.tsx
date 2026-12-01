@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { memo, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import type { FinancePersonDto, FinanceSummaryDto, SettlementDto } from '@/api/finance';
@@ -17,11 +17,12 @@ import { newPaymentHref, paymentHref } from './hrefs';
 import { balanceText, namesOf, type Names } from './labels';
 import { formatMoney } from './money';
 import { mayRecord } from './payment';
+import { useProgressive, useStable } from './useProgressive';
 
-function PaymentRow({
+const PaymentRow = memo(function PaymentRow({
   payment,
   names,
-  money,
+  digits,
   menuOpen,
   onMenu,
   busy,
@@ -30,25 +31,26 @@ function PaymentRow({
 }: {
   payment: SettlementDto;
   names: Names;
-  money: (minor: number) => string;
+  digits: number;
   menuOpen: boolean;
-  onMenu: (open: boolean) => void;
+  /** The record whose menu is open, or null. */
+  onMenu: (id: string | null) => void;
   busy: boolean;
-  onOpen: () => void;
-  onDelete: () => void;
+  onOpen: (payment: SettlementDto) => void;
+  onDelete: (payment: SettlementDto) => void;
 }) {
   const [focused, setFocused] = useState(false);
   const trigger = useRef<ComponentRef<typeof View>>(null);
   const who = `${names(payment.fromParticipantId)} paid ${names(payment.toParticipantId)}`;
   const date = formatShortDate(payment.date) ?? payment.date;
-  const amount = money(payment.amountMinor);
+  const amount = formatMoney(payment.amountMinor, payment.currency, digits);
   const actions = `Actions for payment of ${amount}, ${who}, ${date}`;
   return (
     <View role="listitem" style={styles.payment}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${who}, ${amount}, ${date}${payment.note ? ', has a note' : ''}`}
-        onPress={onOpen}
+        onPress={() => onOpen(payment)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         style={({ pressed }) => [
@@ -76,14 +78,14 @@ function PaymentRow({
               label={actions}
               expanded={menuOpen}
               loading={busy}
-              onPress={() => onMenu(!menuOpen)}
+              onPress={() => onMenu(menuOpen ? null : payment.id)}
             />
             {menuOpen && !busy ? (
               <MenuList
                 label={actions}
                 trigger={trigger}
                 align="end"
-                onClose={() => onMenu(false)}
+                onClose={() => onMenu(null)}
                 options={[
                   {
                     key: 'delete',
@@ -91,7 +93,7 @@ function PaymentRow({
                     icon: 'trash-outline',
                     danger: true,
                     opensSurface: true,
-                    onSelect: onDelete,
+                    onSelect: () => onDelete(payment),
                   },
                 ]}
               />
@@ -101,7 +103,59 @@ function PaymentRow({
       </View>
     </View>
   );
-}
+});
+
+const PersonRow = memo(function PersonRow({
+  person,
+  first,
+  myUserId,
+  currency,
+  digits,
+}: {
+  person: FinancePersonDto;
+  first: boolean;
+  myUserId: string | null;
+  currency: FinanceSummaryDto['currency'];
+  digits: number;
+}) {
+  const money = (minor: number) => formatMoney(minor, currency, digits);
+  const you = person.userId !== null && person.userId === myUserId;
+  const balance = person.balanceMinor;
+  return (
+    <View role="listitem" style={[styles.person, !first && styles.divided]}>
+      <View style={styles.name}>
+        <Text variant="label" numberOfLines={2}>
+          {you ? `${person.displayName} (you)` : person.displayName}
+        </Text>
+        {person.currentMember ? null : <Badge label="Former member" tone="neutral" />}
+        <Text variant="caption" color="muted">
+          {`Paid ${money(person.paidMinor)} · Share ${money(person.shareMinor)}`}
+        </Text>
+        {person.sentMinor || person.receivedMinor ? (
+          <Text variant="caption" color="muted">
+            {`Sent ${money(person.sentMinor)} · Received ${money(person.receivedMinor)}`}
+          </Text>
+        ) : null}
+      </View>
+      <View style={styles.amount}>
+        <Icon
+          name={
+            balance > 0
+              ? 'arrow-down-circle-outline'
+              : balance < 0
+                ? 'arrow-up-circle-outline'
+                : 'checkmark-circle-outline'
+          }
+          size={18}
+          color={balance < 0 ? colors.accentStrong : colors.primary}
+        />
+        <Text variant="label" color={balance < 0 ? 'accentStrong' : 'text'}>
+          {balanceText(balance, currency, digits, 'they')}
+        </Text>
+      </View>
+    </View>
+  );
+});
 
 type Props = {
   tripId: string;
@@ -134,52 +188,15 @@ export function BalancesView({
 }: Props) {
   const { currency, minorUnitDigits: digits } = summary;
   const money = (minor: number) => formatMoney(minor, currency, digits);
-  const names = namesOf(summary.participants, summary.me.participantId);
+  const { participants } = summary;
+  const mine = summary.me.participantId;
+  const names = useMemo(() => namesOf(participants, mine), [participants, mine]);
+  const shownPeople = useProgressive(participants.length);
+  const shownPayments = useProgressive(settlements.length);
+  const open = useStable((payment: SettlementDto) => router.push(paymentHref(tripId, payment.id)));
+  const remove = useStable(onDelete);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   if (openMenu !== null && !active) setOpenMenu(null);
-  const row = (person: FinancePersonDto, index: number) => {
-    const you = person.userId !== null && person.userId === summary.me.userId;
-    const balance = person.balanceMinor;
-    return (
-      <View
-        key={person.participantId ?? person.userId ?? index}
-        role="listitem"
-        style={[styles.person, index > 0 && styles.divided]}
-      >
-        <View style={styles.name}>
-          <Text variant="label" numberOfLines={2}>
-            {you ? `${person.displayName} (you)` : person.displayName}
-          </Text>
-          {person.currentMember ? null : <Badge label="Former member" tone="neutral" />}
-          <Text variant="caption" color="muted">
-            {`Paid ${money(person.paidMinor)} · Share ${money(person.shareMinor)}`}
-          </Text>
-          {person.sentMinor || person.receivedMinor ? (
-            <Text variant="caption" color="muted">
-              {`Sent ${money(person.sentMinor)} · Received ${money(person.receivedMinor)}`}
-            </Text>
-          ) : null}
-        </View>
-        <View style={styles.amount}>
-          <Icon
-            name={
-              balance > 0
-                ? 'arrow-down-circle-outline'
-                : balance < 0
-                  ? 'arrow-up-circle-outline'
-                  : 'checkmark-circle-outline'
-            }
-            size={18}
-            color={balance < 0 ? colors.accentStrong : colors.primary}
-          />
-          <Text variant="label" color={balance < 0 ? 'accentStrong' : 'text'}>
-            {balanceText(balance, currency, digits, 'they')}
-          </Text>
-        </View>
-      </View>
-    );
-  };
-
   return (
     <View style={styles.view}>
       <View style={[styles.view, wide && styles.wide]}>
@@ -188,7 +205,16 @@ export function BalancesView({
             Balances
           </Text>
           <View role="list" aria-label="Balances">
-            {summary.participants.map(row)}
+            {participants.slice(0, shownPeople).map((person, index) => (
+              <PersonRow
+                key={person.participantId ?? person.userId ?? index}
+                person={person}
+                first={index === 0}
+                myUserId={summary.me.userId}
+                currency={currency}
+                digits={digits}
+              />
+            ))}
           </View>
         </Card>
         <Card padding="default" style={[styles.suggestions, wide && styles.column]}>
@@ -249,17 +275,17 @@ export function BalancesView({
           <Text color="muted">No payments recorded yet.</Text>
         ) : (
           <View role="list" aria-label="Payment history">
-            {settlements.map((payment) => (
+            {settlements.slice(0, shownPayments).map((payment) => (
               <PaymentRow
                 key={payment.id}
                 payment={payment}
                 names={names}
-                money={(minor) => formatMoney(minor, payment.currency, digits)}
+                digits={digits}
                 menuOpen={openMenu === payment.id}
-                onMenu={(open) => setOpenMenu(open ? payment.id : null)}
+                onMenu={setOpenMenu}
                 busy={deleting.includes(payment.id)}
-                onOpen={() => router.push(paymentHref(tripId, payment.id))}
-                onDelete={() => onDelete(payment)}
+                onOpen={open}
+                onDelete={remove}
               />
             ))}
           </View>

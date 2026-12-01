@@ -153,19 +153,28 @@ export function overpayment(
   return amountMinor > Math.min(owes, owed) ? { suggested: null } : null;
 }
 
-/** A recorded payment between the same two, of the same amount, on the same date. */
-export function sameAsRecorded(
+/**
+ * Recorded payments that may be this one: the same two, the same amount, dates at most a day apart.
+ * The server's rule, which also covers what is not read here yet.
+ */
+export function similarRecorded(
   settlements: readonly SettlementDto[],
   from: string,
   to: string,
   amountMinor: number,
   date: string,
-): boolean {
-  return settlements.some(
+): SettlementDto[] {
+  const day = dayNumber(date);
+  return settlements.filter(
     (s) =>
       s.fromParticipantId === from &&
       s.toParticipantId === to &&
       s.amountMinor === amountMinor &&
-      s.date === date,
+      Math.abs(dayNumber(s.date) - day) <= 1,
   );
+}
+
+/** Days since 1970 of a yyyy-MM-dd date; NaN, which is near nothing, for anything else. */
+function dayNumber(date: string): number {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) / 86_400_000 : NaN;
 }

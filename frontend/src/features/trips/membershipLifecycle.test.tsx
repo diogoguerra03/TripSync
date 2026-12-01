@@ -1150,10 +1150,34 @@ describe('what the confirmations say about money', () => {
     expect(screen.queryByText(/Delete (this|a) trip/)).toBeNull();
   });
 
+  it('asks nothing before deleting once the page was left during the read', async () => {
+    let answer!: (value: unknown) => void;
+    financeMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await openTrip();
+    await chooseAction('Delete trip');
+    await act(async () => router.navigate('/'));
+    await act(async () => answer(money('user-1')));
+
+    expect(screen.queryByTestId('alert-dialog')).toBeNull();
+    expect(deleteTrip).not.toHaveBeenCalled();
+  });
+
   describe('for a member leaving', () => {
     beforeEach(() => {
       mockUserId = 'user-2';
       server = [joined];
+    });
+
+    it('asks nothing once the page was left during the read', async () => {
+      let answer!: (value: unknown) => void;
+      financeMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      await openTrip();
+      await start('Leave trip');
+      await act(async () => router.navigate('/'));
+      await act(async () => answer(money('user-2')));
+
+      expect(screen.queryByTestId('alert-dialog')).toBeNull();
+      expect(leaveMock).not.toHaveBeenCalled();
     });
 
     it('says what they owe, and lets them leave', async () => {

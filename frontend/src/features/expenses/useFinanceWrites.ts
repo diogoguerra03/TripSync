@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { ApiError } from '@/api/client';
 import { isUncertainOutcome } from '@/api/describeError';
 import {
+  cancelCreation,
   changeFinanceSettings,
   createExpense,
   createSettlement,
@@ -17,6 +18,7 @@ import {
   type CreateSettlementInput,
   type ExpenseDto,
   type ExpenseInput,
+  type SettingsValues,
 } from '@/api/finance';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
@@ -30,8 +32,9 @@ import {
   type PendingCreation,
   type PendingKind,
 } from './financeCache';
-import type { Currency } from './money';
-import { isExpenseGone, isHttp, isPaymentGone, isTripGone } from './messages';
+import { markerStorage } from './markerStorage';
+import type { Marker, MarkerScope } from './markerTypes';
+import { hasCode, isExpenseGone, isHttp, isPaymentGone, isRefusal, isTripGone } from './messages';
 
 /** Nothing was done, nothing to report, or the trip is not there any more. */
 type Common = { kind: 'failed'; error: unknown } | { kind: 'ignored' } | { kind: 'unavailable' };
@@ -41,10 +44,22 @@ export type CreateOutcome =
   | { kind: 'created'; changedSince: boolean }
   /** It had been created and then deleted: it is not created again. */
   | { kind: 'gone' }
-  /** No usable answer: it may or may not exist. Sending the same again settles it. */
-  | { kind: 'unknown' }
+  /**
+   * No usable answer: it may or may not exist. Sending the same again settles it. `full`: it was
+   * refused and could not be cancelled, because the limit of cancellations is reached.
+   */
+  | { kind: 'unknown'; full?: boolean }
   /** Another submission is still unsettled: this one was not sent. */
   | { kind: 'blocked' }
+  | Common;
+
+export type CheckOutcome =
+  | { kind: 'recorded' }
+  | { kind: 'deleted' }
+  /** Not recorded, and now it never will be. */
+  | { kind: 'cancelled' }
+  | { kind: 'full' }
+  | { kind: 'unknown' }
   | Common;
 
 export type UpdateOutcome =
@@ -62,13 +77,11 @@ export type DeleteOutcome =
 
 export type SettingsOutcome =
   | { kind: 'saved' }
-  /** The server no longer has what the person was looking at: nothing was sent. */
+  /** The server no longer has what the person was looking at: nothing was changed. */
   | { kind: 'stale' }
   | { kind: 'notSaved' }
   | { kind: 'unknown' }
   | Common;
-
-type Settings = { currency: Currency; budgetMinor: number | null };
 
 /**
  * The money writes of a trip. No optimistic updates and no automatic retries: the cache changes only
@@ -130,10 +143,26 @@ export function useFinanceWrites(tripId: string) {
     return { kind: 'unavailable' };
   };
   const refresh = (owner: string) => void refreshFinance(queryClient, owner, tripId);
+  const rereadMarkers = (owner: string, kind: PendingKind) =>
+    void queryClient.invalidateQueries({ queryKey: financeKeys.markers(owner, tripId, kind) });
+  /** A settled operation leaves what the screens know at once, not only after the next read. */
+  const forgetMarker = async (scope: MarkerScope, clientKey: string) => {
+    await markerStorage.remove(scope, clientKey).catch(() => undefined);
+    queryClient.setQueryData<Marker[]>(
+      financeKeys.markers(scope.userId, tripId, scope.kind),
+      (markers) => markers?.filter((marker) => marker.clientKey !== clientKey),
+    );
+    rereadMarkers(scope.userId, scope.kind);
+  };
 
   /**
-   * Sends exactly `input`, which is what is remembered until the server has answered clearly.
-   * `post` answers whether the stored record has been changed since it was created.
+   * Sends exactly `input`, which is what is remembered until the outcome is known: in memory as sent,
+   * and on the device as a marker written first. `post` answers whether the stored record has been
+   * changed since it was created.
+   *
+   * Only these end it: success, "recorded and deleted", "cancelled", and, for a first send alone, a
+   * refusal by the application. A refused RESEND says nothing about the original, which may still
+   * arrive, so it is cancelled before it is given up.
    */
   const createVia = <K extends PendingKind>(
     kind: K,
@@ -142,37 +171,112 @@ export function useFinanceWrites(tripId: string) {
     post: (owner: string) => Promise<boolean>,
   ) =>
     run<CreateOutcome>(target, async (owner) => {
+      const scope: MarkerScope = { userId: owner, tripId, kind };
+      const { clientKey } = input;
       const read = () => readPending(queryClient, owner, tripId, kind);
-      const keep = (state: PendingCreation['state'] | null) =>
-        writePending(queryClient, owner, tripId, state && { input, state }, kind);
       const unsettled = read();
-      if (unsettled && unsettled.input.clientKey !== input.clientKey) return { kind: 'blocked' };
+      if (unsettled && unsettled.input.clientKey !== clientKey) return { kind: 'blocked' };
+      const resend = unsettled?.state === 'unknown';
+      let stored = true;
+      const keep = (state: PendingCreation['state'] | null) =>
+        writePending(queryClient, owner, tripId, state && { input, state, stored }, kind);
+      /** The outcome is known: nothing is left to remember. */
+      const settle = async () => {
+        await forgetMarker(scope, clientKey);
+        keep(null);
+      };
+      keep('sending');
+      if (!resend) {
+        // Another one of this kind, left by a reload or another tab, is resolved first.
+        const others = await markerStorage.list(scope).catch(() => []);
+        if (others.some((marker) => marker.clientKey !== clientKey)) {
+          keep(null);
+          rereadMarkers(owner, kind);
+          return { kind: 'blocked' };
+        }
+      }
+      stored = await markerStorage.add(scope, { clientKey, createdAt: Date.now() }).then(
+        () => true,
+        () => false,
+      );
+      if (currentUser.current !== owner) {
+        // Not sent. A first send leaves nothing behind; an earlier one stays unresolved.
+        if (!resend) await markerStorage.remove(scope, clientKey).catch(() => undefined);
+        return { kind: 'ignored' };
+      }
       keep('sending');
       try {
         const changedSince = await post(owner);
-        // Answers for an account that has gone create nothing: its entry went with it.
-        keep(null);
+        // Proof, whoever is signed in by now.
+        await settle();
         refresh(owner);
         return { kind: 'created', changedSince };
       } catch (error) {
-        if (currentUser.current !== owner) return { kind: 'ignored' };
         if (isExpenseGone(error) || isPaymentGone(error)) {
-          keep(null);
+          await settle();
           refresh(owner);
           return { kind: 'gone' };
         }
-        if (isTripGone(error)) return gone(owner);
-        if (isUncertainOutcome(error)) {
-          // Gone meanwhile (signed out, or the trip was dropped): nothing is brought back.
-          if (read() === null) return { kind: 'ignored' };
-          keep('unknown');
+        if (hasCode(error, 'creation_cancelled')) {
+          await settle();
           refresh(owner);
-          return { kind: 'unknown' };
+          return { kind: 'failed', error };
         }
-        // A clear refusal: the server looked for the key first, so it was not created.
-        keep(null);
+        // The account went meanwhile: its marker stays for when it is back.
+        if (currentUser.current !== owner) return { kind: 'ignored' };
+        // No access says nothing about what was sent: it stays, to be settled after rejoining.
+        if (isTripGone(error)) {
+          keep('unknown');
+          return gone(owner);
+        }
+        let full = false;
+        if (isRefusal(error)) {
+          if (!resend) {
+            await settle();
+            refresh(owner);
+            return { kind: 'failed', error };
+          }
+          try {
+            const outcome = await cancelCreation(tripId, kind, clientKey, owner);
+            await settle();
+            refresh(owner);
+            if (outcome === 'RECORDED') return { kind: 'created', changedSince: false };
+            if (outcome === 'DELETED') return { kind: 'gone' };
+            return { kind: 'failed', error };
+          } catch (cancelError) {
+            if (currentUser.current !== owner) return { kind: 'ignored' };
+            if (isTripGone(cancelError)) {
+              keep('unknown');
+              return gone(owner);
+            }
+            full = hasCode(cancelError, 'cancellation_limit_reached');
+          }
+        }
+        // Signed out meanwhile: nothing is brought back into the new session's memory.
+        if (read() === null) return { kind: 'ignored' };
+        keep('unknown');
         refresh(owner);
-        return { kind: 'failed', error };
+        return full ? { kind: 'unknown', full } : { kind: 'unknown' };
+      }
+    });
+
+  /** Settles a creation known only by its marker. Nothing calls this by itself. */
+  const check = (kind: PendingKind, clientKey: string) =>
+    run<CheckOutcome>(`check-${kind}`, async (owner) => {
+      try {
+        const outcome = await cancelCreation(tripId, kind, clientKey, owner);
+        await forgetMarker({ userId: owner, tripId, kind }, clientKey);
+        if (readPending(queryClient, owner, tripId, kind)?.input.clientKey === clientKey) {
+          writePending(queryClient, owner, tripId, null, kind);
+        }
+        refresh(owner);
+        if (outcome === 'RECORDED') return { kind: 'recorded' };
+        return { kind: outcome === 'DELETED' ? 'deleted' : 'cancelled' };
+      } catch (error) {
+        if (isTripGone(error)) return gone(owner);
+        if (hasCode(error, 'cancellation_limit_reached')) return { kind: 'full' };
+        if (isRefusal(error)) return { kind: 'failed', error };
+        return { kind: 'unknown' };
       }
     });
 
@@ -289,31 +393,21 @@ export function useFinanceWrites(tripId: string) {
     });
 
   /**
-   * The server replaces currency and budget together and has no version to compare, so they are read
-   * first: if they are not what was on screen, nothing is sent. A change landing between that read
-   * and the write is still overwritten (the last write wins).
+   * Currency and budget are replaced together, only if the server still has what was on screen
+   * (`seen`) or already has what is wanted.
    */
-  const settings = (wanted: Settings, seen: Settings) =>
+  const settings = (wanted: SettingsValues, seen: SettingsValues) =>
     run<SettingsOutcome>('settings', async (owner) => {
       try {
-        await queryClient.cancelQueries({ queryKey: financeKeys.trip(owner, tripId) });
-        const now = await getFinance(tripId, undefined, owner);
-        if (currentUser.current !== owner) return { kind: 'ignored' };
-        if (now.currency !== seen.currency || now.budgetMinor !== seen.budgetMinor) {
-          refresh(owner);
-          return { kind: 'stale' };
-        }
-      } catch (error) {
-        if (isTripGone(error)) return gone(owner);
-        refresh(owner);
-        return { kind: 'failed', error };
-      }
-      try {
-        await changeFinanceSettings(tripId, wanted, owner);
+        await changeFinanceSettings(tripId, { ...wanted, expected: seen }, owner);
         refresh(owner);
         return { kind: 'saved' };
       } catch (error) {
         if (isTripGone(error)) return gone(owner);
+        if (hasCode(error, 'settings_changed')) {
+          refresh(owner);
+          return { kind: 'stale' };
+        }
         if (!isUncertainOutcome(error)) {
           refresh(owner);
           return { kind: 'failed', error };
@@ -333,5 +427,5 @@ export function useFinanceWrites(tripId: string) {
       }
     });
 
-  return { create: send, update, remove, settings, pay, removePayment, running };
+  return { create: send, update, remove, settings, pay, removePayment, check, running };
 }

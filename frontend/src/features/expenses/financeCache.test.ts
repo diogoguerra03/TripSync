@@ -29,7 +29,7 @@ it('keeps an unsettled submission per account and trip, and forgets it with the 
   expect(readPending(client, 'u1', 't1')).toBeNull();
 });
 
-it('drops a trip’s money with the trip, and only that trip’s', () => {
+it('drops a trip’s figures with the trip, but not what is still unsettled', () => {
   const client = createQueryClient();
   for (const trip of ['t1', 't2']) {
     client.setQueryData(financeKeys.trip('u1', trip), { expenses: [] });
@@ -40,7 +40,8 @@ it('drops a trip’s money with the trip, and only that trip’s', () => {
   dropFromList(client, 'u1', 't1');
 
   expect(client.getQueryData(financeKeys.trip('u1', 't1'))).toBeUndefined();
-  expect(readPending(client, 'u1', 't1')).toBeNull();
+  // Access may come back; losing it says nothing about what was sent.
+  expect(readPending(client, 'u1', 't1')).toBe(pending);
   expect(client.getQueryData(financeKeys.trip('u1', 't2'))).toBeDefined();
   expect(readPending(client, 'u1', 't2')).toBe(pending);
   clearQueryClient(client);

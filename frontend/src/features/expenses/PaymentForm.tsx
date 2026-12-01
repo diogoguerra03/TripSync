@@ -17,6 +17,7 @@ import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { DateField, DatePickerPanel, MAX_DATE, MIN_DATE } from '@/features/trips/DateField';
 import { formatIsoParts, normalizeDateText, todayParts } from '@/features/trips/dates';
+import { formatShortDate } from '@/features/trips/format';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { colors, radii, spacing } from '@/theme';
 
@@ -32,6 +33,10 @@ import {
   PAYMENT_INTRO,
   PAYMENT_NOT_YOURS_MESSAGE,
   PAYMENT_UNKNOWN_MESSAGE,
+  SIMILAR_PAYMENT_MESSAGE,
+  CANCEL_FULL_MESSAGE,
+  CANNOT_READ_MARKERS_MESSAGE,
+  MEMORY_ONLY_MESSAGE,
 } from './messages';
 import {
   buildPayment,
@@ -41,11 +46,13 @@ import {
   overpayment,
   paymentPeople,
   previewOf,
-  sameAsRecorded,
+  similarRecorded,
   type PaymentDraft,
   type PaymentErrors,
 } from './payment';
+import { UncheckedNotice } from './UncheckedNotice';
 import { useFinanceWrites } from './useFinanceWrites';
+import { useMarkers } from './useMarkers';
 
 const DISCARD = {
   title: 'Discard this payment record?',
@@ -144,6 +151,8 @@ export function PaymentForm({
   const [done, setDone] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [writeLost, setWriteLost] = useState(false);
+  const { orphans, unreadable } = useMarkers(userId, tripId, 'settlement');
+  const unchecked = pending === null && orphans.length > 0;
   const [calendar, setCalendar] = useState(false);
   const dateInput = useRef<TextInputInstance>(null);
   const closeCalendar = () => {
@@ -203,7 +212,7 @@ export function PaymentForm({
   const away = lost || writeLost;
   const notYours =
     Boolean(values.from && values.to) && !mayRecord(isOwner, me, values.from, values.to);
-  const blocked = currencyMoved || away || notYours;
+  const blocked = currencyMoved || away || notYours || unchecked;
 
   const complete =
     !locked &&
@@ -216,15 +225,26 @@ export function PaymentForm({
   const informed = complete && settled;
   const preview = informed ? previewOf(summary, values.from, values.to, amountMinor) : null;
   const over = informed ? overpayment(summary, values.from, values.to, amountMinor) : null;
-  const repeated =
-    complete &&
-    sameAsRecorded(
-      settlements,
-      values.from,
-      values.to,
-      amountMinor,
-      normalizeDateText(values.date),
-    );
+  /** What is shown as possibly the same money, and so confirmed by recording all the same. */
+  const similar = complete
+    ? similarRecorded(
+        settlements,
+        values.from,
+        values.to,
+        amountMinor,
+        normalizeDateText(values.date),
+      )
+    : [];
+
+  const similarWarning = similar.length ? (
+    <Warning
+      message={`A payment of ${show(similar[0].amountMinor)} from ${names(values.from)} to ${names(values.to)} is already recorded on ${similar
+        .map((s) => formatShortDate(s.date) ?? s.date)
+        .join(', ')}. Record it again only if the money was paid twice.`}
+    />
+  ) : null;
+  /** The server saw one this form had not: it is shown beside what the server said. */
+  const refusedAsSimilar = notice === SIMILAR_PAYMENT_MESSAGE;
 
   const after = (id: string, balance: number) =>
     id === summary.me.participantId
@@ -265,7 +285,10 @@ export function PaymentForm({
         case 'unavailable':
           setWriteLost(true);
           return;
-        // 'unknown' and 'blocked' leave the unsettled submission, which the form then shows.
+        case 'unknown':
+          if (outcome.full) setNotice(CANCEL_FULL_MESSAGE);
+          return;
+        // 'blocked' leaves the unsettled one, which the form then shows.
       }
     } finally {
       running.current = false;
@@ -296,7 +319,11 @@ export function PaymentForm({
     }
     setErrors({});
     // A new key for a new intention; it stays with this body until the server answers clearly.
-    void record({ ...built.input, clientKey: newClientKey() });
+    void record({
+      ...built.input,
+      clientKey: newClientKey(),
+      ...(similar.length ? { confirmedSimilarIds: similar.map((s) => s.id) } : null),
+    });
   }
 
   const close = () =>
@@ -342,7 +369,7 @@ export function PaymentForm({
           }
           primary={
             <Button
-              label={locked ? 'Send again' : 'Record payment'}
+              label={locked ? 'Send again' : similar.length ? 'Record anyway' : 'Record payment'}
               onPress={submit}
               loading={busy}
               // Not `disabled`: the focus may be on it when it stops being usable.
@@ -355,7 +382,19 @@ export function PaymentForm({
       <View style={styles.form}>
         <Text color="muted">{PAYMENT_INTRO}</Text>
         {locked ? <Banner tone="error" message={PAYMENT_UNKNOWN_MESSAGE} /> : null}
-        {notice && !locked ? <Banner tone="error" message={notice} /> : null}
+        {locked && unsettled.stored === false ? (
+          <Banner tone="info" message={MEMORY_ONLY_MESSAGE} />
+        ) : null}
+        {!locked && unreadable ? (
+          <Banner tone="info" message={CANNOT_READ_MARKERS_MESSAGE} />
+        ) : null}
+        {unchecked && !saving ? (
+          <UncheckedNotice tripId={tripId} kind="settlement" orphans={orphans} />
+        ) : null}
+        {notice && (!locked || notice === CANCEL_FULL_MESSAGE) ? (
+          <Banner tone="error" message={notice} />
+        ) : null}
+        {refusedAsSimilar && !locked ? similarWarning : null}
         {limited && !locked ? (
           <Banner
             tone="info"
@@ -470,11 +509,7 @@ export function PaymentForm({
           editable={!locked && !busy}
           error={errors.note}
         />
-        {repeated ? (
-          <Warning
-            message={`A payment of ${show(amountMinor)} from ${names(values.from)} to ${names(values.to)} on this date is already recorded. Record it again only if the money was paid twice.`}
-          />
-        ) : null}
+        {refusedAsSimilar ? null : similarWarning}
       </View>
     </ModalSheet>
   );

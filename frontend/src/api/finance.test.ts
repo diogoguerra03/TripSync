@@ -196,12 +196,21 @@ describe('requests', () => {
         { url: '/trips/t/finance/participants/prepare', method: 'POST' },
       ],
       [
-        () => changeFinanceSettings('t', { currency: 'JPY', budgetMinor: null }, 'u'),
+        () =>
+          changeFinanceSettings(
+            't',
+            { currency: 'JPY', budgetMinor: null, expected: { currency: 'EUR', budgetMinor: 5 } },
+            'u',
+          ),
         summaryOf([]),
         {
           url: '/trips/t/finance/settings',
           method: 'PUT',
-          json: { currency: 'JPY', budgetMinor: null },
+          json: {
+            currency: 'JPY',
+            budgetMinor: null,
+            expected: { currency: 'EUR', budgetMinor: 5 },
+          },
         },
       ],
     ];

@@ -9,6 +9,7 @@
 const shared = {
   moduleNameMapper: { '\\.css$': '<rootDir>/jest.styleMock.js', '^@/(.*)$': '<rootDir>/src/$1' },
   setupFiles: ['<rootDir>/jest.setup.js'],
+  setupFilesAfterEnv: ['<rootDir>/jest.afterEnv.js'],
 };
 
 module.exports = {

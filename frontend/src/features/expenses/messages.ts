@@ -42,6 +42,27 @@ export const PAYMENT_INTRO =
   'Record a payment made outside TripSync. No money will be transferred.';
 export const PAYMENT_UNKNOWN_MESSAGE =
   "We couldn't confirm whether this payment was recorded. Send it again to find out: the same submission is never recorded twice.";
+export const MEMORY_ONLY_MESSAGE =
+  'This device couldn’t keep a note of it. If you reload or close the app, check the list before entering it again.';
+export const CANNOT_READ_MARKERS_MESSAGE =
+  'This device can’t keep notes of unconfirmed submissions. If one was interrupted before, check the list first.';
+export const CANCEL_FULL_MESSAGE =
+  'It can’t be discarded: this trip has reached your limit of discarded submissions.';
+
+const unchecked = (one: string, record: string, recorded: string) => ({
+  waiting: `${one} sent from this device has no known result.`,
+  explain: `Checking tells you what happened. If it has not been ${record} by then, it is permanently cancelled.`,
+  recorded: `It was ${record}. It is in the ${recorded}.`,
+  deleted: `It had been ${record} and was then deleted.`,
+  cancelled: `It was not ${record}, and now it never will be. You can enter it again.`,
+  unknown: 'We couldn’t check. Nothing is forgotten; try again.',
+  full: `It can’t be settled here: this trip has reached your limit of discarded submissions. Check the ${recorded}.`,
+});
+export const UNCHECKED_MESSAGES = {
+  expense: unchecked('An expense', 'added', 'list'),
+  settlement: unchecked('A payment', 'recorded', 'payment history'),
+};
+
 export const PAYMENT_ALREADY_DELETED_MESSAGE =
   'This payment had been recorded and was then deleted. It was not recorded again.';
 export const PAYMENT_GONE_MESSAGE =
@@ -57,6 +78,9 @@ export const PAYMENT_DELETE_FORBIDDEN_MESSAGE =
   'Only the trip owner, whoever recorded it, or the sender or recipient can delete this record.';
 export const PAYMENT_NOT_YOURS_MESSAGE = 'You can only record a payment you made or received.';
 
+export const SIMILAR_PAYMENT_MESSAGE =
+  'A similar payment is already recorded. Check it below, then record again only if the money was paid twice.';
+
 /** Refusals whose wording depends on what was being written. */
 export function describePaymentError(error: unknown): string {
   if (hasCode(error, 'participant_not_eligible')) {
@@ -64,6 +88,9 @@ export function describePaymentError(error: unknown): string {
   }
   if (hasCode(error, 'duplicate_key_mismatch')) {
     return 'This submission was already used for a different payment. Check the history.';
+  }
+  if (hasCode(error, 'similar_settlement')) {
+    return SIMILAR_PAYMENT_MESSAGE;
   }
   if (isHttp(error, 403)) return PAYMENT_NOT_YOURS_MESSAGE;
   return describeFinanceError(error);
@@ -75,6 +102,12 @@ export const hasCode = (error: unknown, code: string) =>
   error instanceof ApiError && error.kind === 'http' && error.code === code;
 export const isExpenseGone = (error: unknown) => hasCode(error, 'expense_not_found');
 export const isPaymentGone = (error: unknown) => hasCode(error, 'settlement_not_found');
+/**
+ * The application itself refused this request: nothing was written by IT. Rate limits, gateway
+ * answers and session trouble are not this, and nothing here says anything about an earlier request.
+ */
+export const isRefusal = (error: unknown) =>
+  isHttp(error, 400) || isHttp(error, 403) || (isHttp(error, 409) && error.code !== undefined);
 /** A 404 without one of those codes is about the trip itself. */
 export const isTripGone = (error: unknown) =>
   isHttp(error, 404) && !isExpenseGone(error) && !isPaymentGone(error);
@@ -105,6 +138,8 @@ export function describeFinanceError(error: unknown): string {
         return PAYMENT_GONE_MESSAGE;
       case 'settlement_limit_reached':
         return 'This trip has reached its limit of recorded payments.';
+      case 'creation_cancelled':
+        return 'This submission had been cancelled, so nothing was saved. You can enter it again.';
       case 'participant_limit_reached':
         return 'This trip has reached its limit of people in its expense history.';
     }

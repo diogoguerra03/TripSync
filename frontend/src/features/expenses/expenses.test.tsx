@@ -9,6 +9,7 @@ import { renderRouter } from 'expo-router/testing-library';
 
 import { ApiError } from '@/api/client';
 import {
+  cancelCreation,
   changeFinanceSettings,
   createExpense,
   deleteExpense,
@@ -17,9 +18,11 @@ import {
   getSettlements,
   prepareParticipants,
   updateExpense,
+  type CreateExpenseInput,
   type ExpenseDto,
   type FinancePersonDto,
   type FinanceSummaryDto,
+  type SettingsValues,
 } from '@/api/finance';
 import { clearQueryClient, createQueryClient } from '@/api/queryClient';
 import { getTrip, listTrips, type TripDto } from '@/api/trips';
@@ -35,7 +38,9 @@ import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
 import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
-import { financeKeys } from './financeCache';
+import { financeKeys, readPending } from './financeCache';
+import { markerStorage } from './markerStorage';
+import { checkExpected, creationLedger } from './testServer';
 import { ANA, BRUNO, CARLA, expense, person, settlement, summaryOf } from './testFixtures';
 
 let mockUserId = 'user-1';
@@ -86,11 +91,13 @@ jest.mock('@/api/finance', () => ({
   updateExpense: jest.fn(),
   deleteExpense: jest.fn(),
   changeFinanceSettings: jest.fn(),
+  cancelCreation: jest.fn(),
 }));
 
 const financeMock = getFinance as jest.Mock;
 const listMock = getExpenses as jest.Mock;
 const prepareMock = prepareParticipants as jest.Mock;
+let ledger = creationLedger();
 const createMock = createExpense as jest.Mock;
 const updateMock = updateExpense as jest.Mock;
 const deleteMock = deleteExpense as jest.Mock;
@@ -191,7 +198,13 @@ beforeEach(() => {
         role: p.userId === 'user-1' ? 'OWNER' : 'MEMBER',
       })),
   );
-  createMock.mockImplementation(async (_t, input) => {
+  ledger = creationLedger();
+  (cancelCreation as jest.Mock)
+    .mockReset()
+    .mockImplementation(async (_t, kind, key: string) =>
+      ledger.cancel(kind, key, (id) => server.some((e) => e.id === id)),
+    );
+  const record = (input: CreateExpenseInput) => {
     const made = expense({
       id: `e${server.length + 1}`,
       description: input.description,
@@ -206,7 +219,15 @@ beforeEach(() => {
     });
     server = [...server, made];
     return made;
-  });
+  };
+  createMock.mockImplementation(async (_t, input: CreateExpenseInput) =>
+    ledger.create(
+      'expense',
+      input,
+      (id) => server.find((e) => e.id === id),
+      () => record(input),
+    ),
+  );
 });
 afterEach(async () => {
   await cleanup();
@@ -648,7 +669,7 @@ describe('adding an expense', () => {
     expect(createMock.mock.calls[0][1].date).toBe('2027-03-05');
   });
 
-  it('forgets the submission and the trip when a write finds the trip gone', async () => {
+  it('drops the trip a write finds gone, keeping the submission to settle', async () => {
     createMock.mockRejectedValue(new ApiError('http', 404, 'x', { detail: 'Trip not found.' }));
     await openNew();
     await fill();
@@ -656,7 +677,44 @@ describe('adding an expense', () => {
     await save();
 
     expect(screen.getAllByText('Trip not found').length).toBeGreaterThan(0);
-    expect(client.getQueryData(financeKeys.pending('user-1', 't1')) ?? null).toBeNull();
+    expect(readPending(client, 'user-1', 't1')?.state).toBe('unknown');
+  });
+
+  it('offers to check one noted before a reload, and saves no other until then', async () => {
+    const scope = { userId: 'user-1', tripId: 't1', kind: 'expense' as const };
+    await markerStorage.add(scope, { clientKey: 'before-reload', createdAt: 1 });
+    await open();
+    expect(screen.getByText(/An expense sent from this device has no known result/)).toBeTruthy();
+    await press('Add expense');
+    await screen.findByLabelText('Description');
+    await flush();
+    expect(off('Save expense')).toBe(true);
+    expect(cancelCreation).not.toHaveBeenCalled();
+
+    await fireEvent.press(inDialog('Check what happened'));
+    await flush();
+    expect(off('Save expense')).toBe(false);
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('says that nothing was noted, and when it cannot be discarded', async () => {
+    const broken = jest
+      .spyOn(markerStorage, 'add')
+      .mockRejectedValueOnce(new Error('full'))
+      .mockRejectedValueOnce(new Error('full'));
+    createMock
+      .mockRejectedValueOnce(net())
+      .mockRejectedValueOnce(http(409, 'participant_not_eligible'));
+    (cancelCreation as jest.Mock).mockRejectedValueOnce(http(409, 'cancellation_limit_reached'));
+    await openNew();
+    await fill();
+    await save();
+    expect(screen.getByText(/couldn’t keep a note of it/)).toBeTruthy();
+
+    await save('Send again');
+    expect(screen.getByText(/It can’t be discarded/)).toBeTruthy();
+    expect(inDialog('Send again')).toBeTruthy();
+    broken.mockRestore();
   });
 
   it('asks again for the people only when told to', async () => {
@@ -953,13 +1011,23 @@ describe('editing and deleting', () => {
   });
 });
 
+function serverSettings(asked: SettingsValues & { expected: SettingsValues }) {
+  checkExpected(
+    { currency: settings.currency ?? 'EUR', budgetMinor: settings.budgetMinor ?? null },
+    asked,
+  );
+  if (asked.currency !== (settings.currency ?? 'EUR') && server.length) {
+    throw http(409, 'currency_locked');
+  }
+  const { expected: _expected, ...wanted } = asked;
+  settings = { ...settings, ...wanted, minorUnitDigits: wanted.currency === 'JPY' ? 0 : 2 };
+  return summaryOf(server, { people, over: settings });
+}
+
 describe('the currency', () => {
   beforeEach(() => {
     server = [];
-    settingsMock.mockImplementation(async (_t, wanted) => {
-      settings = { ...settings, ...wanted, minorUnitDigits: wanted.currency === 'JPY' ? 0 : 2 };
-      return summaryOf(server, { people, over: settings });
-    });
+    settingsMock.mockImplementation(async (_t, asked) => serverSettings(asked));
   });
   const openCurrency = async () => {
     await open();
@@ -977,7 +1045,7 @@ describe('the currency', () => {
 
     expect(settingsMock).toHaveBeenCalledWith(
       't1',
-      { currency: 'JPY', budgetMinor: null },
+      { currency: 'JPY', budgetMinor: null, expected: { currency: 'EUR', budgetMinor: null } },
       'user-1',
     );
     expect(await screen.findByText('Currency: JPY')).toBeTruthy();
@@ -994,7 +1062,7 @@ describe('the currency', () => {
     expect(off('Save currency')).toBe(true);
     await type('New budget (JPY)', '30000');
     await save('Save currency');
-    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'JPY', budgetMinor: 30000 });
+    expect(settingsMock.mock.calls[0][1]).toMatchObject({ currency: 'JPY', budgetMinor: 30000 });
   });
 
   it('clears the budget only when told to', async () => {
@@ -1003,7 +1071,7 @@ describe('the currency', () => {
     await fireEvent.press(screen.getByRole('radio', { name: 'USD, US dollar' }));
     await fireEvent.press(screen.getByRole('radio', { name: 'Clear the budget' }));
     await save('Save currency');
-    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'USD', budgetMinor: null });
+    expect(settingsMock.mock.calls[0][1]).toMatchObject({ currency: 'USD', budgetMinor: null });
   });
 
   it.each<[string, boolean]>([
@@ -1035,13 +1103,14 @@ describe('the currency', () => {
     expect(query('Save currency')).toBeNull();
   });
 
-  it('sends no currency over a budget set elsewhere meanwhile', async () => {
+  it('writes no currency over a budget set elsewhere meanwhile', async () => {
     await openCurrency();
     await fireEvent.press(screen.getByRole('radio', { name: 'JPY, Japanese yen' }));
     settings = { budgetMinor: 20000 };
     await save('Save currency');
     await flush();
-    expect(settingsMock).not.toHaveBeenCalled();
+    expect(settingsMock).toHaveBeenCalledTimes(1);
+    expect(settings).toEqual({ budgetMinor: 20000 });
     expect(screen.getByText(/changed meanwhile. Nothing was saved/)).toBeTruthy();
     expect(screen.getByText(/budget of €200.00. It is not converted/)).toBeTruthy();
   });
@@ -1131,10 +1200,7 @@ const spend = (amountMinor: number, over: Partial<ExpenseDto> = {}) =>
 describe('the budget', () => {
   beforeEach(() => {
     server = [spend(55089)];
-    settingsMock.mockImplementation(async (_t, wanted) => {
-      settings = { ...settings, ...wanted };
-      return summaryOf(server, { people, over: settings });
-    });
+    settingsMock.mockImplementation(async (_t, asked) => serverSettings(asked));
   });
   const budgetField = () => screen.getByLabelText('Budget amount (EUR)');
   const openBudget = async (name = 'Set budget') => {
@@ -1157,7 +1223,11 @@ describe('the budget', () => {
     await save('Save budget');
 
     expect(settingsMock.mock.calls).toEqual([
-      ['t1', { currency: 'EUR', budgetMinor: 75000 }, 'user-1'],
+      [
+        't1',
+        { currency: 'EUR', budgetMinor: 75000, expected: { currency: 'EUR', budgetMinor: null } },
+        'user-1',
+      ],
     ]);
     await closed();
     expect(screen.getByText('Budget saved')).toBeTruthy();
@@ -1205,7 +1275,7 @@ describe('the budget', () => {
     expect(off('Save budget')).toBe(true);
     await fireEvent.changeText(screen.getByLabelText('Budget amount (JPY)'), '30000');
     await save('Save budget');
-    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'JPY', budgetMinor: 30000 });
+    expect(settingsMock.mock.calls[0][1]).toMatchObject({ currency: 'JPY', budgetMinor: 30000 });
     expect(screen.getByText('Trip budget: ¥30,000')).toBeTruthy();
   });
 
@@ -1216,7 +1286,7 @@ describe('the budget', () => {
     expect(off('Save budget')).toBe(true);
     await fireEvent.changeText(budgetField(), '300,5');
     await save('Save budget');
-    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'EUR', budgetMinor: 30050 });
+    expect(settingsMock.mock.calls[0][1]).toMatchObject({ currency: 'EUR', budgetMinor: 30050 });
 
     await press('Edit budget');
     await flush();
@@ -1228,7 +1298,7 @@ describe('the budget', () => {
     await fireEvent.press(inDialog('Remove budget'));
     await confirm('Remove budget');
     await flush();
-    expect(settingsMock.mock.calls[1][1]).toEqual({ currency: 'EUR', budgetMinor: null });
+    expect(settingsMock.mock.calls[1][1]).toMatchObject({ currency: 'EUR', budgetMinor: null });
     await closed();
     expect(screen.getByText('Budget removed')).toBeTruthy();
     expect(screen.getByText('No trip budget')).toBeTruthy();
@@ -1253,7 +1323,7 @@ describe('the budget', () => {
     expect(query('Remove budget')).toBeNull();
   });
 
-  it('sends nothing over a budget changed elsewhere until it has been seen', async () => {
+  it('writes nothing over a budget changed elsewhere until it has been seen', async () => {
     settings = { budgetMinor: 20000 };
     await openBudget('Edit budget');
     await fireEvent.changeText(budgetField(), '300');
@@ -1261,13 +1331,17 @@ describe('the budget', () => {
     await save('Save budget');
     await flush();
 
-    expect(settingsMock).not.toHaveBeenCalled();
+    expect(settings.budgetMinor).toBe(90000);
     expect(screen.getByText(/changed meanwhile. Nothing was saved/)).toBeTruthy();
     expect(screen.getByText('The budget is now €900.00. Saving replaces it.')).toBeTruthy();
     // What was typed is still there, and saving again is a decision made knowing it.
     expect(budgetField().props.value).toBe('300');
     await save('Save budget');
-    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'EUR', budgetMinor: 30000 });
+    expect(settingsMock.mock.calls[1][1]).toMatchObject({
+      budgetMinor: 30000,
+      expected: { currency: 'EUR', budgetMinor: 90000 },
+    });
+    expect(settings.budgetMinor).toBe(30000);
   });
 
   it.each<[string, number | null, string]>([
@@ -1294,18 +1368,41 @@ describe('the budget', () => {
     await save('Save budget');
     await flush();
 
-    expect(settingsMock).not.toHaveBeenCalled();
+    expect(settings).toEqual({ currency: 'USD' });
     expect(screen.getByLabelText('Budget amount (USD)').props.value).toBe('');
     expect(off('Save budget')).toBe(true);
   });
 
-  it('is not sent when the settings cannot be read first', async () => {
+  it('keeps what was typed after a refusal, and saves on the next try', async () => {
     await openBudget();
     await fireEvent.changeText(budgetField(), '300');
-    financeMock.mockRejectedValueOnce(net());
+    settingsMock.mockRejectedValueOnce(http(429));
     await save('Save budget');
+    expect(screen.getByText(/Too many requests/)).toBeTruthy();
+    expect(budgetField().props.value).toBe('300');
+
+    await save('Save budget');
+    await flush();
+    expect(settings.budgetMinor).toBe(30000);
+    expect(screen.getByText('Budget saved')).toBeTruthy();
+  });
+
+  it('is not shown until the settings load, and offers to try again', async () => {
+    financeMock.mockRejectedValue(net());
+    await open('/trips/t1/budget');
+    await flush();
+    expect(screen.queryByLabelText('Budget amount (EUR)')).toBeNull();
+    const retry = within(screen.getByTestId('modal-dialog')).getByRole('button', {
+      name: 'Try again',
+    });
+
+    financeMock.mockImplementation(async (_t, _s, user: string) =>
+      summaryOf(server, { me: user, people, over: settings }),
+    );
+    await fireEvent.press(retry);
+    await flush();
+    expect(budgetField().props.value).toBe('');
     expect(settingsMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/Couldn't reach TripSync/)).toBeTruthy();
   });
 
   it.each<[string, boolean, 'save' | 'remove']>([
@@ -1370,16 +1467,6 @@ describe('the budget', () => {
     expect(dialog().getByText('Trip not found')).toBeTruthy();
   });
 
-  it('sends nothing to a trip the read before finds gone', async () => {
-    await openBudget();
-    await fireEvent.changeText(budgetField(), '300');
-    financeMock.mockRejectedValueOnce(missing());
-    await save('Save budget');
-    await flush();
-    expect(settingsMock).not.toHaveBeenCalled();
-    expect(dialog().getByText('Trip not found')).toBeTruthy();
-  });
-
   it('removes nothing when the budget changed while the question was open', async () => {
     settings = { budgetMinor: 20000 };
     await openBudget('Edit budget');
@@ -1387,32 +1474,8 @@ describe('the budget', () => {
     settings = { budgetMinor: 90000 };
     await confirm('Remove budget');
     await flush();
-    expect(settingsMock).not.toHaveBeenCalled();
+    expect(settings.budgetMinor).toBe(90000);
     expect(screen.getByText(/changed meanwhile. Nothing was saved/)).toBeTruthy();
-  });
-
-  // 7. The account changes while a read is on its way.
-  it('ties a write to its account when that changes during the read before it', async () => {
-    await openBudget();
-    await fireEvent.changeText(budgetField(), '300');
-    let answer!: () => void;
-    const before = summaryOf(server, { people });
-    financeMock.mockImplementationOnce(
-      () => new Promise((resolve) => (answer = () => resolve(before))),
-    );
-    await save('Save budget');
-    financeMock.mockImplementation(() => new Promise(() => {}));
-    await switchUser('user-2');
-    await flush();
-    await act(async () => answer());
-    await flush();
-
-    // The real client refuses to send a request under another account's session.
-    expect(settingsMock.mock.calls.map((call) => call[2])).toEqual(['user-1']);
-    expect(screen.queryByText('Budget saved')).toBeNull();
-    // Nothing of the previous account's dialog while the next one's settings are read.
-    expect(screen.queryByLabelText('Budget amount (EUR)')).toBeNull();
-    expect(dialog().getByText('Loading budget')).toBeTruthy();
   });
 
   it('reports nothing to an account that arrived while saving', async () => {

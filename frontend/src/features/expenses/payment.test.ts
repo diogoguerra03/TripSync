@@ -7,7 +7,7 @@ import {
   overpayment,
   paymentPeople,
   previewOf,
-  sameAsRecorded,
+  similarRecorded,
   type PaymentDraft,
 } from './payment';
 import { ANA, BRUNO, CARLA, expense, person, settlement, summaryOf } from './testFixtures';
@@ -124,12 +124,22 @@ describe('what the form says about the figures', () => {
     expect(overpayment(summary, ANA, BRUNO, 1)).toEqual({ suggested: null });
   });
 
-  it('notices the same pair, amount and date already recorded', () => {
+  it('notices the same pair and amount recorded within a day, as the server does', () => {
     const history = [settlement()];
-    expect(sameAsRecorded(history, BRUNO, ANA, 1000, '2099-03-13')).toBe(true);
-    expect(sameAsRecorded(history, ANA, BRUNO, 1000, '2099-03-13')).toBe(false);
-    expect(sameAsRecorded(history, BRUNO, ANA, 1001, '2099-03-13')).toBe(false);
-    expect(sameAsRecorded(history, BRUNO, ANA, 1000, '2099-03-14')).toBe(false);
+    const found = (from: string, to: string, amount: number, date: string) =>
+      similarRecorded(history, from, to, amount, date).length;
+    for (const date of ['2099-03-12', '2099-03-13', '2099-03-14']) {
+      expect(found(BRUNO, ANA, 1000, date)).toBe(1);
+    }
+    expect(found(ANA, BRUNO, 1000, '2099-03-13')).toBe(0);
+    expect(found(BRUNO, ANA, 1001, '2099-03-13')).toBe(0);
+    expect(found(BRUNO, ANA, 1000, '2099-03-15')).toBe(0);
+    expect(found(BRUNO, ANA, 1000, '2099-03-11')).toBe(0);
+    expect(found(BRUNO, ANA, 1000, 'tomorrow')).toBe(0);
+    // Across a month and a year.
+    expect(
+      similarRecorded([settlement({ date: '2098-12-31' })], BRUNO, ANA, 1000, '2099-01-01'),
+    ).toHaveLength(1);
   });
 });
 
