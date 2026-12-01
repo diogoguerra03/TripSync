@@ -547,6 +547,46 @@ describe('an unclear answer', () => {
   });
 });
 
+it('leaves spending and the budget as they were when a payment is recorded or deleted', async () => {
+  (getFinance as jest.Mock).mockImplementation(async (_t, _s, user: string) =>
+    summaryOf([expense()], {
+      me: user,
+      people,
+      settlements: history,
+      over: { budgetMinor: 10000 },
+    }),
+  );
+  const spending = async () => {
+    await fireEvent.press(screen.getByRole('radio', { name: 'Statistics' }));
+    await flush();
+    expect(screen.getByText('90% used · €10.00 left')).toBeTruthy();
+    expect(screen.getByText('Everything the group spent: €90.00.')).toBeTruthy();
+    const people = within(screen.getByLabelText('Spending by participant'));
+    expect(people.getAllByText('€30.00')).toHaveLength(3);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Balances' }));
+    await flush();
+  };
+  await open();
+  await spending();
+  await press(fromSuggestion);
+  await record();
+  expect(history).toHaveLength(1);
+  await spending();
+
+  await press(/^Actions for payment/);
+  await fireEvent.press(screen.getByLabelText('Delete payment'));
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1000);
+  });
+  await flush();
+  await fireEvent.press(
+    within(screen.getByTestId('alert-dialog')).getByRole('button', { name: 'Delete payment' }),
+  );
+  await flush();
+  expect(history).toHaveLength(0);
+  await spending();
+});
+
 describe('history and deletion', () => {
   beforeEach(() => {
     history = [settlement({ id: 's1', amountMinor: 1000, note: 'cash at the door' })];

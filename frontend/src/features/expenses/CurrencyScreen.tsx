@@ -1,4 +1,4 @@
-import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -10,12 +10,9 @@ import { ChipGroup } from '@/components/ChipGroup';
 import { EmptyState } from '@/components/EmptyState';
 import { useToast } from '@/components/feedback';
 import { FormActions } from '@/components/FormActions';
-import { LoadError } from '@/components/LoadError';
 import { ModalSheet } from '@/components/ModalSheet';
-import { useLockTabBar } from '@/components/tabBarLock';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
-import { useAuth } from '@/features/auth/AuthProvider';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { spacing } from '@/theme';
 
@@ -29,8 +26,13 @@ import {
   parseMoney,
   type Currency,
 } from './money';
-import { CURRENCY_SAVED_MESSAGE, describeFinanceError, SETTINGS_UNKNOWN_MESSAGE } from './messages';
-import { useFinance } from './useFinance';
+import {
+  CURRENCY_SAVED_MESSAGE,
+  describeFinanceError,
+  SETTINGS_STALE_MESSAGE,
+  SETTINGS_UNKNOWN_MESSAGE,
+} from './messages';
+import { SettingsDialog } from './SettingsDialog';
 import { useFinanceWrites } from './useFinanceWrites';
 
 const digitsOf = (currency: Currency) => (currency === 'JPY' ? 0 : 2);
@@ -100,7 +102,10 @@ function CurrencyForm({
     setGuardSaving(true);
     try {
       const budgetMinor = hasBudget && choice === 'replace' && parsed.ok ? parsed.minor : null;
-      const outcome = await writes.settings({ currency: chosen, budgetMinor });
+      const outcome = await writes.settings(
+        { currency: chosen, budgetMinor },
+        { currency: summary.currency, budgetMinor: summary.budgetMinor },
+      );
       if (!mounted.current) return;
       if (outcome.kind === 'saved') {
         setDone(true);
@@ -111,6 +116,8 @@ function CurrencyForm({
         setWriteLost(true);
       } else if (outcome.kind === 'failed') {
         setNotice(describeFinanceError(outcome.error));
+      } else if (outcome.kind === 'stale') {
+        setNotice(SETTINGS_STALE_MESSAGE);
       } else if (outcome.kind === 'unknown' || outcome.kind === 'notSaved') {
         setNotice(SETTINGS_UNKNOWN_MESSAGE);
       }
@@ -221,48 +228,17 @@ function CurrencyForm({
   );
 }
 
-function Loader({ tripId }: { tripId: string }) {
-  const focused = useIsFocused();
-  const finance = useFinance(tripId, { enabled: focused });
-  const [shown, setShown] = useState(finance.verified ? finance.data?.summary : undefined);
-  if (!shown && finance.verified && finance.data) setShown(finance.data.summary);
-  const summary = finance.data?.summary ?? shown;
-
-  if (shown && summary) {
-    return <CurrencyForm tripId={tripId} summary={summary} lost={finance.unavailable} />;
-  }
-  const close = () => {
-    if (finance.unavailable) router.navigate('/');
-    else leaveDialog(tripId);
-  };
-  return (
-    <ModalSheet title="Trip currency" onClose={close}>
-      {finance.unavailable ? (
-        <EmptyState
-          title="Trip not found"
-          description={TRIP_UNAVAILABLE_MESSAGE}
-          action={<Button label="Back to My Trips" onPress={close} />}
-        />
-      ) : finance.failed || finance.refreshFailed ? (
-        <LoadError
-          title="Could not load the currency"
-          description="Check your connection and try again."
-          onRetry={finance.refetch}
-        />
-      ) : (
-        <EmptyState loading title="Loading currency" />
-      )}
-    </ModalSheet>
-  );
-}
-
 /** The currency dialog, over the trip's page. Owner only, and only before the first expense. */
 export function CurrencyScreen() {
-  useLockTabBar();
-  const params = useLocalSearchParams<{ id: string }>();
-  const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const userId = useAuth().user?.id ?? null;
-  return <Loader key={`${userId}:${tripId}`} tripId={tripId} />;
+  return (
+    <SettingsDialog
+      title="Trip currency"
+      loadingTitle="Loading currency"
+      errorTitle="Could not load the currency"
+    >
+      {(tripId, summary, lost) => <CurrencyForm tripId={tripId} summary={summary} lost={lost} />}
+    </SettingsDialog>
+  );
 }
 
 const styles = StyleSheet.create({

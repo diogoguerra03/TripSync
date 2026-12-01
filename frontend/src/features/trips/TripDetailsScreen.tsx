@@ -258,16 +258,16 @@ function TripDetailsPage({
       ...(next === 'overview' ? null : { section: next }),
       ...(shownDay ? { day: shownDay } : null),
       ...(next === 'itinerary' && lastView.current === 'map' ? { view: 'map' } : null),
-      ...(next === 'expenses' && lastTab.current === 'balances' ? { tab: 'balances' } : null),
+      ...(next === 'expenses' && lastTab.current !== 'expenses' ? { tab: lastTab.current } : null),
     });
   }
 
-  /** Expenses or balances, kept in the address like the section: no history entry. */
+  /** Expenses, balances or statistics, kept in the address like the section: no history entry. */
   function openTab(next: ExpensesTab) {
     navigation.replaceParams({
       id,
       section: 'expenses',
-      ...(next === 'balances' ? { tab: next } : null),
+      ...(next === 'expenses' ? null : { tab: next }),
     });
   }
 

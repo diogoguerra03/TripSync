@@ -21,6 +21,7 @@ import { formatShortDate } from '@/features/trips/format';
 import { colors, focusRing, MIN_TOUCH, radii, spacing, useLayout } from '@/theme';
 
 import { BalancesView } from './BalancesView';
+import { BudgetSummary } from './BudgetSummary';
 import {
   currencyHref,
   editExpenseHref,
@@ -31,6 +32,7 @@ import {
 } from './hrefs';
 import { balanceText, EXPENSE_CATEGORY, namesOf, type Names } from './labels';
 import { formatMoney } from './money';
+import { StatisticsView } from './StatisticsView';
 import {
   DELETE_CONFIRM_DESCRIPTION,
   DELETE_CONFIRM_TITLE,
@@ -102,10 +104,12 @@ function Summary({
   summary,
   tripId,
   wide,
+  disabled,
 }: {
   summary: FinanceSummaryDto;
   tripId: string;
   wide: boolean;
+  disabled: boolean;
 }) {
   const money = (minor: number) => formatMoney(minor, summary.currency, summary.minorUnitDigits);
   const { balanceMinor } = summary.me;
@@ -138,6 +142,7 @@ function Summary({
           {`Your balance includes recorded payments: ${money(summary.me.sentMinor)} sent, ${money(summary.me.receivedMinor)} received.`}
         </Text>
       ) : null}
+      <BudgetSummary summary={summary} tripId={tripId} disabled={disabled} />
       <View style={[styles.currencyRow, wide && styles.currencyRowWide]}>
         <Text variant="caption" color="muted" style={styles.grow}>
           {summary.currencyLocked
@@ -391,7 +396,7 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
       ) : null}
       {problem ? <Banner tone="error" message={problem} /> : null}
 
-      <Summary summary={summary} tripId={tripId} wide={isWide} />
+      <Summary summary={summary} tripId={tripId} wide={isWide} disabled={disabled} />
 
       <ChipGroup
         label="Show"
@@ -401,10 +406,13 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
         options={[
           { value: 'expenses', label: 'Expenses' },
           { value: 'balances', label: 'Balances' },
+          { value: 'statistics', label: 'Statistics' },
         ]}
       />
 
-      {tab === 'balances' ? (
+      {tab === 'statistics' ? (
+        <StatisticsView summary={summary} expenses={expenses} settled={settled} />
+      ) : tab === 'balances' ? (
         <BalancesView
           tripId={tripId}
           summary={summary}

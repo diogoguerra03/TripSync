@@ -199,6 +199,13 @@ function isPerson(value: unknown): value is FinancePersonDto {
   );
 }
 
+/** What is left is the budget less the spending, and it is over when that is below zero. */
+function budgetAgrees({ budgetMinor, budgetRemainingMinor, totalSpentMinor, overBudget }: Raw) {
+  if (budgetMinor === null) return budgetRemainingMinor === null && overBudget === false;
+  const left = (budgetMinor as number) - (totalSpentMinor as number);
+  return budgetRemainingMinor === left && overBudget === left < 0;
+}
+
 export function isSummary(value: unknown): value is FinanceSummaryDto {
   if (!object(value)) return false;
   const { participants, suggestedTransfers, categories } = value;
@@ -211,6 +218,7 @@ export function isSummary(value: unknown): value is FinanceSummaryDto {
     (value.budgetRemainingMinor === null || integer(value.budgetRemainingMinor)) &&
     typeof value.overBudget === 'boolean' &&
     natural(value.totalSpentMinor) &&
+    budgetAgrees(value) &&
     natural(value.expenseCount) &&
     natural(value.settlementCount) &&
     isPerson(value.me) &&

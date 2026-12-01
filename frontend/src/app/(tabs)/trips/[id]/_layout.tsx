@@ -52,7 +52,7 @@ export default function TripLayout() {
           contentStyle: { backgroundColor: 'transparent' },
         }}
       />
-      {/* Expenses: add, details, edit and the trip currency, over the expenses section. */}
+      {/* Expenses: add, details, edit, the budget and the trip currency, over the expenses section. */}
       <Stack.Screen
         name="expenses/new"
         options={{
@@ -88,6 +88,14 @@ export default function TripLayout() {
       />
       <Stack.Screen
         name="payments/[settlementId]"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+      <Stack.Screen
+        name="budget"
         options={{
           presentation: 'transparentModal',
           animation: 'fade',

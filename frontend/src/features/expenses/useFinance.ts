@@ -24,8 +24,8 @@ export type Finance = {
 };
 
 /**
- * Whether a summary and the two lists can be of the same state: the same currency, counts and total,
- * and everybody's paid, share, sent and received equal to what the lists add up to. It checks; it
+ * Whether a summary and the two lists can be of the same state: the same currency, counts, total and
+ * category totals, and everybody's paid, share, sent and received equal to what the lists add up to. It checks; it
  * never replaces the server's figures with its own.
  */
 export function reconciles(
@@ -46,6 +46,14 @@ export function reconciles(
     }
   }
   if (total !== summary.totalSpentMinor || expenses.length !== summary.expenseCount) return false;
+  const byCategory = new Map<string, number>();
+  for (const { category, amountMinor } of expenses) {
+    byCategory.set(category, (byCategory.get(category) ?? 0) + amountMinor);
+  }
+  // Each category once, with the total of its expenses.
+  if (new Set(summary.categories.map((c) => c.category)).size !== byCategory.size) return false;
+  if (summary.categories.length !== byCategory.size) return false;
+  if (summary.categories.some((c) => byCategory.get(c.category) !== c.amountMinor)) return false;
   if (settlements.length !== summary.settlementCount) return false;
   const sent = new Map<string, number>();
   const received = new Map<string, number>();

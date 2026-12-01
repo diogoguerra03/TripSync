@@ -1,4 +1,10 @@
-import type { ExpenseDto, FinancePersonDto, FinanceSummaryDto, SettlementDto } from '@/api/finance';
+import {
+  EXPENSE_CATEGORIES,
+  type ExpenseDto,
+  type FinancePersonDto,
+  type FinanceSummaryDto,
+  type SettlementDto,
+} from '@/api/finance';
 
 /** Participant ids, in id order: Ana, Bruno, Carla. */
 export const ANA = '00000000-0000-4000-8000-00000000000a';
@@ -132,21 +138,27 @@ export function summaryOf(
   });
   const total = expenses.reduce((sum, e) => sum + e.amountMinor, 0);
   const mine = filled.find((p) => p.userId === me)!;
+  const budget = over.budgetMinor ?? null;
   return {
     currency: 'EUR',
     minorUnitDigits: 2,
     currencyLocked: expenses.length + settlements.length > 0,
     canManageSettings: me === 'user-1',
-    budgetMinor: null,
-    budgetRemainingMinor: null,
-    overBudget: false,
+    budgetMinor: budget,
+    budgetRemainingMinor: budget === null ? null : budget - total,
+    overBudget: budget !== null && total > budget,
     totalSpentMinor: total,
     expenseCount: expenses.length,
     settlementCount: settlements.length,
     me: mine,
     participants: filled,
     suggestedTransfers: suggest(filled),
-    categories: total ? [{ category: 'FOOD_AND_DRINK', amountMinor: total }] : [],
+    categories: EXPENSE_CATEGORIES.flatMap((category) => {
+      const amountMinor = expenses
+        .filter((e) => e.category === category)
+        .reduce((sum, e) => sum + e.amountMinor, 0);
+      return amountMinor ? [{ category, amountMinor }] : [];
+    }),
     ...over,
   };
 }

@@ -4,9 +4,13 @@ import { useState } from 'react';
 import { ChipGroup } from '@/components/ChipGroup';
 import { click, focus, focused, mount, named, press, unmount } from '@/test/dom';
 
+import { BudgetSummary } from './BudgetSummary';
 import { ParticipantRow } from './ParticipantRows';
+import { StatisticsView } from './StatisticsView';
+import { expense, summaryOf } from './testFixtures';
 
 jest.mock('@/components/Icon', () => ({ Icon: () => null }));
+jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
 
 beforeAll(() => {
   Element.prototype.scrollTo = () => {};
@@ -106,4 +110,38 @@ it('stays one tab list with one tab stop when it scrolls, and the arrows move in
   // As on the other tab rows, the arrows move and a press chooses.
   await click(named('Members'));
   expect(named('Members').getAttribute('aria-selected')).toBe('true');
+});
+
+it('is a progress bar that says in words what it draws, full at most', async () => {
+  const list = [expense({ amountMinor: 9000 })];
+  await mount(
+    <BudgetSummary
+      summary={summaryOf(list, { over: { budgetMinor: 5000 } })}
+      tripId="t1"
+      disabled={false}
+    />,
+  );
+  const bar = document.querySelector('[role="progressbar"]')!;
+  expect(bar.getAttribute('aria-label')).toBe('Budget used');
+  expect(bar.getAttribute('aria-valuenow')).toBe('100');
+  expect(bar.getAttribute('aria-valuetext')).toBe('Over budget by €40.00 · 180% used');
+});
+
+it('chooses whose spending with the arrows, and writes every figure beside its bar', async () => {
+  const list = [expense()];
+  await mount(<StatisticsView summary={summaryOf(list)} expenses={list} settled />);
+  const radio = (name: string) => named(name);
+  await focus(radio('Everyone'));
+  await press(radio('Everyone'), 'ArrowRight');
+  expect(focused()).toBe('My share');
+  await click(radio('My share'));
+  expect(radio('My share').getAttribute('aria-checked')).toBe('true');
+
+  const lists = [...document.querySelectorAll('[role="list"]')];
+  expect(lists.map((l) => l.getAttribute('aria-label'))).toEqual([
+    'Spending by category',
+    'Spending by participant',
+  ]);
+  expect(lists[0].textContent).toContain('Food and drink€30.00100%');
+  expect(lists[1].textContent).toContain('Ana (you)€30.0033.3%');
 });

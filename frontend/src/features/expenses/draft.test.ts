@@ -203,4 +203,21 @@ describe('whether a summary and a list are of one state', () => {
     expect(reconciles(summaryOf(list), moved, [])).toBe(false);
     expect(reconciles(summaryOf(list, { over: { currency: 'USD' } }), list, [])).toBe(false);
   });
+
+  it('does not when a category total differs, is missing or is listed twice', () => {
+    const good = summaryOf(list);
+    const [food] = good.categories;
+    for (const categories of [
+      [],
+      [{ ...food, category: 'OTHER' as const }],
+      [{ ...food, amountMinor: food.amountMinor - 1 }],
+      [food, food],
+    ]) {
+      expect(reconciles({ ...good, categories }, list, [])).toBe(false);
+    }
+    const two = [expense(), expense({ id: 'e2', category: 'OTHER' })];
+    const both = summaryOf(two);
+    const [first] = both.categories;
+    expect(reconciles({ ...both, categories: [first, first] }, two, [])).toBe(false);
+  });
 });

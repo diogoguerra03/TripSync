@@ -26,6 +26,7 @@ import { getTrip, listTrips, type TripDto } from '@/api/trips';
 import TripExpenseDetails from '@/app/(tabs)/trips/[id]/expenses/[expenseId]';
 import TripExpenseEdit from '@/app/(tabs)/trips/[id]/expenses/edit/[expenseId]';
 import TripExpenseNew from '@/app/(tabs)/trips/[id]/expenses/new';
+import TripBudget from '@/app/(tabs)/trips/[id]/budget';
 import TripCurrency from '@/app/(tabs)/trips/[id]/currency';
 import TripDetailsRoute from '@/app/(tabs)/trips/[id]/index';
 import TripLayout, { unstable_settings as tripSettings } from '@/app/(tabs)/trips/[id]/_layout';
@@ -35,7 +36,7 @@ import { RootNavigator } from '@/features/auth/RootNavigator';
 import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
 import { financeKeys } from './financeCache';
-import { ANA, BRUNO, CARLA, expense, person, summaryOf } from './testFixtures';
+import { ANA, BRUNO, CARLA, expense, person, settlement, summaryOf } from './testFixtures';
 
 let mockUserId = 'user-1';
 const mockListeners = new Set<() => void>();
@@ -151,6 +152,7 @@ const routes = {
   '(tabs)/trips/[id]/expenses/[expenseId]': TripExpenseDetails,
   '(tabs)/trips/[id]/expenses/edit/[expenseId]': TripExpenseEdit,
   '(tabs)/trips/[id]/currency': TripCurrency,
+  '(tabs)/trips/[id]/budget': TripBudget,
 };
 
 beforeEach(() => {
@@ -1033,6 +1035,17 @@ describe('the currency', () => {
     expect(query('Save currency')).toBeNull();
   });
 
+  it('sends no currency over a budget set elsewhere meanwhile', async () => {
+    await openCurrency();
+    await fireEvent.press(screen.getByRole('radio', { name: 'JPY, Japanese yen' }));
+    settings = { budgetMinor: 20000 };
+    await save('Save currency');
+    await flush();
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/changed meanwhile. Nothing was saved/)).toBeTruthy();
+    expect(screen.getByText(/budget of €200.00. It is not converted/)).toBeTruthy();
+  });
+
   it('says when it was locked meanwhile', async () => {
     settingsMock.mockImplementation(async () => {
       server = [expense()];
@@ -1101,5 +1114,480 @@ describe('access, accounts and freshness', () => {
 
     expect(financeMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/These figures may not agree yet/)).toBeTruthy();
+  });
+});
+
+/** One expense of this total, shared by Ana and Bruno. */
+const spend = (amountMinor: number, over: Partial<ExpenseDto> = {}) =>
+  expense({
+    amountMinor,
+    shares: [
+      { participantId: ANA, amountMinor: Math.ceil(amountMinor / 2) },
+      { participantId: BRUNO, amountMinor: Math.floor(amountMinor / 2) },
+    ],
+    ...over,
+  });
+
+describe('the budget', () => {
+  beforeEach(() => {
+    server = [spend(55089)];
+    settingsMock.mockImplementation(async (_t, wanted) => {
+      settings = { ...settings, ...wanted };
+      return summaryOf(server, { people, over: settings });
+    });
+  });
+  const budgetField = () => screen.getByLabelText('Budget amount (EUR)');
+  const openBudget = async (name = 'Set budget') => {
+    await open();
+    await press(name);
+    await flush();
+  };
+
+  it('is set by the owner, also once the currency is locked, in the same currency', async () => {
+    await open();
+    expect(screen.getByText('No trip budget')).toBeTruthy();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(query('Change currency')).toBeNull();
+    await press('Set budget');
+    await flush();
+    expect(screen.getByText('Currency: EUR · Euro')).toBeTruthy();
+    expect(off('Save budget')).toBe(true);
+
+    await fireEvent.changeText(budgetField(), '750');
+    await save('Save budget');
+
+    expect(settingsMock.mock.calls).toEqual([
+      ['t1', { currency: 'EUR', budgetMinor: 75000 }, 'user-1'],
+    ]);
+    await closed();
+    expect(screen.getByText('Budget saved')).toBeTruthy();
+    expect(screen.getByText('Trip budget: €750.00')).toBeTruthy();
+    expect(screen.getByText('73.5% used · €199.11 left')).toBeTruthy();
+    expect(button('Edit budget')).toBeTruthy();
+  });
+
+  it.each<[number, string, number]>([
+    [75000, '73.5% used · €199.11 left', 73],
+    [55089, '100% used · €0.00 left', 100],
+    [55090, '99.9% used · €0.01 left', 99],
+    [50000, 'Over budget by €50.89 · 110.2% used', 100],
+    [1, 'Over budget by €550.88 · 5508900% used', 100],
+  ])('says where %i stands, with a bar that stops at full', async (budgetMinor, text, now) => {
+    settings = { budgetMinor };
+    await open();
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByLabelText('Budget used').props['aria-valuenow']).toBe(now);
+  });
+
+  it('shows nothing spent of a budget before the first expense', async () => {
+    server = [];
+    settings = { budgetMinor: 99999999999 };
+    await open();
+    expect(screen.getByText('0% used · €999,999,999.99 left')).toBeTruthy();
+  });
+
+  it.each(['0', '10.001', '-5', '1e3', '1000000000', 'ten'])(
+    'refuses %s without rounding or sending',
+    async (typed) => {
+      await openBudget();
+      await fireEvent.changeText(budgetField(), typed);
+      expect(off('Save budget')).toBe(true);
+      await save('Save budget');
+      expect(settingsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('takes whole yen only, and keeps the yen', async () => {
+    server = [];
+    settings = { currency: 'JPY', minorUnitDigits: 0 };
+    await openBudget();
+    await fireEvent.changeText(screen.getByLabelText('Budget amount (JPY)'), '10.5');
+    expect(off('Save budget')).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText('Budget amount (JPY)'), '30000');
+    await save('Save budget');
+    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'JPY', budgetMinor: 30000 });
+    expect(screen.getByText('Trip budget: ¥30,000')).toBeTruthy();
+  });
+
+  it('is edited from what it is, and removed only after a question', async () => {
+    settings = { budgetMinor: 20000 };
+    await openBudget('Edit budget');
+    expect(budgetField().props.value).toBe('200.00');
+    expect(off('Save budget')).toBe(true);
+    await fireEvent.changeText(budgetField(), '300,5');
+    await save('Save budget');
+    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'EUR', budgetMinor: 30050 });
+
+    await press('Edit budget');
+    await flush();
+    await fireEvent.press(inDialog('Remove budget'));
+    await confirm('Keep budget');
+    await flush();
+    expect(settingsMock).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(inDialog('Remove budget'));
+    await confirm('Remove budget');
+    await flush();
+    expect(settingsMock.mock.calls[1][1]).toEqual({ currency: 'EUR', budgetMinor: null });
+    await closed();
+    expect(screen.getByText('Budget removed')).toBeTruthy();
+    expect(screen.getByText('No trip budget')).toBeTruthy();
+  });
+
+  it('is only read by a member, who sees nothing when there is none', async () => {
+    mockUserId = 'user-2';
+    await open();
+    expect(screen.getByText('Total spent')).toBeTruthy();
+    expect(screen.queryByText('No trip budget')).toBeNull();
+    expect(query('Set budget')).toBeNull();
+
+    await fresh();
+    settings = { budgetMinor: 75000 };
+    await open();
+    expect(screen.getByText('Trip budget: €750.00')).toBeTruthy();
+    expect(query('Edit budget')).toBeNull();
+    await act(async () => router.push('/trips/t1/budget'));
+    await flush();
+    expect(screen.getByText('Only the trip owner can change the budget.')).toBeTruthy();
+    expect(query('Save budget')).toBeNull();
+    expect(query('Remove budget')).toBeNull();
+  });
+
+  it('sends nothing over a budget changed elsewhere until it has been seen', async () => {
+    settings = { budgetMinor: 20000 };
+    await openBudget('Edit budget');
+    await fireEvent.changeText(budgetField(), '300');
+    settings = { budgetMinor: 90000 };
+    await save('Save budget');
+    await flush();
+
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/changed meanwhile. Nothing was saved/)).toBeTruthy();
+    expect(screen.getByText('The budget is now €900.00. Saving replaces it.')).toBeTruthy();
+    // What was typed is still there, and saving again is a decision made knowing it.
+    expect(budgetField().props.value).toBe('300');
+    await save('Save budget');
+    expect(settingsMock.mock.calls[0][1]).toEqual({ currency: 'EUR', budgetMinor: 30000 });
+  });
+
+  it.each<[string, number | null, string]>([
+    ['changed', 90000, '900.00'],
+    ['removed', null, ''],
+  ])('does not offer to put back an untouched amount once it is %s', async (_name, next, shown) => {
+    settings = { budgetMinor: 20000 };
+    await openBudget('Edit budget');
+    settings = { budgetMinor: next };
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: financeKeys.trip('user-1', 't1') });
+    });
+    await flush();
+
+    expect(budgetField().props.value).toBe(shown);
+    expect(off('Save budget')).toBe(true);
+  });
+
+  it('never reads a typed amount in a currency that changed meanwhile', async () => {
+    server = [];
+    await openBudget();
+    await fireEvent.changeText(budgetField(), '300');
+    settings = { currency: 'USD' };
+    await save('Save budget');
+    await flush();
+
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Budget amount (USD)').props.value).toBe('');
+    expect(off('Save budget')).toBe(true);
+  });
+
+  it('is not sent when the settings cannot be read first', async () => {
+    await openBudget();
+    await fireEvent.changeText(budgetField(), '300');
+    financeMock.mockRejectedValueOnce(net());
+    await save('Save budget');
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Couldn't reach TripSync/)).toBeTruthy();
+  });
+
+  it.each<[string, boolean, 'save' | 'remove']>([
+    ['a save that happened', true, 'save'],
+    ['a save that did not', false, 'save'],
+    ['a removal that happened', true, 'remove'],
+    ['a removal that did not', false, 'remove'],
+  ])('after no answer, reads about %s', async (_name, applied, what) => {
+    settings = { budgetMinor: 20000 };
+    settingsMock.mockImplementation(async (_t, wanted) => {
+      if (applied) settings = wanted;
+      throw net();
+    });
+    await openBudget('Edit budget');
+    if (what === 'save') {
+      await fireEvent.changeText(budgetField(), '300');
+      await save('Save budget');
+    } else {
+      await fireEvent.press(inDialog('Remove budget'));
+      await confirm('Remove budget');
+    }
+    await flush();
+
+    expect(settingsMock).toHaveBeenCalledTimes(1);
+    const done = what === 'save' ? 'saved' : 'removed';
+    if (applied) expect(screen.getByText(`Budget ${done}`)).toBeTruthy();
+    else expect(screen.getByText(new RegExp(`confirm the budget was ${done}`))).toBeTruthy();
+  });
+
+  it.each(['save', 'remove'] as const)(
+    'claims nothing when a %s gets no answer and cannot be read back',
+    async (what) => {
+      settings = { budgetMinor: 20000 };
+      await openBudget('Edit budget');
+      settingsMock.mockImplementation(async () => {
+        financeMock.mockRejectedValue(net());
+        throw net();
+      });
+      if (what === 'save') {
+        await fireEvent.changeText(budgetField(), '300');
+        await save('Save budget');
+      } else {
+        await fireEvent.press(inDialog('Remove budget'));
+        await confirm('Remove budget');
+      }
+      await flush();
+      const done = what === 'save' ? 'saved' : 'removed';
+      expect(screen.getByText(new RegExp(`confirm the budget was ${done}`))).toBeTruthy();
+      expect(screen.queryByText(`Budget ${done}`)).toBeNull();
+    },
+  );
+
+  const missing = () => new ApiError('http', 404, 'x', { detail: 'Trip not found.' });
+
+  it('forgets the trip the write finds gone', async () => {
+    // Only the write says so: every read still answers.
+    settingsMock.mockRejectedValue(missing());
+    await openBudget();
+    await fireEvent.changeText(budgetField(), '300');
+    await save('Save budget');
+    await flush();
+    expect(dialog().getByText('Trip not found')).toBeTruthy();
+  });
+
+  it('sends nothing to a trip the read before finds gone', async () => {
+    await openBudget();
+    await fireEvent.changeText(budgetField(), '300');
+    financeMock.mockRejectedValueOnce(missing());
+    await save('Save budget');
+    await flush();
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(dialog().getByText('Trip not found')).toBeTruthy();
+  });
+
+  it('removes nothing when the budget changed while the question was open', async () => {
+    settings = { budgetMinor: 20000 };
+    await openBudget('Edit budget');
+    await fireEvent.press(inDialog('Remove budget'));
+    settings = { budgetMinor: 90000 };
+    await confirm('Remove budget');
+    await flush();
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/changed meanwhile. Nothing was saved/)).toBeTruthy();
+  });
+
+  // 7. The account changes while a read is on its way.
+  it('ties a write to its account when that changes during the read before it', async () => {
+    await openBudget();
+    await fireEvent.changeText(budgetField(), '300');
+    let answer!: () => void;
+    const before = summaryOf(server, { people });
+    financeMock.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve(before))),
+    );
+    await save('Save budget');
+    financeMock.mockImplementation(() => new Promise(() => {}));
+    await switchUser('user-2');
+    await flush();
+    await act(async () => answer());
+    await flush();
+
+    // The real client refuses to send a request under another account's session.
+    expect(settingsMock.mock.calls.map((call) => call[2])).toEqual(['user-1']);
+    expect(screen.queryByText('Budget saved')).toBeNull();
+    // Nothing of the previous account's dialog while the next one's settings are read.
+    expect(screen.queryByLabelText('Budget amount (EUR)')).toBeNull();
+    expect(dialog().getByText('Loading budget')).toBeTruthy();
+  });
+
+  it('reports nothing to an account that arrived while saving', async () => {
+    let answer!: () => void;
+    settingsMock.mockImplementation(
+      () => new Promise<void>((resolve) => (answer = () => resolve())),
+    );
+    await openBudget();
+    await fireEvent.changeText(budgetField(), '300');
+    await save('Save budget');
+    await switchUser('user-2');
+    await flush();
+    await act(async () => answer());
+    await flush();
+    expect(screen.queryByText('Budget saved')).toBeNull();
+    expect(screen.getByText('Only the trip owner can change the budget.')).toBeTruthy();
+  });
+});
+
+describe('the statistics', () => {
+  const STATISTICS = `${SECTION}&tab=statistics`;
+  /** A hotel Ana paid for two, and the same on food and transport for three. */
+  const spending = () => [
+    spend(50000, { id: 'e1', category: 'ACCOMMODATION' }),
+    expense({ id: 'e2', category: 'FOOD_AND_DRINK' }),
+    expense({ id: 'e3', category: 'TRANSPORT', payerParticipantId: BRUNO }),
+  ];
+  beforeEach(() => {
+    server = spending();
+  });
+  const list = (name: 'category' | 'participant') =>
+    within(screen.getByLabelText(`Spending by ${name}`));
+  const categories = () =>
+    list('category')
+      .getAllByText(/^(Accommodation|Transport|Food and drink|Activities|Shopping|Other)$/)
+      .map((node) => node.props.children);
+  const scope = (name: 'Everyone' | 'My share') =>
+    fireEvent.press(screen.getByRole('radio', { name }));
+
+  it('keeps its address when chosen, on return to the section and when opened directly', async () => {
+    await open();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Statistics' }));
+    expect(screen).toHavePathnameWithParams('/trips/t1?section=expenses&tab=statistics');
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Expenses' }));
+    expect(screen).toHavePathnameWithParams('/trips/t1?section=expenses&tab=statistics');
+    expect(router.canGoBack()).toBe(false);
+
+    await fresh();
+    await open(STATISTICS);
+    expect(screen.getByRole('radio', { name: 'Statistics', checked: true })).toBeTruthy();
+  });
+
+  it('shows the group’s categories, and the viewer’s shares of them whoever paid', async () => {
+    await open(STATISTICS);
+    // Equal amounts keep the categories' own order.
+    expect(categories()).toEqual(['Accommodation', 'Transport', 'Food and drink']);
+    expect(list('category').getByText('€500.00')).toBeTruthy();
+    expect(list('category').getByText('73.5%')).toBeTruthy();
+    expect(screen.getByText('Everything the group spent: €680.00.')).toBeTruthy();
+
+    await scope('My share');
+    // Ana paid €500.00 for the hotel; €250.00 of it is hers.
+    expect(list('category').getByText('€250.00')).toBeTruthy();
+    expect(list('category').queryByText('€500.00')).toBeNull();
+    expect(list('category').getAllByText('€30.00')).toHaveLength(2);
+    expect(screen.getByText('Your share of the expenses: €310.00, whoever paid.')).toBeTruthy();
+
+    await scope('Everyone');
+    expect(list('category').getByText('€500.00')).toBeTruthy();
+  });
+
+  it('puts the largest first in both views, whatever order they arrive in', async () => {
+    server = [
+      spend(1000, { id: 'e1', category: 'ACCOMMODATION' }),
+      spend(5000, { id: 'e2', category: 'OTHER' }),
+    ];
+    await open(STATISTICS);
+    const order = () =>
+      list('category')
+        .getAllByText(/^(Accommodation|Other)$/)
+        .map((node) => node.props.children);
+    expect(order()).toEqual(['Other', 'Accommodation']);
+    await scope('My share');
+    expect(order()).toEqual(['Other', 'Accommodation']);
+  });
+
+  it('allocates the whole spending to people, former ones included', async () => {
+    people = [...everybody(), person(null, 'user-4', 'Dora')];
+    people[2] = { ...people[2], currentMember: false };
+    await open(STATISTICS);
+    expect(list('participant').getByText('Ana (you)')).toBeTruthy();
+    expect(list('participant').getAllByText('€310.00')).toHaveLength(2);
+    expect(list('participant').getByText('€60.00')).toBeTruthy();
+    expect(list('participant').getByText('Former member')).toBeTruthy();
+    // A current member nothing is allocated to, never prepared.
+    expect(list('participant').getByText('Dora')).toBeTruthy();
+    expect(list('participant').getByText('€0.00')).toBeTruthy();
+    expect(screen.getByText(/not what they paid or still owe/)).toBeTruthy();
+  });
+
+  it('says when nothing is the viewer’s, and when there is no spending at all', async () => {
+    server = [expense({ amountMinor: 100, shares: [{ participantId: CARLA, amountMinor: 100 }] })];
+    mockUserId = 'user-2';
+    await open(STATISTICS);
+    await scope('My share');
+    expect(screen.getByText('None of the spending is allocated to you.')).toBeTruthy();
+
+    await fresh();
+    server = [];
+    await open(STATISTICS);
+    expect(screen.getByText('No spending yet')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'My share' })).toBeNull();
+    expect(screen.queryByText(/NaN|Infinity/)).toBeNull();
+  });
+
+  it('is unchanged by recorded payments, and so is the budget', async () => {
+    settings = { budgetMinor: 100000 };
+    (getSettlements as jest.Mock).mockResolvedValue([settlement({ amountMinor: 5000 })]);
+    financeMock.mockImplementation(async () =>
+      summaryOf(server, {
+        people,
+        over: settings,
+        settlements: [settlement({ amountMinor: 5000 })],
+      }),
+    );
+    await open(STATISTICS);
+    expect(screen.getByText('68% used · €320.00 left')).toBeTruthy();
+    expect(screen.getByText('Everything the group spent: €680.00.')).toBeTruthy();
+    expect(list('participant').getAllByText('€310.00')).toHaveLength(2);
+    expect(screen.queryByText(/may not agree/)).toBeNull();
+  });
+
+  it('follows the expenses as they change', async () => {
+    await open(STATISTICS);
+    server = [server[1]];
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: financeKeys.trip('user-1', 't1') });
+    });
+    await flush();
+    expect(categories()).toEqual(['Food and drink']);
+    expect(list('category').getByText('100%')).toBeTruthy();
+  });
+
+  it('shows no personal figures while the reads disagree', async () => {
+    financeMock.mockResolvedValue(summaryOf(server, { people }));
+    // One more in the list than the summary counted, none of it the viewer's.
+    server = [
+      ...server,
+      expense({ id: 'e9', amountMinor: 100, shares: [{ participantId: CARLA, amountMinor: 100 }] }),
+    ];
+    await open(STATISTICS);
+    await scope('My share');
+    expect(screen.getByText(/can’t be shown while these figures disagree/)).toBeTruthy();
+    expect(screen.queryByLabelText('Spending by category')).toBeNull();
+  });
+
+  it('shows nothing of one trip on another', async () => {
+    await open(STATISTICS);
+    await scope('My share');
+    expect(list('category').getByText('€250.00')).toBeTruthy();
+    financeMock.mockImplementation(() => new Promise(() => {}));
+    (getTrip as jest.Mock).mockResolvedValue({ ...trip, id: 't2', name: 'Another' });
+    await act(async () => router.replace('/trips/t2?section=expenses&tab=statistics'));
+    await flush();
+    expect(screen.queryByText('€250.00')).toBeNull();
+    expect(screen.getByText('Loading expenses')).toBeTruthy();
+  });
+
+  it('shows nothing of the previous account', async () => {
+    await open(STATISTICS);
+    financeMock.mockImplementation(() => new Promise(() => {}));
+    await switchUser('user-2');
+    await flush();
+    expect(screen.queryByText('€500.00')).toBeNull();
+    expect(screen.getByText('Loading expenses')).toBeTruthy();
   });
 });

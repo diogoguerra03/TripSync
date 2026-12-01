@@ -20,6 +20,17 @@ export const DELETE_UNKNOWN_MESSAGE =
 export const NOT_DELETED_MESSAGE = 'The expense is still there. You can delete it again.';
 export const SETTINGS_UNKNOWN_MESSAGE =
   "We couldn't confirm the currency was saved. Check it before trying again.";
+export const SETTINGS_STALE_MESSAGE =
+  'The budget or currency changed meanwhile. Nothing was saved. Check it and save again.';
+export const BUDGET_SAVED_MESSAGE = 'Budget saved';
+export const BUDGET_REMOVED_MESSAGE = 'Budget removed';
+export const BUDGET_UNKNOWN_MESSAGE =
+  "We couldn't confirm the budget was saved. Check it before trying again.";
+export const BUDGET_REMOVE_UNKNOWN_MESSAGE =
+  "We couldn't confirm the budget was removed. Check it before trying again.";
+export const BUDGET_REMOVE_TITLE = 'Remove the budget?';
+export const BUDGET_REMOVE_DESCRIPTION =
+  'Expenses and balances stay as they are. You can set a budget again.';
 export const EXPENSE_GONE_MESSAGE = 'This expense is no longer there. Someone may have deleted it.';
 export const DELETE_CONFIRM_TITLE = 'Delete this expense?';
 export const DELETE_CONFIRM_DESCRIPTION =

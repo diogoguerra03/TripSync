@@ -36,6 +36,11 @@ describe('what of an answer is accepted', () => {
     expect(isExpense(expense())).toBe(true);
   });
 
+  // 9000 spent: under, exactly at and over the budget.
+  it.each([10000, 9000, 8999])('accepts a budget of %i with what is left of it', (budgetMinor) => {
+    expect(isSummary(summaryOf([expense()], { over: { budgetMinor } }))).toBe(true);
+  });
+
   it.each<[string, object]>([
     // The shares always add up to the amount, so that only the amount can be what is refused.
     [
@@ -92,6 +97,16 @@ describe('what of an answer is accepted', () => {
       { suggestedTransfers: [{ fromParticipantId: 'a', toParticipantId: 'b', amountMinor: 0 }] },
     ],
     ['a budget of zero', { budgetMinor: 0 }],
+    ['a remainder without a budget', { budgetRemainingMinor: 0 }],
+    ['over without a budget', { overBudget: true }],
+    [
+      'a remainder that is not the budget less the spending',
+      { budgetMinor: 5, budgetRemainingMinor: 4, overBudget: false },
+    ],
+    [
+      'over that the remainder does not say',
+      { budgetMinor: 5, budgetRemainingMinor: 5, overBudget: true },
+    ],
     ['no count of payments', { settlementCount: undefined }],
     ['a person without what they sent', { me: { ...summaryOf([]).me, sentMinor: undefined } }],
     ['a person with a negative receipt', { me: { ...summaryOf([]).me, receivedMinor: -1 } }],

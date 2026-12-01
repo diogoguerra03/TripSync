@@ -61,7 +61,14 @@ export type DeleteOutcome =
   { kind: 'deleted' } | { kind: 'present' } | { kind: 'unknown' } | Common;
 
 export type SettingsOutcome =
-  { kind: 'saved' } | { kind: 'notSaved' } | { kind: 'unknown' } | Common;
+  | { kind: 'saved' }
+  /** The server no longer has what the person was looking at: nothing was sent. */
+  | { kind: 'stale' }
+  | { kind: 'notSaved' }
+  | { kind: 'unknown' }
+  | Common;
+
+type Settings = { currency: Currency; budgetMinor: number | null };
 
 /**
  * The money writes of a trip. No optimistic updates and no automatic retries: the cache changes only
@@ -281,8 +288,26 @@ export function useFinanceWrites(tripId: string) {
       }
     });
 
-  const settings = (wanted: { currency: Currency; budgetMinor: number | null }) =>
+  /**
+   * The server replaces currency and budget together and has no version to compare, so they are read
+   * first: if they are not what was on screen, nothing is sent. A change landing between that read
+   * and the write is still overwritten (the last write wins).
+   */
+  const settings = (wanted: Settings, seen: Settings) =>
     run<SettingsOutcome>('settings', async (owner) => {
+      try {
+        await queryClient.cancelQueries({ queryKey: financeKeys.trip(owner, tripId) });
+        const now = await getFinance(tripId, undefined, owner);
+        if (currentUser.current !== owner) return { kind: 'ignored' };
+        if (now.currency !== seen.currency || now.budgetMinor !== seen.budgetMinor) {
+          refresh(owner);
+          return { kind: 'stale' };
+        }
+      } catch (error) {
+        if (isTripGone(error)) return gone(owner);
+        refresh(owner);
+        return { kind: 'failed', error };
+      }
       try {
         await changeFinanceSettings(tripId, wanted, owner);
         refresh(owner);

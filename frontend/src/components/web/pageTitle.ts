@@ -27,6 +27,7 @@ function pageName(pathname: string, section?: string): string | null {
   if (rest === '/invite') return 'Invite';
   if (rest === '/cover') return 'Trip cover';
   if (rest === '/currency') return 'Trip currency';
+  if (rest === '/budget') return 'Trip budget';
   if (rest === '/expenses/new') return 'Add expense';
   if (rest === '/payments/new') return 'Record payment';
   if (rest.startsWith('/payments/')) return 'Payment record';
