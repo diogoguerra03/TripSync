@@ -17,6 +17,10 @@ type TabBarLock = {
   protectedDialog: boolean;
   /** Same shape as `acquire`, for `protectedDialog`. */
   protect: () => () => void;
+  /** A dialog's overlay is to cover the bottom tab bar too. */
+  covered: boolean;
+  /** Same shape as `acquire`, for `covered`. */
+  cover: () => () => void;
 };
 
 const TabBarLockContext = createContext<TabBarLock>({
@@ -24,6 +28,8 @@ const TabBarLockContext = createContext<TabBarLock>({
   acquire: () => () => {},
   protectedDialog: false,
   protect: () => () => {},
+  covered: false,
+  cover: () => () => {},
 });
 
 /** A counter that can be raised and lowered by independent owners; each release works once. */
@@ -50,9 +56,17 @@ function useCounter() {
 export function TabBarLockProvider({ children }: { children: ReactNode }) {
   const [locks, acquire] = useCounter();
   const [protections, protect] = useCounter();
+  const [covers, cover] = useCounter();
   const value = useMemo(
-    () => ({ locked: locks > 0, acquire, protectedDialog: protections > 0, protect }),
-    [locks, acquire, protections, protect],
+    () => ({
+      locked: locks > 0,
+      acquire,
+      protectedDialog: protections > 0,
+      protect,
+      covered: covers > 0,
+      cover,
+    }),
+    [locks, acquire, protections, protect, covers, cover],
   );
   return <TabBarLockContext.Provider value={value}>{children}</TabBarLockContext.Provider>;
 }
@@ -70,6 +84,20 @@ export function useTabBarLocked(): boolean {
 export function useLockTabBar(): void {
   const { acquire } = useContext(TabBarLockContext);
   useFocusEffect(useCallback(() => acquire(), [acquire]));
+}
+
+/** True while the focused dialog wants the bottom tab bar covered. */
+export function useTabBarCovered(): boolean {
+  return useContext(TabBarLockContext).covered;
+}
+
+/**
+ * While the calling screen is focused, the bottom tab bar gives up its space on narrow screens, so
+ * that the dialog's backdrop and sheet reach the bottom edge. The wide sidebar stays.
+ */
+export function useCoverTabBar(): void {
+  const { cover } = useContext(TabBarLockContext);
+  useFocusEffect(useCallback(() => cover(), [cover]));
 }
 
 /** True while a dialog holds unsaved input or a running save (see `useProtectDialog`). */

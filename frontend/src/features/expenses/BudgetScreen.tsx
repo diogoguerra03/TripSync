@@ -10,10 +10,11 @@ import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
 import { FormActions } from '@/components/FormActions';
 import { ModalSheet } from '@/components/ModalSheet';
+import { useCoverTabBar } from '@/components/tabBarLock';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
-import { spacing } from '@/theme';
+import { spacing, useLayout } from '@/theme';
 
 import { leaveDialog } from './ExpenseForm';
 import { budgetHref } from './hrefs';
@@ -48,6 +49,7 @@ function BudgetForm({
   lost: boolean;
 }) {
   const toast = useToast();
+  const { isWide } = useLayout();
   const { confirm } = useAlert();
   /** A write found the trip gone. */
   const [writeLost, setWriteLost] = useState(false);
@@ -155,33 +157,49 @@ function BudgetForm({
   }
 
   const fixed = !canManageSettings;
+  const actions = (
+    <FormActions
+      cancel={
+        <Button label="Cancel" variant="secondary" onPress={close} inactive={saving !== null} />
+      }
+      primary={
+        <Button
+          label="Save budget"
+          onPress={() => void save()}
+          loading={saving === 'save'}
+          inactive={!ready || saving === 'remove'}
+        />
+      }
+    />
+  );
+  const removeCell =
+    budgetMinor !== null ? (
+      <View style={styles.remove}>
+        <Button
+          label="Remove budget"
+          variant="ghost"
+          tone="danger"
+          onPress={() => void remove()}
+          loading={saving === 'remove'}
+          inactive={saving === 'save'}
+        />
+      </View>
+    ) : null;
   return (
     <ModalSheet
       title={fixed ? 'Trip budget' : opened === null ? 'Set budget' : 'Edit budget'}
       onClose={close}
       closeDisabled={saving !== null}
+      compactFooter
       footer={
         fixed || lost ? (
           <Button label="Close" variant="secondary" onPress={close} />
         ) : (
-          <FormActions
-            cancel={
-              <Button
-                label="Cancel"
-                variant="secondary"
-                onPress={close}
-                inactive={saving !== null}
-              />
-            }
-            primary={
-              <Button
-                label="Save budget"
-                onPress={() => void save()}
-                loading={saving === 'save'}
-                inactive={!ready || saving === 'remove'}
-              />
-            }
-          />
+          // Wide: Remove at the left of the footer. Narrow: it ends the body, above the footer.
+          <View style={isWide && styles.footerWide}>
+            {isWide ? removeCell : null}
+            <View style={isWide && styles.actionsWide}>{actions}</View>
+          </View>
         )
       }
     >
@@ -199,8 +217,7 @@ function BudgetForm({
         ) : (
           <>
             <Text color="muted">
-              One budget for everything the group spends on this trip. Recorded payments don’t count
-              towards it.
+              Set a total trip budget. Recorded payments don’t count towards it.
             </Text>
             {budgetMinor !== opened && !done && saving === null ? (
               <Banner
@@ -225,18 +242,7 @@ function BudgetForm({
             <Text variant="caption" color="muted">
               {`Currency: ${currency} · ${CURRENCY_NAME[currency]}`}
             </Text>
-            {budgetMinor !== null ? (
-              <View style={styles.remove}>
-                <Button
-                  label="Remove budget"
-                  variant="ghost"
-                  tone="danger"
-                  onPress={() => void remove()}
-                  loading={saving === 'remove'}
-                  inactive={saving === 'save'}
-                />
-              </View>
-            ) : null}
+            {isWide ? null : removeCell}
           </>
         )}
       </View>
@@ -246,6 +252,7 @@ function BudgetForm({
 
 /** The budget dialog, over the trip's page. Only the owner changes it. */
 export function BudgetScreen() {
+  useCoverTabBar();
   return (
     <SettingsDialog
       title="Trip budget"
@@ -258,6 +265,8 @@ export function BudgetScreen() {
 }
 
 const styles = StyleSheet.create({
-  body: { gap: spacing.md },
+  body: { gap: spacing.sm },
+  footerWide: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  actionsWide: { flex: 1 },
   remove: { alignItems: 'flex-start' },
 });

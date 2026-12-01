@@ -29,6 +29,8 @@ type ModalSheetProps = {
   dismissOnBackdrop?: boolean;
   /** Always visible below the scrolling body (e.g. the form's buttons). */
   footer?: ReactNode;
+  /** Less space above and below the footer, for short dialogs. */
+  compactFooter?: boolean;
   children: ReactNode;
 };
 
@@ -54,6 +56,7 @@ export function ModalSheet({
   closeDisabled = false,
   dismissOnBackdrop = true,
   footer,
+  compactFooter = false,
   children,
 }: ModalSheetProps) {
   const insets = useSafeAreaInsets();
@@ -67,6 +70,7 @@ export function ModalSheet({
   };
 
   const margin = isWide ? spacing.xl : 0;
+  const footerSpace = compactFooter ? spacing.sm : spacing.md;
   return (
     <View style={styles.overlay}>
       <Pressable
@@ -132,8 +136,9 @@ export function ModalSheet({
               style={[
                 styles.footer,
                 {
+                  paddingTop: footerSpace,
                   paddingHorizontal: padding,
-                  paddingBottom: spacing.md + (isWide ? 0 : insets.bottom),
+                  paddingBottom: footerSpace + (isWide ? 0 : insets.bottom),
                 },
               ]}
             >
@@ -176,7 +181,6 @@ const styles = StyleSheet.create({
   body: { flexGrow: 0, flexShrink: 1 },
   bodyContent: { paddingVertical: spacing.sm },
   footer: {
-    paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.surface,

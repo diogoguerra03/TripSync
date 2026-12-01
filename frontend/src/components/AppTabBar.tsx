@@ -3,7 +3,7 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiStatus } from '@/components/ApiStatus';
-import { useTabBarLocked } from '@/components/tabBarLock';
+import { useTabBarCovered, useTabBarLocked } from '@/components/tabBarLock';
 import { Text } from '@/components/Text';
 import { SkipLink } from '@/components/web/SkipLink';
 import {
@@ -37,6 +37,7 @@ export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
   const { isWide } = useLayout();
   // A dialog of the tabs (Edit trip) is open: the bar cannot be used until it is closed.
   const locked = useTabBarLocked();
+  const covered = useTabBarCovered();
 
   // Routes of the group that are not tabs (a trip's page) get no item: they are declared with
   // `tabBarItemStyle: { display: 'none' }`, React Navigation's own way to say so. While one of them
@@ -138,6 +139,8 @@ export function AppTabBar({ state, descriptors, insets }: BottomTabBarProps) {
       </View>
     );
   }
+
+  if (covered) return null;
 
   return (
     <View
