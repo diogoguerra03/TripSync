@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tripsync.booking.BookingService;
 import com.tripsync.checklist.ChecklistService;
 import com.tripsync.expense.CancellationService;
 import com.tripsync.expense.ExpenseService;
@@ -83,6 +84,9 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private ActivityService activityService; // needs ActivityRepository (JPA)
+
+    @MockitoBean
+    private BookingService bookingService; // needs BookingRepository (JPA)
 
     @MockitoBean
     private ChecklistService checklistService; // needs the checklist repositories (JPA)

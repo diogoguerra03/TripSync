@@ -43,6 +43,10 @@ public final class PathIds {
         return parse(id, "Invalid item id.");
     }
 
+    public static UUID bookingId(String id) {
+        return parse(id, "Invalid booking id.");
+    }
+
     public static UUID expenseId(String id) {
         return parse(id, "Invalid expense id.");
     }
