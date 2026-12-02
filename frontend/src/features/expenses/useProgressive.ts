@@ -10,8 +10,10 @@ export const BATCH = 40;
  */
 export function useProgressive(total: number): number {
   const [count, setCount] = useState(BATCH);
-  // An empty (or hidden) list starts over: coming back must not mount everything at once.
-  if (total === 0 && count !== BATCH) setCount(BATCH);
+  // A list that shrank (emptied, filtered, hidden) forgets the rows it no longer has: when they
+  // come back they must not all mount at once.
+  const ceiling = Math.max(BATCH, Math.ceil(total / BATCH) * BATCH);
+  if (count > ceiling) setCount(ceiling);
   useEffect(() => {
     if (count >= total) return;
     const timer = setTimeout(() => setCount((shown) => shown + BATCH), 0);

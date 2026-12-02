@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { leaveTrip } from '@/api/collaboration';
 import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
 import { getTrip } from '@/api/trips';
+import { checklistKeys, dropChecklists } from '@/features/checklists/checklistCache';
 import { dropFinance, financeKeys } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { invitationKeys } from '@/features/invitations/invitationKeys';
@@ -72,6 +73,7 @@ export function useLeaveTrip(id: string) {
       await queryClient.cancelQueries({ queryKey: memberKeys.list(owner, id) });
       await queryClient.cancelQueries({ queryKey: itineraryKeys.trip(owner, id) });
       await queryClient.cancelQueries({ queryKey: financeKeys.trip(owner, id) });
+      await queryClient.cancelQueries({ queryKey: checklistKeys.trip(owner, id) });
       let outcome: LeaveOutcome;
       try {
         await leaveTrip(id, undefined, owner);
@@ -117,6 +119,7 @@ export function useLeaveTrip(id: string) {
     queryClient.removeQueries({ queryKey: memberKeys.list(userId, id) });
     queryClient.removeQueries({ queryKey: itineraryKeys.trip(userId, id) });
     dropFinance(queryClient, userId, id);
+    dropChecklists(queryClient, userId, id);
   }, [id, queryClient, userId]);
 
   return { busy: data === 'leaving', leave, forget };

@@ -31,6 +31,8 @@ type ModalSheetProps = {
   footer?: ReactNode;
   /** Less space above and below the footer, for short dialogs. */
   compactFooter?: boolean;
+  /** Less space between the title and the first field. */
+  compactHeader?: boolean;
   children: ReactNode;
 };
 
@@ -57,6 +59,7 @@ export function ModalSheet({
   dismissOnBackdrop = true,
   footer,
   compactFooter = false,
+  compactHeader = false,
   children,
 }: ModalSheetProps) {
   const insets = useSafeAreaInsets();
@@ -105,7 +108,13 @@ export function ModalSheet({
           tabIndex={-1}
           style={[styles.card, isWide ? styles.cardWide : styles.cardSheet]}
         >
-          <View style={[styles.header, { paddingHorizontal: padding }]}>
+          <View
+            style={[
+              styles.header,
+              { paddingHorizontal: padding },
+              compactHeader && styles.headerCompact,
+            ]}
+          >
             <View style={styles.headerText}>
               <Text variant="title" id={titleId} accessibilityRole="header" aria-level={2}>
                 {title}
@@ -176,6 +185,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.md,
   },
+  headerCompact: { paddingBottom: spacing.xs },
   headerText: { flex: 1, gap: spacing.xs, paddingTop: spacing.xs },
   // Shrinks (and scrolls) when the card is taller than the screen; never grows beyond its content.
   body: { flexGrow: 0, flexShrink: 1 },

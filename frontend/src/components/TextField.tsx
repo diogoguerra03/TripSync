@@ -29,6 +29,8 @@ type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
    * the input) and the text against the right edge.
    */
   compact?: boolean;
+  /** No visible label where the placeholder and the surroundings say it (`label` still names it). */
+  hideLabel?: boolean;
   /** Decoration inside the input row before the text (e.g. a search icon). */
   left?: ReactNode;
   /** Element inside the input row after the text (e.g. a calendar button). */
@@ -45,6 +47,7 @@ export function TextField({
   counter,
   counterInvalid = false,
   compact = false,
+  hideLabel = false,
   left,
   right,
   multiline,
@@ -67,7 +70,7 @@ export function TextField({
   const webAssociations =
     Platform.OS === 'web'
       ? {
-          'aria-labelledby': compact ? undefined : labelId,
+          'aria-labelledby': compact || hideLabel ? undefined : labelId,
           'aria-describedby': description ? messageId : undefined,
         }
       : {};
@@ -75,7 +78,7 @@ export function TextField({
 
   return (
     <View style={styles.field}>
-      {compact ? null : (
+      {compact || hideLabel ? null : (
         <Text variant="label" id={labelId} onPress={() => innerRef.current?.focus()}>
           {label}
         </Text>

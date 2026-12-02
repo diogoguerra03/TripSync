@@ -27,6 +27,8 @@ import { Icon } from '@/components/Icon';
 import { LoadError } from '@/components/LoadError';
 import { Screen } from '@/components/Screen';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { dropChecklists } from '@/features/checklists/checklistCache';
+import { ChecklistsSection } from '@/features/checklists/ChecklistsSection';
 import { ExpensesSection } from '@/features/expenses/ExpensesSection';
 import { dropFinance } from '@/features/expenses/financeCache';
 import { deleteWarning, leaveWarning, readForWarning } from '@/features/expenses/warnings';
@@ -155,6 +157,7 @@ function TripDetailsPage({
     overview: section === 'overview',
     itinerary: section === 'itinerary',
     expenses: section === 'expenses',
+    checklists: section === 'checklists',
     members: section === 'members',
   });
   if (!visited[section]) setVisited({ ...visited, [section]: true });
@@ -185,6 +188,7 @@ function TripDetailsPage({
     if (!result.unavailable) return;
     dropItinerary(queryClient, userId, id);
     dropFinance(queryClient, userId, id);
+    dropChecklists(queryClient, userId, id);
   }, [result.unavailable, queryClient, userId, id]);
   const del = useDeleteTrip(id);
   const { forget } = del;
@@ -615,6 +619,18 @@ function TripDetailsPage({
               tab={tab}
               onTab={openTab}
               active={focused && !quiet && section === 'expenses'}
+              disabled={busy}
+            />
+          </View>
+        ) : null}
+        {visited.checklists ? (
+          <View
+            {...panelProps('checklists')}
+            style={section === 'checklists' ? [styles.section, styles.contained] : styles.hidden}
+          >
+            <ChecklistsSection
+              tripId={trip.id}
+              active={focused && !quiet && section === 'checklists'}
               disabled={busy}
             />
           </View>

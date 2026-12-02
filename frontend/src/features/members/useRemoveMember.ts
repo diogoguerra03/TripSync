@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { removeMember, type MemberDto } from '@/api/collaboration';
 import { isUncertainOutcome } from '@/api/describeError';
+import { refreshChecklists } from '@/features/checklists/checklistCache';
 import { refreshFinance } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { tripKeys } from '@/features/trips/useTrips';
@@ -60,6 +61,8 @@ export function useRemoveMember(tripId: string) {
         void queryClient.invalidateQueries({ queryKey: tripKeys.list(owner) });
         // Who is a former member changed.
         void refreshFinance(queryClient, owner, tripId);
+        // Their items are unassigned now.
+        void refreshChecklists(queryClient, owner, tripId);
       };
       let outcome: RemoveOutcome;
       try {
