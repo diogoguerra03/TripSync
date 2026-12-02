@@ -798,7 +798,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Deploy:** todas as instâncias do backend com V14 antes da UI 7.7B; a UI antiga deixa de conseguir gravar definições até recarregar.
 - **Fecho da Fase 7:** só para desenvolvimento; não é prontidão para publicar. Mantêm-se o bloqueio da capacidade de cancelamentos e os restantes da secção 15. Nada da 7.7B foi validado manualmente.
 
-### Fase 8 — Checklists colaborativas (em curso: 8.1 aprovada; 8.2 implementada, à espera de aprovação)
+### Fase 8 — Checklists colaborativas (em curso: 8.1 a 8.3 aprovadas; 8.4 implementada, à espera de aprovação)
 
 **8.1 (aprovada):** várias checklists por viagem; qualquer membro faz tudo, exceto apagar uma checklist inteira (dono, ou o criador enquanto for membro); um responsável opcional por item, que tem de ser membro; saída ou remoção desatribui automaticamente; sem datas limite; limites 20 checklists, 100 itens por checklist e 500 por viagem; modelos só na app, sem idempotência na criação.
 
@@ -807,8 +807,8 @@ Contratos, comportamento e medições no README, secção "Expenses".
 | Fase | Conteúdo |
 | --- | --- |
 | 8.2 | Persistência e backend (implementada) |
-| 8.3 | UI das checklists e modelos |
-| 8.4 | Integração final e QA |
+| 8.3 | UI das checklists e modelos (aprovada) |
+| 8.4 | Integração final e QA (implementada) |
 
 **8.2 — Persistência e backend**
 
@@ -819,6 +819,28 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Dívida técnica:** `created_by` e `completed_by` sem cascade (a futura eliminação de contas tem de os abranger); sem paginação (até 500 itens, não medido); criação repetida após resultado incerto pode duplicar.
 - **Validação:** backend 3068 offline e 3937 com PostgreSQL 18.1 (0 ignorados), `verify` com o jar; PostgreSQL 17 por verificar. Frontend não alterado nem executado.
 - **Deploy:** backend (V15) antes da UI da 8.3.
+
+**8.3 — UI das checklists e modelos** (só frontend; sem alterações ao backend, migrações ou dependências)
+
+- Secção **Checklists** entre Expenses e Members: progresso total e por lista, cartões em uma coluna (duas a partir de 640 px de secção), criar, renomear, apagar (só com `canDelete`) e ordenar listas e itens por menus, adição rápida com Enter, conclusão com estado ocupado por item, responsável opcional, esconder concluídos sem afetar o progresso, e os modelos Blank, Packing list, Before departure e Travel essentials. Diálogos em rotas próprias.
+- Sem atualizações otimistas nem repetição automática; cache `['checklists', userId, 'trip', tripId]`, apagada ao perder o acesso, sair, apagar ou voltar a entrar, e relida após remover um membro ou transferir a propriedade. Resultado incerto: uma leitura e, para criar, um segundo clique explícito. Edição antiga: os campos não mexidos tomam os valores novos.
+- Alterações em código partilhado: `TextField` ganhou `hideLabel`; `useProgressive` passou a esquecer as linhas que uma lista filtrada deixou de ter (também afeta as listas de despesas).
+- **Revisões independentes** (código, testes, UI/acessibilidade): sem defeitos materiais no código e dois menores corrigidos (montagem em lotes depois de voltar a mostrar os concluídos; mensagem de um item recusado quando a lista enche), confirmados em nova revisão. Testes: lacunas materiais acrescentadas (isolamento com o `QueryProvider` real, ganchos de cache noutras funcionalidades, respostas tardias, não otimismo, resultados incertos, diálogos, 500 itens). UI: aviso de conflito ao renomear passou a ser anunciado (material) e cinco menores corrigidos.
+- **Validação:** frontend 114 suites, 2787 testes (2696 React Native, 91 DOM); typecheck, lint e export Web sem erros; Chrome sem interface contra o backend real numa base temporária: 49 verificações de fluxos, 6 de larguras e 6 execuções com 499 itens. Backend não alterado nem executado. Sem validação manual, em telemóvel ou com leitor de ecrã.
+- **Desempenho (para a 8.4):** com o CPU 4x mais lento, 499 itens demoram 2,3 a 2,9 s a montar e há tarefas até cerca de 220 ms (montagem, abrir menu, esconder concluídos): a secção volta a desenhar todos os cartões em cada mudança de menu ou de estado ocupado. Sem virtualização.
+- **Limitações:** repetir uma criação incerta pode duplicar (o aviso não sobrevive a fechar o diálogo ou recarregar); "esconder concluídos" e texto por enviar não sobrevivem a recarregar; atribuir só no diálogo do item; alterações de outros só ao voltar à secção (após 30 s) ou com Refresh; nomes de responsável muito longos são cortados a duas linhas no ecrã; os diálogos de escolha de membro mostram até 50 botões; numa troca direta de conta, sem terminar sessão, o harness de testes sai do endereço atual ao passar pela verificação do nome de utilizador (código não alterado; não verificado no browser).
+
+**8.4 — Integração final e QA** (só frontend; sem alterações ao backend, migrações, dependências, commits nem ramos)
+
+- **Refinamentos visuais:** os três diálogos (novo, renomear, item) passaram a cobrir a barra de baixo no telemóvel, como o diálogo do orçamento (`useCoverTabBar`; em ecrãs largos a barra lateral fica). Pré-visualização do modelo: painel compacto, só de leitura, com "Included items (N)" e os itens em linhas com marcador (duas colunas quando cabem). Estado vazio com ícone de checklist e ação "Create your first checklist" (o botão "New checklist" do cabeçalho mantém-se; nomes distintos, para não haver dois botões iguais). `ModalSheet` ganhou `compactHeader` (menos 12 px entre o título e o primeiro campo), usado só nos três diálogos. Cartões, grelha, adição rápida, barras, chips e menus ficaram como estavam.
+- **Desempenho:** `ChecklistCard` em `memo`, com ações estáveis (que chamam sempre a versão mais recente), menu e estados ocupados só para o cartão a que dizem respeito, `assigneeName` estável e `rowLimit` limitado ao número de linhas do cartão. Medição com 499 itens no Chrome, CPU 4x mais lento, mesma máquina e sessão, sem e com `memo` (5x100 e 20x25): abrir um menu 412 e 411 ms → 344 e 319 ms (tarefa mais longa 165 e 194 → 92 e 111 ms); marcar 351 e 467 → 310 e 304 ms; montagem 2,16 e 2,88 s → 2,05 e 2,13 s. Numa repetição final os números com `memo` ficaram mais perto dos de antes (menu 378 e 410 ms, tarefas 153 e 142 ms; montagem 2,2 e 2,6 s; esconder concluídos 290 e 405 ms, tarefa até 214 ms): **o ganho é modesto e do tamanho da variação entre execuções**. Sem CPU lento, 499 itens montam em 0,35 a 0,45 s, sem tarefas longas. Sem virtualização: as medições não a justificam.
+- **Lacunas de testes da 8.3 fechadas (12 testes novos):** respostas a diálogos já desmontados (criar com sucesso vai para a cache; resposta perdida ao criar, renomear e editar um item aparece como aviso; recusa ao renomear); mover um item enquanto as linhas ainda são montadas em lotes (500 itens: envia os 100 ids da lista e mantém a ordem até ao fim); leitura mais antiga a chegar durante a recuperação depois de uma falha (não cobre uma lista mais nova; confirmado por mutação do código); regressões do `useProgressive` partilhado tal como o usam as despesas (sair do separador, nova despesa) e os pagamentos (descer e voltar a subir); cache das checklists depois de remover um membro ou transferir a propriedade (também após recusa, porque o estado fica incerto, e a cancelar uma leitura em curso); estado vazio com ação.
+- **Revisão independente** (código, só da alteração de memoização): sem defeitos materiais. Sem revisão separada de testes ou de UI (alterações pequenas).
+- **Acessibilidade e integração (Chrome, 17 verificações):** com o diálogo aberto a barra de baixo desaparece no telemóvel (68 px depois de fechar), Tab fica dentro do diálogo, Escape fecha, a pré-visualização não tem elementos interativos (8 itens na lista "Items of Packing list"), o diálogo toca no fundo no telemóvel e fica centrado no computador. 49 verificações de fluxos contra o backend real (base temporária, emissor de tokens local), sem erros na página. Sem leitor de ecrã.
+- **Validação:** frontend 114 suites, 2799 testes (num só ciclo completo; o ficheiro da secção foi depois ajustado para o lint e as suites de checklists, membros e `useProgressive` voltaram a passar: 13 suites, 359 testes); typecheck, lint e export Web sem erros; `prettier --check` só falha nos mesmos 6 ficheiros não alterados (diferença de fins de linha). Backend não alterado nem executado.
+- **Observações visuais reais (capturas em `D:\tmp\tripsync-phase-8.4-screenshots`):** no telemóvel (390 px) o diálogo toca no fundo e a barra de baixo desaparece; a pré-visualização do modelo "Packing list" mostra 8 itens num painel claro e cabe sem rolar o corpo; o estado vazio mostra o ícone, o texto e um botão. Distância do título ao campo no diálogo do item: 46 px (inclui a etiqueta do campo). Nada visto num telemóvel real.
+- **Limitações que se mantêm:** as da 8.3 (incluindo repetir uma criação incerta, que pode duplicar, "esconder concluídos" e texto por enviar que não sobrevivem a recarregar, sem tempo real); 499 itens com CPU 4x mais lento continuam a demorar cerca de 2 a 2,6 s a montar e esconder concluídos 0,3 a 0,4 s, com tarefas até 214 ms (sem medição num telemóvel real); nenhuma validação manual nem com leitor de ecrã; os testes do `useProgressive` partilhado são ao nível do gancho com os padrões de uso das duas listas, não a lista completa no ecrã.
+- **Bloqueios para publicação:** inalterados (secção 15, incluindo a capacidade de cancelamentos). A 8.4 não é prontidão para publicar.
 
 ---
 
@@ -1125,6 +1147,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 
 ### Dívida técnica não bloqueante
 
+- **Checklists perto dos 500 itens (8.3):** montagem em lotes sem virtualização; com o CPU 4x mais lento há tarefas até cerca de 220 ms (8.4: `memo` nos cartões, ganho modesto; sem virtualização). Medir num telemóvel real.
 - **Desempenho do itinerário perto das 500 atividades:** nada é virtualizado; "Unscheduled" e "Outside trip dates" desenham todos os cartões, `ActivityCard` não é memoizado e o cálculo de subir/descer é quadrático num grupo grande. Não medido.
 - **Os bloqueios de membros e convites perdem-se se a página da viagem for substituída** (abrir outra viagem e voltar) com um pedido em curso: o botão volta a ficar ativo. O servidor continua a validar cada pedido; as escritas do itinerário, apagar e sair não têm este problema.
 - Apagar uma viagem não remove da cache os membros e convites (sair remove); ficam só em memória, na mesma conta.
@@ -1166,7 +1189,7 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | --- | --- |
 | 6 | Mapas e locais (em curso; ver Fase 6 na secção 6) |
 | 7 | Despesas e orçamento (fechada para desenvolvimento; ver Fase 7 na secção 6 e bloqueios na secção 15) |
-| 8 | Checklists colaborativas (em curso; ver Fase 8 na secção 6) |
+| 8 | Checklists colaborativas (8.4 à espera de aprovação; ver Fase 8 na secção 6) |
 | 9 | Reservas e marcações |
 | 10 | Colaboração em tempo real |
 | 10B | Rotas e transportes públicos (proposta, antes do planeamento inteligente) |

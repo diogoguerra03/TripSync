@@ -9,7 +9,8 @@ product plan and roadmap (written in Portuguese).
 > activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
 > and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
 > balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere; it is closed
-> for development, with public-release blockers open (PLAN.md section 15). Drag and drop
+> for development, with public-release blockers open (PLAN.md section 15). Phase 8 (shared checklists) has its backend and
+> web screens, awaiting approval; its final integration and QA (8.4) has not started. Drag and drop
 > and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -112,6 +113,7 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
   list only.
 - **Days:** a strip that scrolls sideways (scrolling chooses nothing), the month with a calendar button above it, and
   arrows on wide screens.
+- **Checklists:** a trip section with shared checklists, templates, assignment and ordering (see "Checklists" below).
 - **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
@@ -415,10 +417,30 @@ itinerary activities, walking and driving estimates, public transport lines, sto
 arrival times where supported, route drawing, warnings when travel time is too short, and external navigation links.
 Provider, licensing, coverage and cost need their own evaluation.
 
-## Checklists (Phase 8, in progress: backend only)
+## Checklists (Phase 8, in progress)
 
-Shared checklists of a trip. **No screens yet** (8.3). Roadmap: 8.2 persistence and backend (done, awaiting
-approval); 8.3 checklists UI and templates; 8.4 final integration and QA.
+Shared checklists of a trip. Roadmap: 8.2 persistence and backend (approved); 8.3 checklists UI and templates
+(approved); 8.4 final integration and QA (implemented, awaiting approval).
+
+### In the app (8.3)
+
+- A trip section **Checklists** (`?section=checklists`), between Expenses and Members: overall progress, a progress bar
+  per checklist, one column of cards on narrow screens and two once the section is 640px wide.
+- Dialogs: `/trips/{id}/checklists/new`, `/checklists/{listId}` (rename), `/checklists/{listId}/items/{itemId}`
+  (title and assignee).
+- **Templates**, kept in the app and sent as the first items: Blank, Packing list, Before departure, Travel essentials.
+- Type an item and press Enter to add it; tick it with a click, Space or Enter. Assigning is done in the item's dialog.
+- Items move up or down and checklists earlier or later from their menus. **Hide completed items** changes nothing in
+  the progress; moving a shown item leaves hidden ones in their places and sends the complete order.
+- Delete checklist is offered only when the server says `canDelete`.
+- Nothing is shown before the server confirms it and nothing is resent. After an unclear creation the app reads again
+  and needs a second, explicit press ("Create anyway", "Add anyway"), which can create a duplicate.
+- A stale title or item edit keeps what was typed, takes the other person's untouched fields and saves only when asked.
+  Changes by others appear when the section is shown again (after 30 s) or with **Refresh**; there is no real-time sync.
+- "Hide completed items" and half-typed items are not kept across a reload.
+- 8.4: the dialogs cover the bottom tab bar on phones (as the budget dialog does); a template shows a compact,
+  read-only "Included items" panel; an empty section shows an icon and a "Create your first checklist" button.
+- Data is cached per account and trip, in memory only.
 
 **Rules.** Every current member reads, creates, edits, ticks, assigns, orders and deletes items, and creates, renames
 and orders checklists. Deleting a whole checklist is for the current owner, or its creator while a member (`403`). A
@@ -589,6 +611,27 @@ listed under "Expenses".
 
 After Phase 8.2 (awaiting approval): backend 3068 offline and 3937 with PostgreSQL 18.1 (0 skipped), packaging
 verified; the frontend was not changed or run.
+
+After Phase 8.3 (awaiting approval): frontend 114 suites, 2787 tests (2696 React Native environment, 91 web DOM);
+typecheck, lint and web export clean; formatting clean apart from the same 6 untouched files that differ only by line
+endings. The backend was not changed, so its suites were not rerun (3068 offline, 3937 with PostgreSQL 18.1).
+Browser checks ran in headless Chrome against the packaged backend on a throwaway database, with a local token issuer in
+place of Supabase: 49 workflow checks, 6 width checks (320, 390, 768, 1024, 1440px) and 6 large-list runs. With 499
+items on one development PC the list was fully mounted in under 0.5 s with no long task; with the CPU slowed 4 times it
+took 2.3 to 2.9 s, with tasks up to about 220 ms when mounting, opening a menu or hiding items. Nothing in 8.3 has been
+validated by hand, on a phone or with a screen reader.
+
+After Phase 8.4 (awaiting approval): frontend 114 suites, 2799 tests in one full run (the section file was then adjusted
+for lint and the checklist, member and `useProgressive` suites passed again: 13 suites, 359 tests); typecheck, lint
+and web export clean; formatting clean apart from the same 6 untouched files. Twelve tests were added for the 8.3 gaps
+(dialog answers after unmount, reordering while rows mount in batches, a late read during recovery, the shared
+`useProgressive` as expenses and payments use it, cache reads after a member removal or an ownership transfer).
+Headless Chrome against the packaged backend on a throwaway database: 49 workflow checks and 17 accessibility and
+layout checks passed. Memoising the cards gave a modest gain on the 500-item list with the CPU slowed 4 times (menu
+about 410 to 320-380 ms; mounting about 2.2-2.9 s to 2.1-2.6 s; hiding completed 0.3-0.4 s with tasks up to about
+214 ms), within run-to-run variation; without throttling 499 items mount in 0.35-0.45 s with no long task. No
+virtualisation. The backend was not changed or run. Still not validated by hand, on a phone or with a screen reader,
+and the public-release blockers in PLAN.md section 15 are unchanged.
 
 Backend database tests need Docker (Testcontainers) or a `tripsync_test` database set through `TRIPSYNC_TEST_DB_URL`,
 `_USER` and `_PASSWORD`; without either they are skipped.
