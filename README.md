@@ -9,8 +9,8 @@ product plan and roadmap (written in Portuguese).
 > activity, the activity form can search for places and pin them, the web itinerary shows them on a map beside the list,
 > and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
 > balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere; it is closed
-> for development, with public-release blockers open (PLAN.md section 15). Phase 8 (shared checklists) has its backend and
-> web screens, awaiting approval; its final integration and QA (8.4) has not started. Drag and drop
+> for development, with public-release blockers open (PLAN.md section 15). Phase 8 (shared checklists) is closed for
+> development (no manual, native or screen-reader validation). Drag and drop
 > and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -417,10 +417,10 @@ itinerary activities, walking and driving estimates, public transport lines, sto
 arrival times where supported, route drawing, warnings when travel time is too short, and external navigation links.
 Provider, licensing, coverage and cost need their own evaluation.
 
-## Checklists (Phase 8, in progress)
+## Checklists (Phase 8, closed for development)
 
 Shared checklists of a trip. Roadmap: 8.2 persistence and backend (approved); 8.3 checklists UI and templates
-(approved); 8.4 final integration and QA (implemented, awaiting approval).
+(approved); 8.4 final integration and QA (approved). Closed for development only; not release readiness.
 
 ### In the app (8.3)
 
@@ -481,6 +481,53 @@ order. Rejoining restores nothing.
   `checklist_not_found`, `checklist_item_not_found`; `409` `checklist_changed`, `checklist_item_changed`,
   `checklists_changed`, `checklist_items_changed`, `assignee_not_member`, `checklist_limit_reached`,
   `checklist_item_limit_reached`.
+
+## Bookings (Phase 9, in progress)
+
+Trip bookings (flights, stays, trains, buses, car rental, restaurants, activities, other) as shared records, not a
+purchasing platform. Roadmap: 9.1 architecture (approved); 9.2 persistence and backend (implemented, awaiting
+approval); 9.3 bookings UI; 9.4 final integration and QA. No frontend yet. Not release readiness (PLAN.md section 15).
+
+### API (9.2)
+
+Routes under `/api/v1/trips/{tripId}/bookings`. Every current member (and the owner) reads, creates and edits; delete
+is for the owner or the creator while still a member (`canDelete`). A non-member gets 404 `Trip not found.`.
+
+- `GET` returns `{items:[booking]}` ordered by start date, start time (nulls last), creation, id. Optional `?category=`
+  and `?status=` (exact upper-case values; unknown values, comma lists and repeats give 422). One snapshot, at most 4
+  queries.
+- `POST` returns 201 with `Location`. Required: `category`, `title`. Optional: `status` (default `PLANNED`), `provider`,
+  `confirmationRef`, `startDate`, `startTime`, `startTimeZone`, `endDate`, `endTime`, `endTimeZone`, `origin`,
+  `destination`, `locationName`, `address`, `url`, `notes`, `activityId`, `expenseId`. Dates `yyyy-MM-dd`, times `HH:mm`.
+- `PATCH /{bookingId}` needs `version`. An absent field is unchanged, `null` or blank clears a nullable field, a null
+  `title`, `category` or `status` is 422. The merged result is validated. A change that alters nothing (including a
+  version-only body) leaves `version` and `updatedAt` as they are.
+- `DELETE /{bookingId}` returns 204.
+- The response adds `durationMinutes` (only when both ends have date, time and zone), `activity` `{id,title}`, `expense`
+  `{id,title}` (never money), `expenseDeleted`, `version`, `canDelete`, `createdAt`, `updatedAt`.
+- Errors (problem+json): 404 `booking_not_found`; 409 `booking_changed` (with `current`); 409 `booking_limit_reached`
+  (200 per trip); 422 `validation_failed` with `errors:[{field,code,message}]` (never the rejected value); 400 for a
+  non-object, over-32-KiB or duplicate-key body.
+
+### Rules
+
+- Dates are optional. A time needs a date, a zone needs a time, an end needs a start date. A date-only booking is valid.
+- Zones are IANA `Area/Location` ids or `UTC` (no `Etc/*`, offsets or abbreviations), allowed on every category.
+- A time that does not exist (daylight-saving gap) or occurs twice (overlap; no offset is stored) is refused.
+- Ordering: if both ends have date, time and zone, instants are compared (an arrival that reads earlier on the clock is
+  valid when the instants are ordered); else if both have times and no zones, local date-times; else dates only.
+- `origin` and `destination` only for FLIGHT, TRAIN, BUS, CAR_RENTAL; other categories get 422
+  `not_allowed_for_category`. A category change is checked on the merged result and never clears data silently.
+- `url`: `https` only, at most 500 characters, printable ASCII, no credentials, no IP literals, `localhost` or
+  single-label hosts. Scheme and host are stored lower-cased. It is never fetched.
+- Links: the activity and expense must belong to the same trip. Deleting an activity unlinks its bookings and bumps
+  their version (a stale edit gets 409 and cannot re-link). Several bookings may reference one expense. A soft-deleted
+  expense shows `expense: null`, `expenseDeleted: true`; unlink with `PATCH {version, expenseId: null}`. Bookings never
+  affect balances, budgets or statistics.
+- Privacy: `confirmationRef`, `url`, `notes` and `provider` are potentially sensitive shared data, kept out of logs,
+  error messages and analytics.
+- Limits: validity of a stored time can change with the JDK's tzdata; no creation idempotency (a repeated uncertain
+  create can duplicate); `created_by` has no cascade; no attachments, money, external fetching or real-time sync.
 
 ## Makefile shortcuts
 
@@ -621,7 +668,7 @@ items on one development PC the list was fully mounted in under 0.5 s with no lo
 took 2.3 to 2.9 s, with tasks up to about 220 ms when mounting, opening a menu or hiding items. Nothing in 8.3 has been
 validated by hand, on a phone or with a screen reader.
 
-After Phase 8.4 (awaiting approval): frontend 114 suites, 2799 tests in one full run (the section file was then adjusted
+After Phase 8.4 (approved): frontend 114 suites, 2799 tests in one full run (the section file was then adjusted
 for lint and the checklist, member and `useProgressive` suites passed again: 13 suites, 359 tests); typecheck, lint
 and web export clean; formatting clean apart from the same 6 untouched files. Twelve tests were added for the 8.3 gaps
 (dialog answers after unmount, reordering while rows mount in batches, a late read during recovery, the shared

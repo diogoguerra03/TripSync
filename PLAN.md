@@ -798,7 +798,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Deploy:** todas as instâncias do backend com V14 antes da UI 7.7B; a UI antiga deixa de conseguir gravar definições até recarregar.
 - **Fecho da Fase 7:** só para desenvolvimento; não é prontidão para publicar. Mantêm-se o bloqueio da capacidade de cancelamentos e os restantes da secção 15. Nada da 7.7B foi validado manualmente.
 
-### Fase 8 — Checklists colaborativas (em curso: 8.1 a 8.3 aprovadas; 8.4 implementada, à espera de aprovação)
+### Fase 8 — Checklists colaborativas (fechada para desenvolvimento; 8.1 a 8.4 aprovadas)
 
 **8.1 (aprovada):** várias checklists por viagem; qualquer membro faz tudo, exceto apagar uma checklist inteira (dono, ou o criador enquanto for membro); um responsável opcional por item, que tem de ser membro; saída ou remoção desatribui automaticamente; sem datas limite; limites 20 checklists, 100 itens por checklist e 500 por viagem; modelos só na app, sem idempotência na criação.
 
@@ -808,7 +808,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 | --- | --- |
 | 8.2 | Persistência e backend (implementada) |
 | 8.3 | UI das checklists e modelos (aprovada) |
-| 8.4 | Integração final e QA (implementada) |
+| 8.4 | Integração final e QA (aprovada) |
 
 **8.2 — Persistência e backend**
 
@@ -841,6 +841,26 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Observações visuais reais (capturas em `D:\tmp\tripsync-phase-8.4-screenshots`):** no telemóvel (390 px) o diálogo toca no fundo e a barra de baixo desaparece; a pré-visualização do modelo "Packing list" mostra 8 itens num painel claro e cabe sem rolar o corpo; o estado vazio mostra o ícone, o texto e um botão. Distância do título ao campo no diálogo do item: 46 px (inclui a etiqueta do campo). Nada visto num telemóvel real.
 - **Limitações que se mantêm:** as da 8.3 (incluindo repetir uma criação incerta, que pode duplicar, "esconder concluídos" e texto por enviar que não sobrevivem a recarregar, sem tempo real); 499 itens com CPU 4x mais lento continuam a demorar cerca de 2 a 2,6 s a montar e esconder concluídos 0,3 a 0,4 s, com tarefas até 214 ms (sem medição num telemóvel real); nenhuma validação manual nem com leitor de ecrã; os testes do `useProgressive` partilhado são ao nível do gancho com os padrões de uso das duas listas, não a lista completa no ecrã.
 - **Bloqueios para publicação:** inalterados (secção 15, incluindo a capacidade de cancelamentos). A 8.4 não é prontidão para publicar.
+- **Fecho da Fase 8:** aprovada, visual e tecnicamente, só para desenvolvimento; não é prontidão para publicar. Não se acrescenta validação manual nem nativa: continuam por fazer o telemóvel real, o leitor de ecrã e as medições em dispositivo.
+
+---
+
+### Fase 9 — Reservas e marcações (em curso: 9.1 aprovada; 9.2 implementada, à espera de aprovação)
+
+**9.1 (aprovada, com emendas):** uma só tabela `bookings`; categorias FLIGHT, ACCOMMODATION, TRAIN, BUS, CAR_RENTAL, RESTAURANT, ACTIVITY, OTHER; estados PLANNED, BOOKED, CANCELLED. Várias reservas podem apontar para a mesma despesa (sem unicidade); cada reserva aponta para no máximo uma. Reservas nunca entram nos totais financeiros. Fusos IANA opcionais em todas as categorias. Anexos, integrações externas, importação de email, OCR, preços em direto e tempo real ficam adiados. Roteiro: 9.2 persistência e backend; 9.3 UI das reservas; 9.4 integração final e QA.
+
+**9.2 — Persistência e backend** (só backend; sem frontend, dependências, commits nem ramos)
+
+- **V16** (`create_bookings`), aditiva, V1 a V15 inalteradas: tabela `bookings` com FK composta `(trip_id, activity_id)` `ON DELETE SET NULL (activity_id)` (PostgreSQL 15 ou superior) e um gatilho que sobe a versão da reserva desligada, para uma edição antiga não voltar a ligar; FK composta `(trip_id, expense_id)` sem cascade; CHECKs de texto não vazio, enums, URL `https` e versão. Acrescenta `UNIQUE (trip_id, id)` em `activities` (ACCESS EXCLUSIVE enquanto o índice é construído; `expenses` já o tinha).
+- **API** (`/api/v1/trips/{tripId}/bookings`; contratos no README, secção "Bookings"): lista, criar, alterar (PATCH com `version`) e apagar. Acesso pela fachada `TripBookings` (sem alargar `TripParticipation`). Escritas sob o lock da viagem; leitura numa só fotografia, no máximo 4 consultas.
+- **Regras:** só título e categoria obrigatórios; hora exige data, fuso exige hora, fim exige início; limite de 200 reservas por viagem (exato sob o lock); `origin`/`destination` só em FLIGHT, TRAIN, BUS e CAR_RENTAL (recusados nas outras, nunca ignorados nem limpos em silêncio, também numa mudança de categoria); recusa de hora inexistente (salto de horário de verão) e de hora ambígua (sem desvio guardado); instantes comparados só quando ambos os extremos têm data, hora e fuso (uma chegada local anterior à partida é válida se os instantes estiverem ordenados); `durationMinutes` só nesse caso. URL: `https`, ASCII visível, sem credenciais, sem IP, `localhost` nem anfitrião de uma só etiqueta; nunca é obtido.
+- **Ligações:** atividade e despesa têm de ser da mesma viagem (422). Uma despesa apagada (soft delete) deixa de ser ligação viva: `expense` null e `expenseDeleted` true, a ligação mantém-se até `PATCH {expenseId: null}`; ligar uma despesa apagada é recusado. Sem dinheiro nas respostas.
+- **Privacidade:** `confirmationRef`, `url`, `notes` e `provider` são dados partilhados potencialmente sensíveis; fora de registos, mensagens de erro, corpos de problema (os erros de validação não repetem o valor) e `toString`. Sem análise de uso.
+- **Revisões independentes** (código e testes): sem defeitos críticos nem graves no código. Testes: corrigidas lacunas materiais (isolamento financeiro comportamental, versão exata ao desligar, 401 sem token, barreira de espera por bloqueio, asserções vazias, gatilho). V16 ganhou CHECKs de texto não vazio em `origin`, `destination`, `location_name` e `address`.
+- **Validação:** 156 testes de reservas; backend 3156 offline e 4094 com PostgreSQL 18.1 (0 ignorados, base temporária), `verify` com o jar (não arrancado). Frontend não alterado nem executado. PostgreSQL 15 a 17 por verificar.
+- **Desvios face às checklists:** a validação devolve 422 `validation_failed` (as checklists usam 400); um PATCH só com `version` é válido e não altera nada; o 409 `booking_changed` traz `current`.
+- **Limitações e dívida:** `created_by` sem cascade (a futura eliminação de contas tem de o abranger); sem idempotência na criação (repetir um resultado incerto pode duplicar); sem paginação (máximo 200); propriedades desconhecidas são ignoradas; a hora ambígua é recusada, por isso não se pode escolher a hora repetida numa noite de recuo; uma reserva antiga que passe a inválida (alteração do tzdata) dá 422 num PATCH até se corrigir o extremo; com `org.hibernate.orm.core` forçado a DEBUG o estado das entidades (incluindo reservas) seria impresso, como em todas as entidades; resumos de atividade e despesa por SQL nativo; sem validação manual.
+- **Deploy:** backend (V16) antes da UI da 9.3. **Bloqueios para publicação:** inalterados (secção 15).
 
 ---
 
@@ -1189,8 +1209,8 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | --- | --- |
 | 6 | Mapas e locais (em curso; ver Fase 6 na secção 6) |
 | 7 | Despesas e orçamento (fechada para desenvolvimento; ver Fase 7 na secção 6 e bloqueios na secção 15) |
-| 8 | Checklists colaborativas (8.4 à espera de aprovação; ver Fase 8 na secção 6) |
-| 9 | Reservas e marcações |
+| 8 | Checklists colaborativas (fechada para desenvolvimento; ver Fase 8 na secção 6) |
+| 9 | Reservas e marcações (em curso; 9.2 à espera de aprovação; ver Fase 9 na secção 6) |
 | 10 | Colaboração em tempo real |
 | 10B | Rotas e transportes públicos (proposta, antes do planeamento inteligente) |
 | 11 | Planeamento inteligente de viagens |
