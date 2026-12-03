@@ -10,8 +10,9 @@ product plan and roadmap (written in Portuguese).
 > and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
 > balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere; it is closed
 > for development, with public-release blockers open (PLAN.md section 15). Phase 8 (shared checklists) is closed for
-> development (no manual, native or screen-reader validation). Phase 9 (bookings) has its backend and web screens; its
-> final integration (9.4) awaits approval (see "Bookings" below). Drag and drop
+> development (no manual, native or screen-reader validation). Phase 9 (bookings) is closed for development, with
+> public-release blockers open (see "Bookings" below and PLAN.md section 15). Phase 10 (real-time collaboration) has
+> its backend event stream (see "Real-time events" below); the app does not use it yet. Drag and drop
 > and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -148,7 +149,7 @@ means the app is ready for public release. The later phases are
 | 7     | Expenses and budget       |
 | 8     | Collaborative checklists  |
 | 9     | Bookings and reservations |
-| 10    | Real-time collaboration   |
+| 10    | Real-time collaboration (backend stream only) |
 | 10B   | Routing and public transport (proposed) |
 | 11    | Smart travel planning     |
 | 12    | Production and launch     |
@@ -483,12 +484,12 @@ order. Rejoining restores nothing.
   `checklists_changed`, `checklist_items_changed`, `assignee_not_member`, `checklist_limit_reached`,
   `checklist_item_limit_reached`.
 
-## Bookings (Phase 9)
+## Bookings (Phase 9, closed for development)
 
 Trip bookings (flights, stays, trains, buses, car rental, restaurants, activities, other) as shared records, not a
 purchasing platform. Roadmap: 9.1 architecture (approved); 9.2 persistence and backend (approved); 9.3 bookings UI
-(approved); 9.4 final integration and QA (implemented, awaiting approval). Visual design approved on desktop and, after
-the 9.4 mobile polish, at 320 and 390px. Not release readiness (PLAN.md section 15).
+(approved); 9.4 final integration and QA (approved for development closure). Visual design approved on desktop and, after
+the 9.4 mobile polish, at 320 and 390px. This is not release readiness (PLAN.md section 15).
 
 ### In the app (9.3, 9.4)
 
@@ -518,7 +519,15 @@ the 9.4 mobile polish, at 320 and 390px. Not release readiness (PLAN.md section 
 - Limits: copy is web only; no delete inside the dialog (card menu only); no duplicate detection for creation; "New
   booking" is disabled at 200; if access is lost with a dialog open, the inactive page behind shows the last list
   until you leave; an address whose last label is hexadecimal (`0x1`) gets past the no-IP-address URL rule; not
-  validated manually, on a phone, natively or with a screen reader. Public-release blockers: PLAN.md section 15.
+  validated manually, on a phone, natively or with a screen reader.
+- Open before public release (PLAN.md section 15, items 25-28, plus all earlier blockers):
+  - URL rule bypass: a hexadecimal last label (`0x1`) is accepted by frontend and backend, and a browser may read such
+    a host as an IPv4 address.
+  - Sensitive data kept in memory after access is revoked: the inactive page behind an open dialog, a covered screen
+    still mounted on web, and write results in the mutation cache for a few minutes.
+  - Autocomplete is not hardened on the confirmation reference, link and notes fields.
+  - Validation gaps: no manual, phone, native or screen-reader validation; V16 not verified on PostgreSQL 15-17; no
+    creation idempotency.
 
 ### API (9.2)
 
@@ -560,6 +569,69 @@ is for the owner or the creator while still a member (`canDelete`). A non-member
   error messages and analytics.
 - Limits: validity of a stored time can change with the JDK's tzdata; no creation idempotency (a repeated uncertain
   create can duplicate); `created_by` has no cascade; no attachments, money, external fetching or real-time sync.
+
+## Real-time events (Phase 10.2, backend only)
+
+The API can tell open clients that part of a trip changed. **The app does not use this yet** (Phase 10.3). REST stays
+the source of truth and keeps all authorization and financial rules.
+
+`GET /api/v1/trips/{tripId}/events` (Server-Sent Events, trip members only, token in the `Authorization` header only):
+
+```
+event: ready    data: {}                                  subscribed: read the trip again now
+event: change   data: {"areas":["finance","bookings"]}    read these areas again
+event: closed   data: {"reason":"access_ended"}           the server is ending the stream
+: hb                                                      heartbeat
+```
+
+- Areas: `trip`, `members`, `itinerary`, `finance`, `bookings`, `checklists`. No fields, ids, tokens or amounts.
+- Reasons: `access_ended`, `trip_deleted`, `token_expired`, `lifetime`, `server_shutdown`, `resync`.
+- Refusals: 400 bad id, 401, 404 "Trip not found." (non-member and missing trip alike), 405 for `HEAD`,
+  429 `realtime_limit_reached` and 503 `realtime_unavailable`, both with `Retry-After`.
+- There are no event ids, replay or `Last-Event-ID`: after every `ready` a client reads the trip again.
+
+| Change | Areas |
+| ------ | ----- |
+| Trip details; dates also changed | `trip`; plus `itinerary` |
+| Cover selected or removed | `trip` |
+| Invitation created, resent, revoked, declined | `members` |
+| Join, leave, removal, ownership transfer | `trip`, `members`, `finance`, `bookings`, `checklists` |
+| Activity added or reordered; edited or deleted | `itinerary`; plus `bookings` |
+| Booking written | `bookings` |
+| Checklist or item written | `checklists` |
+| Expense added; edited or deleted | `finance`; plus `bookings` |
+| Settlement or finance settings written; people prepared | `finance` |
+| Trip deleted | stream closed with `trip_deleted` |
+
+Events are sent only after the commit. Rollbacks, replays and writes that change nothing send nothing. Creating a trip,
+cancelling a creation key and changing a profile name or username are not announced.
+
+**Access.** A stream is registered before the final membership check. Membership is read from committed data again
+before each delivery, removal and trip deletion close the streams, and a stream ends at the token's `exp` or after the
+maximum lifetime, whichever is first. Idle streams cause no database queries.
+
+**Limits** (`tripsync.realtime.*`):
+
+| Property | Default |
+| -------- | ------- |
+| `max-connections` | 200 |
+| `max-connections-per-user` | 5 |
+| `heartbeat` | 20s |
+| `max-lifetime` | 30m |
+| `retry-after` | 30s |
+| `shutdown-wait` | 5s |
+
+Writes run off request threads, at most one per stream; what waits for a slow client is only a set of area names. A
+client that stops reading is dropped when the blocked write times out (the Tomcat connection timeout, 60s by default).
+
+**Deployment limitations (release blockers, PLAN.md section 15):**
+
+- One backend instance only: events are held in memory. Scaling needs PostgreSQL `LISTEN/NOTIFY` or Redis first.
+- Best effort: nothing guarantees delivery, so clients must resynchronise on reconnect and refresh.
+- The server does not see a logout; a stream lasts until `exp` or the maximum lifetime.
+- Changes made directly in the database are not announced.
+- Not validated on Render or behind any proxy. Check buffering, heartbeats, idle sleep and deploys on the real service.
+  A reverse proxy must not buffer, cache or compress this response and needs a read timeout above the heartbeat.
 
 ## Makefile shortcuts
 

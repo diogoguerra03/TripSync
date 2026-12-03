@@ -845,7 +845,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 
 ---
 
-### Fase 9 — Reservas e marcações (9.1 a 9.3 aprovadas; 9.4 implementada, à espera de aprovação)
+### Fase 9 — Reservas e marcações (fechada para desenvolvimento; 9.1 a 9.4 aprovadas; bloqueios de publicação em aberto, secção 15)
 
 **9.1 (aprovada, com emendas):** uma só tabela `bookings`; categorias FLIGHT, ACCOMMODATION, TRAIN, BUS, CAR_RENTAL, RESTAURANT, ACTIVITY, OTHER; estados PLANNED, BOOKED, CANCELLED. Várias reservas podem apontar para a mesma despesa (sem unicidade); cada reserva aponta para no máximo uma. Reservas nunca entram nos totais financeiros. Fusos IANA opcionais em todas as categorias. Anexos, integrações externas, importação de email, OCR, preços em direto e tempo real ficam adiados. Roteiro: 9.2 persistência e backend; 9.3 UI das reservas; 9.4 integração final e QA.
 
@@ -873,7 +873,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Validação:** frontend 118 suites, 3050 testes (251 de reservas); typecheck, lint e export Web sem erros; `prettier --check` só falha nos mesmos 5 ficheiros já falhados antes. Chrome sem interface contra o jar empacotado (V16) numa base temporária: 103 verificações (8 categorias, fusos, permissões, conflitos, ligações, isolamento financeiro, troca de conta) a 320, 390, 768, 1024 e 1440 px; capturas em `D:\tmp\tripsync-phase-9.3-screenshots`, relatório em `D:\tmp\tripsync-phase-9.3-report.md`. Backend não alterado (3156 offline e 4094 com PostgreSQL como na 9.2). Sem validação manual, em telemóvel ou com leitor de ecrã.
 - **Limitações:** copiar só na Web (sem dependência de área de transferência); sem botão de apagar dentro do diálogo (só no menu do cartão); criação incerta não deteta duplicados; o seletor de despesas usa a leitura financeira e guarda só títulos; alterações de outros só ao voltar à secção (30 s) ou com Refresh; um 401 numa escrita é renovado e reenviado uma vez pelo cliente partilhado (comportamento já existente). Mantêm-se as da 9.2 e todos os bloqueios da secção 15.
 
-**9.4 — Integração final e QA** (só frontend; sem alterações ao backend, redesenho, dependências, commits nem ramos)
+**9.4 — Integração final e QA** (aprovada técnica e visualmente para fecho de desenvolvimento; não é aprovação para publicação) (só frontend; sem alterações ao backend, redesenho, dependências, commits nem ramos)
 
 - **Aprovação visual:** a 9.3 no desktop e o acabamento no telemóvel a 320 e 390 px (abaixo de 768 px: filtros de categoria numa linha deslizante, estado num seletor compacto, "New booking" com contorno, aviso de despesa apagada compacto). Desktop igual ao da 9.3 ao píxel (8 capturas).
 - **Criação sem resposta:** nunca é tida como confirmada, mesmo que a releitura mostre uma reserva igual (pode ser de outro membro); o aviso mantém-se se a segunda tentativa for recusada. Sem tombstones nem idempotência.
@@ -883,7 +883,24 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Validação:** frontend 120 suites, 3066 testes, duas execuções completas sem falhas; typecheck, lint e export Web sem erros; `prettier --check` só falha nos mesmos 5 ficheiros. Chrome sem interface contra o jar existente (V16) numa base temporária: 103 fluxos, 28 de integração e privacidade, 31 de telemóvel, 12 de teclado, 19 de ecrãs partilhados (Itinerary, Expenses, Checklists e Members iguais ao píxel, 14 capturas). Backend não alterado nem reexecutado (base: 3156 offline, 4094 com PostgreSQL).
 - **Desempenho (200 reservas, Chrome sem interface neste PC, uma amostra por configuração; filtros com mediana de 3):** a 1x, abrir a secção ~1,1 s, filtrar 22 a 32 ms, voltar às 200 155 ms (realista) e ~350 ms (pior caso), abrir edição ~360 ms, tecla ~10 ms. A 4x: abrir 2,8 a 3,9 s, voltar às 200 1,1 s (realista) e 2,3 s (pior caso), edição ~730 ms, tecla 52 a 63 ms; deslocamento a 60 fps (mediana). Sem otimização: o custo restante é montar 200 cartões e só a virtualização (mudança estrutural) o resolve.
 - **Limitações:** o acima com CPU lenta; com 200 reservas "New booking" fica desativado; criar continua sem idempotência; num seletor, depois de andar com as setas fecha-se com o botão "Hide"; quando se perde o acesso com um diálogo aberto, a página atrás (esbatida e inativa) mostra a última lista até se sair; a navegação Web mantém o ecrã anterior montado, inerte e tapado, em memória; foco após apagar ou mover vai para Refresh; sem fixar o autopreenchimento nos campos de referência, link e notas; um último rótulo hexadecimal (`0x1`) contorna a recusa de endereços IP no URL (frontend e backend); resultados de escritas ficam na cache de mutações em memória alguns minutos. Sem validação manual, em telemóvel, nativa ou com leitor de ecrã.
-- **Bloqueios para publicação:** inalterados (secção 15).
+- **Bloqueios para publicação:** os anteriores mantêm-se; o fecho regista também os pontos 25 a 28 da secção 15.
+
+---
+
+### Fase 10 — Colaboração em tempo real (10.1 aprovada; 10.2 implementada, à espera de aprovação; 10.3 e 10.4 por fazer)
+
+**10.1 (aprovada, só arquitetura):** Server-Sent Events lido com `fetch` (não `EventSource`, para o token ir no cabeçalho), um fluxo por viagem visível; entrega em memória numa só instância, sem migração; os detalhes da viagem continuam "último a gravar ganha". REST é a fonte de verdade: os eventos só dizem que áreas reler. Sem números de sequência nem repetição de eventos; o cliente relê tudo a cada `ready`. Fora da Fase 10: chat, presença, notificações push, CRDT e edição colaborativa de texto.
+
+**10.2 — Infraestrutura no backend** (só backend; sem frontend, dependências, migrações, commits nem ramos)
+
+- **Protocolo** (`GET /api/v1/trips/{tripId}/events`, só membros; contrato no README, secção "Real-time events"): `ready`, `change` com nomes de áreas (`trip`, `members`, `itinerary`, `finance`, `bookings`, `checklists`), `closed` com o motivo e um comentário `:hb` como batimento. Nunca há campos, ids, tokens nem valores. Token só no cabeçalho `Authorization`; 404 igual para não membro e viagem inexistente; `HEAD` recusado (405).
+- **Eventos** só depois do commit e só quando algo muda; nada em rollback, repetições idempotentes ou escritas sem efeito. Cobertura: viagem (também `itinerary` se mudam as datas) e capa; membros, convites e transferência de propriedade; atividades (editar ou apagar também `bookings`); reservas; checklists; despesas (criar: `finance`; editar e apagar: também `bookings`), pagamentos e definições financeiras. Sair ou ser removido fecha os fluxos dessa conta; apagar a viagem fecha todos.
+- **Autorização:** o fluxo é registado antes da última verificação de membro; antes de cada entrega relê-se na base de dados quem é membro (uma consulta por viagem alterada, nenhuma para fluxos parados); o fluxo termina no mais cedo entre o `exp` do token e a duração máxima.
+- **Limites** (`tripsync.realtime.*`): 200 ligações por instância, 5 por conta, batimento 20 s, duração máxima 30 min, `Retry-After` 30 s, espera no encerramento 5 s. 429 `realtime_limit_reached` e 503 `realtime_unavailable`. Escritas em threads próprias, no máximo uma por fluxo; o pendente de um fluxo é só o conjunto de áreas. Se a entrega falhar, os fluxos afetados são fechados (`resync`) quando possível.
+- **Revisões independentes** (código e segurança; testes): sem defeitos críticos nem graves. Corrigidos: `HEAD` ocupava um lugar; um lugar podia ser libertado com a escrita ainda em curso; um `complete()` sob o lock; um evento `bookings` a mais ao criar despesa; lacunas de testes. Aceite e registado: mudanças de nome e username não geram eventos.
+- **Validação:** backend 3197 offline (base 3156) e 4153 com PostgreSQL 18 (base 4094), 0 falhas e 0 ignorados, numa base temporária; `verify` com o jar (não arrancado). 59 testes novos, incluindo HTTP real em fluxo, corridas de subscrição com remoção e eliminação, e um cliente que deixa de ler; os 59 de tempo real passaram em cinco execuções seguidas. Frontend não alterado nem executado. V16 inalterada. Não validado no Render, atrás de proxy, com clientes browser ou nativos, nem sob carga.
+- **Limitações:** uma só instância; melhor esforço (sem garantia de entrega nem repetição); o servidor não sabe de um fim de sessão (o fluxo dura até ao `exp` ou 30 min); alterações feitas diretamente na base de dados, de perfil ou username, a lista de viagens e os convites recebidos não são anunciados; um cliente que deixa de ler é fechado quando a escrita bloqueada expira (tempo limite do conector Tomcat, 60 s por omissão); sem métricas. Nenhum cliente usa ainda o endpoint.
+- **Deploy e bloqueios:** ver secção 15, pontos 29 a 31.
 
 ---
 
@@ -1178,11 +1195,18 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 22. **Fluxos financeiros por validar manualmente:** recuperação de submissões por confirmar, aviso de pagamento semelhante, conflitos de definições e de despesas, divisão exata. Só têm testes automáticos e Chrome sem interface.
 23. **Limites conhecidos da 7.7B:** os marcadores de uma viagem apagada ficam no dispositivo; uma escrita de definições atrasada pode aplicar-se depois de a app dizer que não foi gravada, se nada mais mudou; um proxy não pode reenviar `POST` por si.
 24. **Bloqueio de publicação — capacidade de cancelamentos (7.7B):** com 500 cancelamentos por viagem, conta e tipo, uma submissão nunca registada não pode ser resolvida: fica por resolver e impede novas desse tipo nesse dispositivo. Limpar o armazenamento **não** é solução: esquece a chave sem impedir que o pedido original atrasado seja registado. Tirar ou subir o limite não é proporcionado (armazenamento sem fim, ou o mesmo problema mais tarde). Candidato: uma geração por conta enviada em cada criação, que cancele todas as chaves anteriores com um só número (muda o contrato de criação).
+25. **Reservas — contorno da validação do URL:** um último rótulo hexadecimal (`0x1`) passa a recusa de endereços IP, no frontend e no backend. Um navegador pode interpretar um anfitrião assim como endereço IPv4. O servidor nunca obtém o URL; o risco é um membro abrir um link partilhado por outro. Corrigir nos dois lados, com testes.
+26. **Dados sensíveis em memória após perder o acesso:** com um diálogo aberto, a página atrás (esbatida e inativa) mostra a última lista até se sair; a navegação Web mantém o ecrã anterior montado, inerte e tapado; os resultados de escritas ficam na cache de mutações alguns minutos. A remoção da cache só apanha entradas que nenhum ecrã está a ler. Rever antes de publicar: apagar de imediato referência, link e notas quando o acesso termina.
+27. **Autopreenchimento nas reservas:** os campos de referência de confirmação, link e notas não fixam o autopreenchimento do browser ou do sistema, que pode guardar ou sugerir esses valores. Endurecer e validar em browsers e dispositivos.
+28. **Validação em falta das reservas (Fase 9):** sem validação manual, em telemóvel, nativa ou com leitor de ecrã (Chrome sem interface e testes automáticos apenas); PostgreSQL 15 a 17 por verificar para a V16; criação sem idempotência nem deteção de duplicados; desempenho com 200 reservas medido só neste PC (lento com CPU 4x).
+29. **Bloqueio de publicação — tempo real por validar no alojamento (10.2):** o fluxo SSE nunca foi testado no Render nem atrás de um proxy. A documentação do plano gratuito do Render não diz como o SSE conta contra a suspensão após 15 minutos sem tráfego de entrada (acordar demora cerca de um minuto). Validar no serviço real: entrega sem buffering, batimentos, duração máxima, comportamento em deploys e na suspensão. Se houver Nginx (não faz parte do repositório): `proxy_buffering off`, `proxy_cache off`, `gzip off`, `proxy_http_version 1.1`, cabeçalho `Connection` vazio e `proxy_read_timeout` acima do batimento.
+30. **Tempo real numa só instância (10.2):** com duas instâncias do backend os eventos perdem-se entre elas. Antes de escalar, usar `LISTEN/NOTIFY` do PostgreSQL (ligação direta, sem pooler) ou Redis.
+31. **Tempo real por integrar (10.3 e 10.4):** o frontend não usa o endpoint; o streaming nativo, o cancelamento e o segundo plano não estão verificados (`EXPO_PUBLIC_USE_RN_FETCH=1` quebra o streaming nativo); em HTTP/1.1 o browser limita a 6 ligações por origem.
 
 ### Melhorias de produto
 
 - Voltar ao endereço pedido depois de iniciar sessão (um link aberto sem sessão, incluindo de convite, leva a "As minhas viagens").
-- Colaboração em tempo real (Fase 10): sem polling; os dados atualizam ao focar, ao remontar após 30 s ou ao recarregar.
+- Colaboração em tempo real (Fase 10): o backend já emite eventos (10.2), mas a app ainda não os usa (10.3); os dados atualizam ao focar, ao remontar após 30 s ou ao recarregar.
 - Idempotência na criação de atividades: após um resultado incerto, repetir à mão pode duplicar (a app pede confirmação).
 - Arquivar viagens.
 - Pesquisa de usernames e deduplicação de convites entre identidades.
@@ -1233,8 +1257,8 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | 6 | Mapas e locais (em curso; ver Fase 6 na secção 6) |
 | 7 | Despesas e orçamento (fechada para desenvolvimento; ver Fase 7 na secção 6 e bloqueios na secção 15) |
 | 8 | Checklists colaborativas (fechada para desenvolvimento; ver Fase 8 na secção 6) |
-| 9 | Reservas e marcações (9.4 à espera de aprovação; ver Fase 9 na secção 6) |
-| 10 | Colaboração em tempo real |
+| 9 | Reservas e marcações (fechada para desenvolvimento; ver Fase 9 na secção 6 e bloqueios na secção 15) |
+| 10 | Colaboração em tempo real (em curso: 10.2 backend à espera de aprovação; ver Fase 10 na secção 6) |
 | 10B | Rotas e transportes públicos (proposta, antes do planeamento inteligente) |
 | 11 | Planeamento inteligente de viagens |
 | 12 | Produção e lançamento |
