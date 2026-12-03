@@ -10,7 +10,8 @@ product plan and roadmap (written in Portuguese).
 > and a trip can have an Unsplash cover photo. Phase 7 (expenses) has its backend and web screens for expenses,
 > balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere; it is closed
 > for development, with public-release blockers open (PLAN.md section 15). Phase 8 (shared checklists) is closed for
-> development (no manual, native or screen-reader validation). Drag and drop
+> development (no manual, native or screen-reader validation). Phase 9 (bookings) has its backend and web screens; its
+> final integration (9.4) awaits approval (see "Bookings" below). Drag and drop
 > and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -482,11 +483,42 @@ order. Rejoining restores nothing.
   `checklists_changed`, `checklist_items_changed`, `assignee_not_member`, `checklist_limit_reached`,
   `checklist_item_limit_reached`.
 
-## Bookings (Phase 9, in progress)
+## Bookings (Phase 9)
 
 Trip bookings (flights, stays, trains, buses, car rental, restaurants, activities, other) as shared records, not a
-purchasing platform. Roadmap: 9.1 architecture (approved); 9.2 persistence and backend (implemented, awaiting
-approval); 9.3 bookings UI; 9.4 final integration and QA. No frontend yet. Not release readiness (PLAN.md section 15).
+purchasing platform. Roadmap: 9.1 architecture (approved); 9.2 persistence and backend (approved); 9.3 bookings UI
+(approved); 9.4 final integration and QA (implemented, awaiting approval). Visual design approved on desktop and, after
+the 9.4 mobile polish, at 320 and 390px. Not release readiness (PLAN.md section 15).
+
+### In the app (9.3, 9.4)
+
+- A trip section **Bookings** (`?section=bookings`) right after Itinerary. Cards are grouped by start date (undated
+  last): one column on narrow screens, two from 640px. Filter by category (with counts) and by status; filtering is
+  client-side. Below 768px the categories are one sideways-scrolling row and the status a compact switch. Dialogs: `/trips/{id}/bookings/new` and `/bookings/{bookingId}`.
+- Transport cards show origin → destination with departure and arrival; accommodation shows check-in, check-out and
+  nights (from the dates only). A duration is shown only when the server sends `durationMinutes`; zones, airports and
+  stops are never inferred.
+- The form adapts to the category. Changing to a category that does not take origin/destination asks you to clear
+  them first. A notice says confirmation reference, link and notes are shared with all trip members.
+- Copy confirmation reference (web only). A link opens only when it is a valid `https` URL (the card shows the host).
+- Link existing activities and expenses (titles only). Several bookings can share an expense. A deleted expense shows
+  a notice with an explicit Unlink. Bookings never touch the finance data.
+- PATCH sends only changed fields plus `version`. A 422 shows per-field messages; a 409 keeps what you typed and takes
+  the other person's untouched fields. After an unanswered creation the app reads again, says it could not confirm it
+  and needs a second press ("Create anyway"). A matching booking on the list is not taken as proof: another member
+  may have added it.
+- No optimistic updates or automatic retries. Data is cached per account and trip, in memory only; others' changes
+  appear after 30 s on re-entering the section or with Refresh. Activity and expense changes mark it stale.
+- Final results (9.4): frontend 120 suites, 3066 tests (two full runs); typecheck, lint and production web export
+  pass; headless Chrome against the real backend on a temporary database. Backend unchanged and not re-run (3156
+  offline, 4094 with PostgreSQL).
+- 200 bookings, headless Chrome on one PC: at normal speed filtering takes 22-32ms and showing all 200 again
+  155-350ms. With the CPU throttled 4x, loading takes 2.8-3.9s and showing all 200 again 1.1-2.3s (long content is
+  the upper figure). Removing that needs list virtualisation.
+- Limits: copy is web only; no delete inside the dialog (card menu only); no duplicate detection for creation; "New
+  booking" is disabled at 200; if access is lost with a dialog open, the inactive page behind shows the last list
+  until you leave; an address whose last label is hexadecimal (`0x1`) gets past the no-IP-address URL rule; not
+  validated manually, on a phone, natively or with a screen reader. Public-release blockers: PLAN.md section 15.
 
 ### API (9.2)
 
