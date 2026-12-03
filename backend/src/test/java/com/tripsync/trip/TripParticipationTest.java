@@ -35,7 +35,7 @@ class TripParticipationTest {
     private final TripMemberRepository members = mock(TripMemberRepository.class);
     private final TripRepository trips = mock(TripRepository.class);
     private final TripAccess access = mock(TripAccess.class);
-    private final TripParticipation participation = new TripParticipation(access, trips);
+    private final TripParticipation participation = new TripParticipation(access, trips, mock(TripMemberRepository.class));
 
     private void lockAndDatesSucceed() {
         when(trips.lockById(TRIP)).thenReturn(Optional.of(TRIP));
@@ -98,7 +98,7 @@ class TripParticipationTest {
     /** Both roles pass: with the real TripAccess, whatever role is stored is enough. */
     @Test
     void ownerAndMemberAreBothAccepted() {
-        TripParticipation real = new TripParticipation(new TripAccess(members), trips);
+        TripParticipation real = new TripParticipation(new TripAccess(members), trips, members);
         lockAndDatesSucceed();
         for (TripRole role : TripRole.values()) {
             when(members.findRole(TRIP, USER)).thenReturn(Optional.of(role));
@@ -108,12 +108,12 @@ class TripParticipationTest {
     }
 
     @Test
-    void theFacadeExposesNoEntityAndOnlyItsFourOperations() {
+    void theFacadeExposesNoEntityAndOnlyItsFiveOperations() {
         assertThat(Arrays.stream(TripParticipation.class.getDeclaredMethods())
                 .filter(m -> !m.isSynthetic())
                 .map(m -> m.getName() + ":" + m.getReturnType().getSimpleName()))
                 .containsExactlyInAnyOrder("requireMember:void", "lockAsMember:TripDates",
-                        "tripNotFound:ErrorResponseException", "destinationCountryForMember:String");
+                        "tripNotFound:ErrorResponseException", "destinationCountryForMember:String", "memberIds:Set");
         assertThat(TripParticipation.tripNotFound().getBody()).isEqualTo(new TripNotFoundException().getBody());
         assertThat(TripDates.class.isRecord()).isTrue();
     }
@@ -140,7 +140,7 @@ class TripParticipationTest {
 
         @Bean
         TripParticipation tripParticipation(TripAccess access, TripRepository trips) {
-            return new TripParticipation(access, trips);
+            return new TripParticipation(access, trips, mock(TripMemberRepository.class));
         }
     }
 

@@ -1,6 +1,8 @@
 package com.tripsync.booking;
 
+import com.tripsync.trip.TripArea;
 import com.tripsync.trip.TripBookings;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripFinances;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
@@ -42,14 +44,16 @@ public class BookingService {
     private final BookingRepository bookings;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
+    private final TripChanges changes;
     private final TransactionTemplate snapshot;
 
     BookingService(TripParticipation participation, TripBookings members, BookingRepository bookings,
-            ObjectMapper json, PlatformTransactionManager transactions) {
+            ObjectMapper json, PlatformTransactionManager transactions, TripChanges changes) {
         this.participation = participation;
         this.members = members;
         this.bookings = bookings;
         this.json = json;
+        this.changes = changes;
         this.writes = new TransactionTemplate(transactions);
         this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.snapshot = new TransactionTemplate(transactions);
@@ -97,6 +101,7 @@ public class BookingService {
             }
             requireLinks(tripId, null, draft);
             Booking saved = bookings.save(new Booking(tripId, caller, draft));
+            changes.changed(tripId, TripArea.BOOKINGS);
             return respond(tripId, saved.getId(), caller);
         });
     }
@@ -135,6 +140,7 @@ public class BookingService {
             if (changed != 1) {
                 throw BookingProblems.bookingChanged(respond(tripId, bookingId, caller)); // cannot happen under the lock
             }
+            changes.changed(tripId, TripArea.BOOKINGS);
             return respond(tripId, bookingId, caller);
         });
     }
@@ -151,6 +157,7 @@ public class BookingService {
             if (bookings.delete(tripId, bookingId) != 1) {
                 throw BookingProblems.bookingNotFound(); // cannot happen under the lock
             }
+            changes.changed(tripId, TripArea.BOOKINGS);
         });
     }
 

@@ -42,7 +42,8 @@ class ActivityServiceTest {
     private final TripParticipation participation = mock(TripParticipation.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ActivityService service =
-            new ActivityService(activities, participation, new JsonMapper(), transactions);
+            new ActivityService(activities, participation, new JsonMapper(), transactions,
+                    mock(com.tripsync.trip.TripChanges.class));
 
     private final Activity stored = new Activity(TRIP, ME, "t", null, ActivityCategory.OTHER, null, null, null, null,
             null, null, ActivityStatus.PLANNED, 4);

@@ -1,5 +1,7 @@
 package com.tripsync.itinerary;
 
+import com.tripsync.trip.TripArea;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripDates;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
@@ -37,12 +39,14 @@ public class ActivityService {
     private final TripParticipation participation;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
+    private final TripChanges changes;
 
     ActivityService(ActivityRepository activities, TripParticipation participation, ObjectMapper json,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, TripChanges changes) {
         this.activities = activities;
         this.participation = participation;
         this.json = json;
+        this.changes = changes;
         this.writes = new TransactionTemplate(transactions);
         this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -69,6 +73,7 @@ public class ActivityService {
             Activity saved = activities.save(new Activity(tripId, caller, draft.title(), draft.description(),
                     draft.category(), draft.date(), draft.startTime(), draft.endTime(), draft.locationName(),
                     draft.address(), draft.place(), draft.status(), endOf(tripId, draft)));
+            changes.changed(tripId, TripArea.ITINERARY);
             return row(tripId, saved.getId());
         });
     }
@@ -110,6 +115,7 @@ public class ActivityService {
             if (changed != 1) {
                 throw ActivityConflictException.changed(); // cannot happen under the lock; never overwrite
             }
+            changes.changed(tripId, TripArea.ITINERARY, TripArea.BOOKINGS); // bookings show linked titles
             return row(tripId, activityId);
         });
     }
@@ -123,6 +129,7 @@ public class ActivityService {
             if (activities.deleteFromTrip(tripId, activityId) != 1) {
                 throw new ActivityNotFoundException();
             }
+            changes.changed(tripId, TripArea.ITINERARY, TripArea.BOOKINGS); // linked bookings are unlinked
         });
     }
 
@@ -153,6 +160,7 @@ public class ActivityService {
                     throw ActivityConflictException.itineraryChanged(); // cannot happen under the lock
                 }
             }
+            changes.changed(tripId, TripArea.ITINERARY);
         });
     }
 

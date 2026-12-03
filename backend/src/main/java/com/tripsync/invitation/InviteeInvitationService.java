@@ -4,6 +4,8 @@ import com.tripsync.auth.EmailRules;
 import com.tripsync.auth.EmailVerification;
 import com.tripsync.auth.EmailVerificationException;
 import com.tripsync.auth.VerifiedEmail;
+import com.tripsync.trip.TripArea;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripRole;
 import com.tripsync.trip.TripService;
@@ -116,14 +118,16 @@ public class InviteeInvitationService {
     private final InvitationRepository invitations;
     private final TripJoiner trips;
     private final TransactionTemplate transaction;
+    private final TripChanges changes;
 
     InviteeInvitationService(EmailVerification verification, UserProvisioner provisioner,
-            InvitationRepository invitations, TripJoiner trips, TransactionTemplate transaction) {
+            InvitationRepository invitations, TripJoiner trips, TransactionTemplate transaction, TripChanges changes) {
         this.verification = verification;
         this.provisioner = provisioner;
         this.invitations = invitations;
         this.trips = trips;
         this.transaction = transaction;
+        this.changes = changes;
     }
 
     /** The authenticated user and the email Supabase confirmed for them. Never printed. */
@@ -234,6 +238,9 @@ public class InviteeInvitationService {
         }
         // One person may hold an email AND a user invitation: a leftover must not undo a later removal.
         invitations.revokeOtherPendingFor(tripId, caller.email(), caller.id());
+        // Without a new member only the invitation itself changed.
+        changes.changed(tripId, joined == TripJoiner.JoinResult.ADDED
+                ? TripArea.membershipAreas() : new TripArea[] {TripArea.MEMBERS});
         TripRole role = joined == TripJoiner.JoinResult.ADDED ? TripRole.MEMBER
                 : trips.roleOf(tripId, caller.id()).orElseThrow(InvitationConflictException::stateChanged);
         return new AcceptInvitationResponse(tripId, role.name());
@@ -252,6 +259,7 @@ public class InviteeInvitationService {
                 if (invitations.markDeclined(invitationId, invitation.tripId(), caller.email(), caller.id()) != 1) {
                     throw InvitationConflictException.stateChanged();
                 }
+                changes.changed(invitation.tripId(), TripArea.MEMBERS);
             }
         }
     }

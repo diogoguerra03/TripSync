@@ -1,5 +1,7 @@
 package com.tripsync.expense;
 
+import com.tripsync.trip.TripArea;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripFinances;
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripParticipation;
@@ -37,12 +39,13 @@ public class FinanceService {
     private final TripParticipantRepository participants;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
+    private final TripChanges changes;
     private final TransactionTemplate snapshot;
 
     FinanceService(TripParticipation participation, TripOwnership ownership, TripFinances finances,
             ExpenseStore store, ExpenseRepository expenses, SettlementStore settlements,
             SettlementRepository settlementRecords, TripParticipantRepository participants,
-            ObjectMapper json, PlatformTransactionManager transactions) {
+            ObjectMapper json, PlatformTransactionManager transactions, TripChanges changes) {
         this.participation = participation;
         this.ownership = ownership;
         this.finances = finances;
@@ -52,6 +55,7 @@ public class FinanceService {
         this.settlementRecords = settlementRecords;
         this.participants = participants;
         this.json = json;
+        this.changes = changes;
         this.writes = Transactions.writes(transactions);
         this.snapshot = Transactions.snapshot(transactions);
     }
@@ -88,6 +92,7 @@ public class FinanceService {
                     throw ExpenseProblems.currencyLocked();
                 }
                 finances.changeSettings(caller, tripId, wanted.currency().name(), wanted.budgetMinor());
+                changes.changed(tripId, TripArea.FINANCE);
             }
             return summarize(caller, tripId, finances.read(caller, tripId));
         });
@@ -111,6 +116,7 @@ public class FinanceService {
                     throw ExpenseProblems.participantLimit(missing);
                 }
                 participants.insertForAllMembers(tripId);
+                changes.changed(tripId, TripArea.FINANCE);
                 identities.putAll(identities(participants.people(tripId)));
             }
             return new FinanceResponses.Prepared(members.stream()

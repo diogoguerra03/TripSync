@@ -1,5 +1,7 @@
 package com.tripsync.checklist;
 
+import com.tripsync.trip.TripArea;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripChecklists;
 import com.tripsync.trip.TripFinances;
 import com.tripsync.trip.TripParticipation;
@@ -43,15 +45,18 @@ public class ChecklistService {
     private final ChecklistItemRepository items;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
+    private final TripChanges changes;
     private final TransactionTemplate snapshot;
 
     ChecklistService(TripParticipation participation, TripChecklists members, ChecklistRepository checklists,
-            ChecklistItemRepository items, ObjectMapper json, PlatformTransactionManager transactions) {
+            ChecklistItemRepository items, ObjectMapper json, PlatformTransactionManager transactions,
+            TripChanges changes) {
         this.participation = participation;
         this.members = members;
         this.checklists = checklists;
         this.items = items;
         this.json = json;
+        this.changes = changes;
         this.writes = new TransactionTemplate(transactions);
         this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.snapshot = new TransactionTemplate(transactions);
@@ -92,6 +97,7 @@ public class ChecklistService {
                 items.save(new ChecklistItem(tripId, saved.getId(), caller, request.itemTitles().get(position), null,
                         position));
             }
+            changes.changed(tripId, TripArea.CHECKLISTS);
             return response(saved, true, items.findByChecklist(tripId, saved.getId()));
         });
     }
@@ -110,6 +116,7 @@ public class ChecklistService {
                     throw ChecklistProblems.checklistChanged(); // cannot happen under the lock; never overwrite
                 }
                 current = checklist(tripId, checklistId);
+                changes.changed(tripId, TripArea.CHECKLISTS);
             }
             boolean mayDelete = members.isOwner(caller, tripId) || current.getCreatedBy().equals(caller);
             return response(current, mayDelete, items.findByChecklist(tripId, checklistId));
@@ -128,6 +135,7 @@ public class ChecklistService {
             if (checklists.delete(tripId, checklistId) != 1) {
                 throw ChecklistProblems.checklistNotFound(); // cannot happen under the lock
             }
+            changes.changed(tripId, TripArea.CHECKLISTS);
         });
     }
 
@@ -145,6 +153,7 @@ public class ChecklistService {
                 for (int position = 0; position < wanted.size(); position++) {
                     checklists.setPosition(tripId, wanted.get(position), position);
                 }
+                changes.changed(tripId, TripArea.CHECKLISTS);
             }
         });
     }
@@ -162,6 +171,7 @@ public class ChecklistService {
             }
             ChecklistItem saved = items.save(new ChecklistItem(tripId, checklistId, caller, request.title(),
                     request.assigneeId(), items.nextPosition(tripId, checklistId)));
+            changes.changed(tripId, TripArea.CHECKLISTS);
             return ChecklistResponses.Item.of(item(tripId, checklistId, saved.getId()));
         });
     }
@@ -192,6 +202,7 @@ public class ChecklistService {
             if (items.updateContent(tripId, checklistId, itemId, request.version(), title, assignee) != 1) {
                 throw ChecklistProblems.itemChanged(); // cannot happen under the lock; never overwrite
             }
+            changes.changed(tripId, TripArea.CHECKLISTS);
             return ChecklistResponses.Item.of(item(tripId, checklistId, itemId));
         });
     }
@@ -204,7 +215,9 @@ public class ChecklistService {
             participation.lockAsMember(caller, tripId);
             checklist(tripId, checklistId);
             item(tripId, checklistId, itemId);
-            items.setCompletion(tripId, checklistId, itemId, completed, caller);
+            if (items.setCompletion(tripId, checklistId, itemId, completed, caller) == 1) {
+                changes.changed(tripId, TripArea.CHECKLISTS);
+            }
             return ChecklistResponses.Item.of(item(tripId, checklistId, itemId));
         });
     }
@@ -217,6 +230,7 @@ public class ChecklistService {
             if (items.delete(tripId, checklistId, itemId) != 1) {
                 throw ChecklistProblems.itemNotFound();
             }
+            changes.changed(tripId, TripArea.CHECKLISTS);
         });
     }
 
@@ -235,6 +249,7 @@ public class ChecklistService {
                 for (int position = 0; position < wanted.size(); position++) {
                     items.setPosition(tripId, checklistId, wanted.get(position), position);
                 }
+                changes.changed(tripId, TripArea.CHECKLISTS);
             }
         });
     }

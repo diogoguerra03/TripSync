@@ -1,5 +1,7 @@
 package com.tripsync.invitation;
 
+import com.tripsync.trip.TripArea;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UsernameThrottle;
@@ -82,15 +84,18 @@ public class InvitationService {
     private final InvitationNotifier notifier;
     private final JsonMapper json;
     private final UsernameThrottle usernameThrottle;
+    private final TripChanges changes;
 
     InvitationService(InvitationRepository invitations, TripOwnership trips, TransactionTemplate transaction,
-            InvitationNotifier notifier, JsonMapper json, UsernameThrottle usernameThrottle) {
+            InvitationNotifier notifier, JsonMapper json, UsernameThrottle usernameThrottle,
+            TripChanges changes) {
         this.invitations = invitations;
         this.trips = trips;
         this.transaction = transaction;
         this.notifier = notifier;
         this.json = json;
         this.usernameThrottle = usernameThrottle;
+        this.changes = changes;
     }
 
     /**
@@ -159,7 +164,9 @@ public class InvitationService {
                 throw InvitationLimitException.hourlyLimit(
                         invitations.secondsUntilSendSlotFrees(tripId, sent - InvitationLimits.MAX_SENDS_PER_HOUR));
             }
-            return insert.get().orElseThrow(duplicate);
+            Invitation inserted = insert.get().orElseThrow(duplicate);
+            changes.changed(tripId, TripArea.MEMBERS);
+            return inserted;
         });
     }
 
@@ -201,6 +208,7 @@ public class InvitationService {
         transaction.executeWithoutResult(status -> {
             trips.lockAsOwner(caller, tripId);
             if (invitations.revoke(tripId, invitationId) == 1) {
+                changes.changed(tripId, TripArea.MEMBERS);
                 return;
             }
             Invitation existing = invitations.find(tripId, invitationId).orElseThrow(InvitationNotFoundException::new);
@@ -254,6 +262,7 @@ public class InvitationService {
             if (invitations.recordResend(tripId, invitationId) != 1) {
                 throw InvitationConflictException.notPending(); // expired between the check and the write
             }
+            changes.changed(tripId, TripArea.MEMBERS);
             return invitations.find(tripId, invitationId).orElseThrow(InvitationNotFoundException::new);
         });
 

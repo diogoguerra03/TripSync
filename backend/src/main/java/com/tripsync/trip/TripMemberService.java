@@ -44,15 +44,18 @@ public class TripMemberService {
     private final MemberDeparture departure;
     private final EmailVerification verification;
     private final TransactionTemplate transaction;
+    private final TripChanges changes;
 
     TripMemberService(TripMemberRepository members, TripAccess access, TripRepository trips,
-            MemberDeparture departure, EmailVerification verification, TransactionTemplate transaction) {
+            MemberDeparture departure, EmailVerification verification, TransactionTemplate transaction,
+            TripChanges changes) {
         this.members = members;
         this.access = access;
         this.trips = trips;
         this.departure = departure;
         this.verification = verification;
         this.transaction = transaction;
+        this.changes = changes;
     }
 
     /**
@@ -90,6 +93,7 @@ public class TripMemberService {
                 throw new MemberNotFoundException();
             }
             departure.memberDeparted(tripId, targetUserId, null);
+            announceDeparture(tripId, targetUserId);
         });
     }
 
@@ -114,6 +118,7 @@ public class TripMemberService {
             requireOneRow(members.demoteOwner(tripId, caller));
             requireOneRow(members.promoteMember(tripId, targetUserId));
             requireOneRow(trips.changeOwner(tripId, caller, targetUserId));
+            changes.changed(tripId, TripArea.membershipAreas());
         });
     }
 
@@ -141,7 +146,14 @@ public class TripMemberService {
                 throw new TripNotFoundException();
             }
             departure.memberDeparted(tripId, caller, email);
+            announceDeparture(tripId, caller);
         });
+    }
+
+    /** The departed account is cut off first, then the others are told. */
+    private void announceDeparture(UUID tripId, UUID userId) {
+        changes.memberRemoved(tripId, userId);
+        changes.changed(tripId, TripArea.membershipAreas());
     }
 
     private void requireMayLeave(UUID tripId, UUID caller) {

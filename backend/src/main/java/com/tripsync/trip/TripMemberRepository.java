@@ -2,6 +2,7 @@ package com.tripsync.trip;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Modifying;
@@ -31,6 +32,10 @@ interface TripMemberRepository extends Repository<TripMember, TripMemberId> {
     /** The user's role in the trip; empty when the user is not a member (or the trip does not exist). */
     @Query("select m.role from TripMember m where m.tripId = :tripId and m.userId = :userId")
     Optional<TripRole> findRole(@Param("tripId") UUID tripId, @Param("userId") UUID userId);
+
+    /** The accounts that are members of the trip, owner included. */
+    @Query("SELECT m.id.userId FROM TripMember m WHERE m.id.tripId = :tripId")
+    Set<UUID> findMemberIds(@Param("tripId") UUID tripId);
 
     /**
      * Members of the trip, but only if {@code callerId} is one of them (same statement, so revocation is

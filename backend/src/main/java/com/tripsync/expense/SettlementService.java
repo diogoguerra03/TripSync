@@ -1,5 +1,7 @@
 package com.tripsync.expense;
 
+import com.tripsync.trip.TripArea;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripFinances;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
@@ -41,11 +43,13 @@ public class SettlementService {
     private final CancellationRepository cancellations;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
+    private final TripChanges changes;
     private final TransactionTemplate snapshot;
 
     SettlementService(TripParticipation participation, TripFinances finances, SettlementStore store,
             SettlementRepository settlements, ExpenseStore expenses, TripParticipantRepository participants,
-            CancellationRepository cancellations, ObjectMapper json, PlatformTransactionManager transactions) {
+            CancellationRepository cancellations, ObjectMapper json, PlatformTransactionManager transactions,
+            TripChanges changes) {
         this.participation = participation;
         this.finances = finances;
         this.store = store;
@@ -54,6 +58,7 @@ public class SettlementService {
         this.participants = participants;
         this.cancellations = cancellations;
         this.json = json;
+        this.changes = changes;
         this.writes = Transactions.writes(transactions);
         this.snapshot = Transactions.snapshot(transactions);
     }
@@ -109,6 +114,7 @@ public class SettlementService {
                 requireEligible(tripId, draft);
                 requireConfirmed(tripId, draft, request.confirmedSimilar());
                 Settlement saved = store.create(tripId, caller, request.clientKey(), draft);
+                changes.changed(tripId, TripArea.FINANCE);
                 return new Created(true,
                         SettlementResponse.of(settlements.find(tripId, saved.getId()).orElseThrow(), true));
             });
@@ -131,6 +137,7 @@ public class SettlementService {
             if (!store.softDelete(tripId, settlementId, caller)) {
                 throw ExpenseProblems.settlementNotFound(); // cannot happen under the lock
             }
+            changes.changed(tripId, TripArea.FINANCE);
         });
     }
 

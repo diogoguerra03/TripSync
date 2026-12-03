@@ -52,7 +52,8 @@ class TripServiceTest {
         access = mock(TripAccess.class);
         users = mock(UserProvisioner.class);
         service = new TripService(trips, members, access, users, VALIDATOR,
-                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                mock(com.tripsync.trip.TripChanges.class));
     }
 
     /** The caller is the OWNER: the pre-check passes, the lock is granted and the fresh read sees the trip. */
@@ -348,7 +349,8 @@ class TripServiceTest {
     @Test
     void createRunsBothInsertsInsideOneTransactionAndRollsBackWhenTheMembershipInsertFails() {
         PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
-        service = new TripService(trips, members, access, users, VALIDATOR, new TransactionTemplate(tm));
+        service = new TripService(trips, members, access, users, VALIDATOR, new TransactionTemplate(tm),
+                mock(com.tripsync.trip.TripChanges.class));
         when(trips.save(any())).thenAnswer(i -> i.getArgument(0));
         when(members.insertOwner(any(), any())).thenThrow(new IllegalStateException("insert failed"));
 
@@ -485,7 +487,7 @@ class TripServiceTest {
         Set<String> methods = Arrays.stream(TripMemberRepository.class.getMethods())
                 .map(Method::getName).collect(Collectors.toSet());
         assertThat(methods).containsExactlyInAnyOrder("findRole", "findMembers", "countMembers", "findMemberEmails",
-                "insertOwner", "deleteMember", "insertMemberIfRoom", "demoteOwner", "promoteMember");
+                "insertOwner", "deleteMember", "insertMemberIfRoom", "demoteOwner", "promoteMember", "findMemberIds");
         // the only writes: owner at creation, plain-member add (accept, capped), plain-member delete, transfer swap
         assertThat(TripMemberRepository.MEMBER_LIMIT).isEqualTo(50);
     }

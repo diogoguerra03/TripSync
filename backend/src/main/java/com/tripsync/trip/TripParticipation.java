@@ -1,5 +1,6 @@
 package com.tripsync.trip;
 
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -29,10 +30,20 @@ public class TripParticipation {
 
     private final TripAccess access;
     private final TripRepository trips;
+    private final TripMemberRepository members;
 
-    TripParticipation(TripAccess access, TripRepository trips) {
+    TripParticipation(TripAccess access, TripRepository trips, TripMemberRepository members) {
         this.access = access;
         this.trips = trips;
+        this.members = members;
+    }
+
+    /**
+     * The accounts that are members now, owner included; empty for a trip that does not exist. For live
+     * delivery: it authorizes no request, and nothing is held once it returns.
+     */
+    public Set<UUID> memberIds(UUID tripId) {
+        return members.findMemberIds(tripId);
     }
 
     /**

@@ -92,7 +92,8 @@ class InviteeInvitationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new InviteeInvitationService(verification, provisioner, repo, trips, tx);
+        service = new InviteeInvitationService(verification, provisioner, repo, trips, tx,
+                mock(com.tripsync.trip.TripChanges.class));
         jwt = Jwt.withTokenValue("raw-token").header("alg", "none").subject(ME.toString())
                 .claim("email", "claim-" + EMAIL).build();
         logs.start();

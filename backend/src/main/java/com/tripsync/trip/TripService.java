@@ -36,15 +36,17 @@ public class TripService {
     private final UserProvisioner users;
     private final Validator validator;
     private final TransactionTemplate transaction;
+    private final TripChanges changes;
 
     TripService(TripRepository trips, TripMemberRepository members, TripAccess access, UserProvisioner users,
-            Validator validator, TransactionTemplate transaction) {
+            Validator validator, TransactionTemplate transaction, TripChanges changes) {
         this.trips = trips;
         this.members = members;
         this.access = access;
         this.users = users;
         this.validator = validator;
         this.transaction = transaction;
+        this.changes = changes;
     }
 
     /**
@@ -131,10 +133,14 @@ public class TripService {
                 && Objects.equals(merged.description(), current.getDescription())) {
             return view;
         }
+        boolean datesChange = !Objects.equals(merged.startDate(), current.getStartDate())
+                || !Objects.equals(merged.endDate(), current.getEndDate());
         if (trips.updateAsOwner(tripId, caller, merged.name(), merged.destinationCity(), merged.destinationCountry(),
                 merged.startDate(), merged.endDate(), merged.description()) != 1) {
             throw new TripNotFoundException(); // cannot happen under the row lock; never a 500 if it does
         }
+        changes.changed(tripId, datesChange
+                ? new TripArea[] {TripArea.TRIP, TripArea.ITINERARY} : new TripArea[] {TripArea.TRIP});
         return trips.findAccessible(tripId, caller).orElseThrow(TripNotFoundException::new);
     }
 
@@ -159,6 +165,7 @@ public class TripService {
         if (trips.deleteAsOwner(tripId, caller) != 1) {
             throw new TripNotFoundException(); // cannot happen under the row lock; never a 500 if it does
         }
+        changes.tripDeleted(tripId);
     }
 
     /** Same rules as POST. A period conflict is reported on the date the client sent (endDate if both). */

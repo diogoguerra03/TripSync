@@ -23,9 +23,12 @@ public class TripCovers {
     private final TripOwnership ownership;
     private final TripRepository trips;
 
-    TripCovers(TripOwnership ownership, TripRepository trips) {
+    private final TripChanges changes;
+
+    TripCovers(TripOwnership ownership, TripRepository trips, TripChanges changes) {
         this.ownership = ownership;
         this.trips = trips;
+        this.changes = changes;
     }
 
     /**
@@ -58,6 +61,7 @@ public class TripCovers {
                 cover.photographerName(), cover.photographerUrl(), cover.photoUrl(), cover.altText()) != 1) {
             throw new TripNotFoundException(); // cannot happen under the row lock; never a 500 if it does
         }
+        changes.changed(tripId, TripArea.TRIP);
         return new Change(TripResponse.from(read(userId, tripId)), true);
     }
 
@@ -78,6 +82,7 @@ public class TripCovers {
         if (trips.clearCoverAsOwner(tripId, userId) != 1) {
             throw new TripNotFoundException(); // cannot happen under the row lock; never a 500 if it does
         }
+        changes.changed(tripId, TripArea.TRIP);
         return TripResponse.from(read(userId, tripId));
     }
 

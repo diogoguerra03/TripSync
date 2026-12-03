@@ -1,5 +1,7 @@
 package com.tripsync.expense;
 
+import com.tripsync.trip.TripArea;
+import com.tripsync.trip.TripChanges;
 import com.tripsync.trip.TripFinances;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
@@ -40,11 +42,13 @@ public class ExpenseService {
     private final CancellationRepository cancellations;
     private final ObjectMapper json;
     private final TransactionTemplate writes;
+    private final TripChanges changes;
     private final TransactionTemplate snapshot;
 
     ExpenseService(TripParticipation participation, TripFinances finances, ExpenseStore store,
             ExpenseRepository expenses, TripParticipantRepository participants,
-            CancellationRepository cancellations, ObjectMapper json, PlatformTransactionManager transactions) {
+            CancellationRepository cancellations, ObjectMapper json, PlatformTransactionManager transactions,
+            TripChanges changes) {
         this.participation = participation;
         this.finances = finances;
         this.store = store;
@@ -52,6 +56,7 @@ public class ExpenseService {
         this.participants = participants;
         this.cancellations = cancellations;
         this.json = json;
+        this.changes = changes;
         this.writes = Transactions.writes(transactions);
         this.snapshot = Transactions.snapshot(transactions);
     }
@@ -104,6 +109,7 @@ public class ExpenseService {
                 }
                 requireNamed(draft, currentMembers(tripId));
                 Expense saved = store.create(tripId, caller, request.clientKey(), draft);
+                changes.changed(tripId, TripArea.FINANCE); // nothing can be linked to a new expense
                 return new Created(true, response(expenses.find(tripId, saved.getId()).orElseThrow(), true));
             });
         } catch (ExpenseStore.LimitReachedException e) {
@@ -144,6 +150,7 @@ public class ExpenseService {
             if (!store.replace(tripId, expenseId, request.version(), draft)) {
                 throw ExpenseProblems.changed(); // cannot happen under the lock; never overwrite
             }
+            changes.changed(tripId, TripArea.expenseEditAreas());
             return response(live(tripId, expenseId), true);
         });
     }
@@ -158,6 +165,7 @@ public class ExpenseService {
             if (!store.softDelete(tripId, expenseId, caller)) {
                 throw ExpenseProblems.notFound(); // cannot happen under the lock
             }
+            changes.changed(tripId, TripArea.expenseEditAreas());
         });
     }
 

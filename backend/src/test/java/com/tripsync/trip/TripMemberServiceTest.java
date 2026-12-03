@@ -46,6 +46,7 @@ class TripMemberServiceTest {
     private EmailVerification verification;
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private TripMemberService service;
+    private TripChanges changes;
 
     @BeforeEach
     void setUp() {
@@ -54,10 +55,11 @@ class TripMemberServiceTest {
         trips = mock(TripRepository.class);
         departure = mock(MemberDeparture.class);
         verification = mock(EmailVerification.class);
+        changes = mock(TripChanges.class);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(trips.lockById(TRIP)).thenReturn(Optional.of(TRIP));
         service = new TripMemberService(members, access, trips, departure, verification,
-                new TransactionTemplate(transactions));
+                new TransactionTemplate(transactions), changes);
     }
 
     private void iAmAMember() {
@@ -111,6 +113,8 @@ class TripMemberServiceTest {
         order.verify(members).deleteMember(TRIP, TARGET);
         order.verify(departure).memberDeparted(TRIP, TARGET, null);
         order.verify(transactions).commit(any());
+        verify(changes).memberRemoved(TRIP, TARGET);
+        verify(changes).changed(TRIP, TripArea.membershipAreas());
         verifyNoMoreInteractions(members);
         verifyNoInteractions(verification);
     }
@@ -259,6 +263,8 @@ class TripMemberServiceTest {
         order.verify(members).deleteMember(TRIP, ME);
         order.verify(departure).memberDeparted(TRIP, ME, "me@example.com");
         verifyNoInteractions(access);
+        verify(changes).memberRemoved(TRIP, ME);
+        verify(changes).changed(TRIP, TripArea.membershipAreas());
     }
 
     @Test
