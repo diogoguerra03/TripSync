@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { Icon } from '@/components/Icon';
@@ -25,10 +32,13 @@ type ChipGroupProps<T extends string> = {
   kind: 'tabs' | 'choice' | 'segmented';
   options: Chip<T>[];
   value: T;
-  onChange: (value: T) => void;
+  /** `by` is 'arrow' for a radio group moved through with the arrow keys. */
+  onChange: (value: T, by?: 'arrow') => void;
   disabled?: boolean;
-  /** Tabs only: when they do not fit, the row scrolls sideways; the selected one is kept in sight. */
+  /** When they do not fit, the row scrolls sideways; the selected one is kept in sight. */
   scroll?: boolean;
+  /** `segmented` only: the segments share the whole width, however narrow. */
+  fill?: boolean;
 };
 
 /** How much of the next tab is left in sight beyond the selected one. */
@@ -48,6 +58,7 @@ export function ChipGroup<T extends string>({
   onChange,
   disabled = false,
   scroll = false,
+  fill = false,
 }: ChipGroupProps<T>) {
   const tabs = kind === 'tabs';
   const segmented = kind === 'segmented';
@@ -77,6 +88,12 @@ export function ChipGroup<T extends string>({
     scroller.current?.scrollTo({ x, animated: false });
   }, [value, room]);
   useEffect(reveal, [reveal]);
+  // A layout report can come late, through a handler of an earlier render (react-native-web takes
+  // the handler, then measures): what is chosen is read when it arrives, not when it was made.
+  const latest = useRef({ value, reveal });
+  useLayoutEffect(() => {
+    latest.current = { value, reveal };
+  }, [value, reveal]);
   const row = (
     <View
       role={tabs ? 'tablist' : 'radiogroup'}
@@ -112,7 +129,7 @@ export function ChipGroup<T extends string>({
                 ? (event) => {
                     const { x, width } = event.nativeEvent.layout;
                     places.current.set(option.value, { x, width });
-                    if (option.value === value) reveal();
+                    if (option.value === latest.current.value) latest.current.reveal();
                   }
                 : undefined
             }
@@ -122,6 +139,7 @@ export function ChipGroup<T extends string>({
                 (tabs ? styles.tabSelected : segmented ? styles.segmentSelected : styles.selected),
               disabled && styles.disabled,
               scroll && styles.unshrunk,
+              fill && styles.filling,
             ]}
           >
             {option.icon ? (
@@ -133,7 +151,7 @@ export function ChipGroup<T extends string>({
             ) : null}
             <Text
               variant="label"
-              style={kind === 'choice' && styles.chipText}
+              style={(kind === 'choice' || fill) && styles.chipText}
               color={
                 kind !== 'choice'
                   ? selected
@@ -154,7 +172,10 @@ export function ChipGroup<T extends string>({
   if (!scroll) return row;
   return (
     // The line under the tabs is the frame's, so that it stays where it is while they move.
-    <View style={styles.frame} onLayout={(event) => setRoom(event.nativeEvent.layout.width)}>
+    <View
+      style={tabs ? styles.frame : styles.pillFrame}
+      onLayout={(event) => setRoom(event.nativeEvent.layout.width)}
+    >
       <ScrollView
         ref={scroller}
         horizontal
@@ -163,7 +184,7 @@ export function ChipGroup<T extends string>({
         onScroll={(event) => {
           offset.current = event.nativeEvent.contentOffset.x;
         }}
-        contentContainerStyle={styles.track}
+        contentContainerStyle={[styles.track, !tabs && styles.pillTrack]}
       >
         {row}
       </ScrollView>
@@ -237,6 +258,11 @@ const styles = StyleSheet.create({
   disabled: { opacity: DISABLED_OPACITY, cursor: 'auto' },
   frame: { borderBottomWidth: 1, borderBottomColor: colors.border },
   track: { flexGrow: 1 },
-  scrolling: { borderBottomWidth: 0, flexGrow: 1 },
+  scrolling: { borderBottomWidth: 0, flexGrow: 1, flexWrap: 'nowrap' },
+  // Room for the focus outline, which the scroll view would otherwise cut.
+  pillTrack: { padding: spacing.xs },
+  // Takes that room back at the sides, so the first pill lines up with what is above and below.
+  pillFrame: { marginHorizontal: -spacing.xs },
+  filling: { flexGrow: 1, flexShrink: 1, minWidth: 0, paddingHorizontal: spacing.xs },
   unshrunk: { flexShrink: 0 },
 });

@@ -234,7 +234,10 @@ describe('arrow keys in tab lists and radio groups', () => {
     key('one', 'ArrowDown');
     key('one', 'ArrowUp');
     expect(focused).toEqual(['two', 'three']);
-    expect(onSelect.mock.calls).toEqual([['two'], ['three']]);
+    expect(onSelect.mock.calls).toEqual([
+      ['two', 'arrow'],
+      ['three', 'arrow'],
+    ]);
   });
 
   it('leaves other keys alone, and up and down in a tab list', async () => {

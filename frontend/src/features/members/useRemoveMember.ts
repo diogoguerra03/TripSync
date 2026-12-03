@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { removeMember, type MemberDto } from '@/api/collaboration';
 import { isUncertainOutcome } from '@/api/describeError';
+import { refreshBookings } from '@/features/bookings/bookingCache';
 import { refreshChecklists } from '@/features/checklists/checklistCache';
 import { refreshFinance } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -63,6 +64,8 @@ export function useRemoveMember(tripId: string) {
         void refreshFinance(queryClient, owner, tripId);
         // Their items are unassigned now.
         void refreshChecklists(queryClient, owner, tripId);
+        // A removed member can no longer delete what they added.
+        void refreshBookings(queryClient, owner, tripId);
       };
       let outcome: RemoveOutcome;
       try {

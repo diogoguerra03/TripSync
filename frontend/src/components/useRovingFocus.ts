@@ -5,7 +5,8 @@ type Options<T extends string> = {
   /** The items in the order they are drawn. */
   values: readonly T[];
   selected: T;
-  onSelect: (value: T) => void;
+  /** `by` is 'arrow' when the choice came with moving: not a decision to be done with the group. */
+  onSelect: (value: T, by?: 'arrow') => void;
   /**
    * `radio`: the arrows move and choose, as in a radio group. `tab`: they only move; Enter or
    * Space then shows that panel (showing one may read from the server).
@@ -75,7 +76,7 @@ export function useRovingFocus<T extends string>({
         event.preventDefault?.();
         const target = values[next];
         nodes.current.get(target)?.focus?.();
-        if (radio && target !== selected) onSelect(target);
+        if (radio && target !== selected) onSelect(target, 'arrow');
       },
     };
   };

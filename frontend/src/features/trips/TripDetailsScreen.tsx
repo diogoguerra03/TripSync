@@ -27,6 +27,8 @@ import { Icon } from '@/components/Icon';
 import { LoadError } from '@/components/LoadError';
 import { Screen } from '@/components/Screen';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { dropBookings } from '@/features/bookings/bookingCache';
+import { BookingsSection } from '@/features/bookings/BookingsSection';
 import { dropChecklists } from '@/features/checklists/checklistCache';
 import { ChecklistsSection } from '@/features/checklists/ChecklistsSection';
 import { ExpensesSection } from '@/features/expenses/ExpensesSection';
@@ -156,6 +158,7 @@ function TripDetailsPage({
   const [visited, setVisited] = useState<Record<Section, boolean>>({
     overview: section === 'overview',
     itinerary: section === 'itinerary',
+    bookings: section === 'bookings',
     expenses: section === 'expenses',
     checklists: section === 'checklists',
     members: section === 'members',
@@ -189,6 +192,7 @@ function TripDetailsPage({
     dropItinerary(queryClient, userId, id);
     dropFinance(queryClient, userId, id);
     dropChecklists(queryClient, userId, id);
+    dropBookings(queryClient, userId, id);
   }, [result.unavailable, queryClient, userId, id]);
   const del = useDeleteTrip(id);
   const { forget } = del;
@@ -605,6 +609,18 @@ function TripDetailsPage({
               startDate={trip.startDate}
               endDate={trip.endDate}
               active={focused && !quiet && section === 'itinerary'}
+              disabled={busy}
+            />
+          </View>
+        ) : null}
+        {visited.bookings ? (
+          <View
+            {...panelProps('bookings')}
+            style={section === 'bookings' ? [styles.section, styles.contained] : styles.hidden}
+          >
+            <BookingsSection
+              tripId={trip.id}
+              active={focused && !quiet && section === 'bookings'}
               disabled={busy}
             />
           </View>

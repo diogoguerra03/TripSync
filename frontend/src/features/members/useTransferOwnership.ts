@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { transferOwnership, type MemberDto } from '@/api/collaboration';
 import { isUncertainOutcome } from '@/api/describeError';
 import { getTrip, type TripDto } from '@/api/trips';
+import { refreshBookings } from '@/features/bookings/bookingCache';
 import { refreshChecklists } from '@/features/checklists/checklistCache';
 import { refreshFinance } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -124,6 +125,8 @@ export function useTransferOwnership(tripId: string) {
         void refreshFinance(queryClient, owner, tripId);
         // And who may delete a checklist.
         void refreshChecklists(queryClient, owner, tripId);
+        // And who may delete a booking.
+        void refreshBookings(queryClient, owner, tripId);
         applyTransfer(queryClient, owner, tripId, memberId);
         return { kind: 'transferred' };
       };

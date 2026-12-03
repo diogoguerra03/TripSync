@@ -21,6 +21,7 @@ import {
   type SettingsValues,
 } from '@/api/finance';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { markBookingsStale } from '@/features/bookings/bookingCache';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
 
 import { sameExpense } from './draft';
@@ -280,7 +281,8 @@ export function useFinanceWrites(tripId: string) {
       }
     });
 
-  const send = (input: CreateExpenseInput) =>
+  const send = (input: CreateExpenseInput) => staleBookings(createNow(input));
+  const createNow = (input: CreateExpenseInput) =>
     createVia('expense', 'new', input, async (owner) => {
       const saved = await createExpense(tripId, input, owner);
       // A creation is version 0; only a later edit raises it, so a replay says by this alone.
@@ -332,7 +334,7 @@ export function useFinanceWrites(tripId: string) {
     return expenses.find((e) => e.id === expenseId);
   }
 
-  const update = (expenseId: string, input: ExpenseInput & { version: number }) =>
+  const updateExpenseNow = (expenseId: string, input: ExpenseInput & { version: number }) =>
     run<UpdateOutcome>(expenseId, async (owner) => {
       try {
         await updateExpense(tripId, expenseId, input, owner);
@@ -364,7 +366,7 @@ export function useFinanceWrites(tripId: string) {
       }
     });
 
-  const remove = (expenseId: string) =>
+  const removeExpenseNow = (expenseId: string) =>
     run<DeleteOutcome>(expenseId, async (owner) => {
       try {
         await deleteExpense(tripId, expenseId, owner);
@@ -426,6 +428,19 @@ export function useFinanceWrites(tripId: string) {
         }
       }
     });
+
+  /** What a booking shows of its expense (the title, or that it was deleted) is old after these. */
+  const staleBookings = async <T>(work: Promise<T>): Promise<T> => {
+    const owner = userId;
+    try {
+      return await work;
+    } finally {
+      markBookingsStale(queryClient, owner, tripId);
+    }
+  };
+  const update = (expenseId: string, input: ExpenseInput & { version: number }) =>
+    staleBookings(updateExpenseNow(expenseId, input));
+  const remove = (expenseId: string) => staleBookings(removeExpenseNow(expenseId));
 
   return { create: send, update, remove, settings, pay, removePayment, check, running };
 }

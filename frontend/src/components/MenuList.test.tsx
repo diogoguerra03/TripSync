@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Modal, Platform } from 'react-native';
 
 import { MenuList, type MenuOption } from './MenuList';
+
+// React Native loads each part on first use, and `Modal` (the menu floats in one) takes seconds
+// with a cold cache: load it here, so that it is not counted against the first test's time limit.
+void Modal;
 
 /**
  * The web behaviour of the menu: keys, the outside press and handing the focus back to the button.

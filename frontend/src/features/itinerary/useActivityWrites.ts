@@ -16,6 +16,8 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
+import { markBookingsStale } from '@/features/bookings/bookingCache';
+
 import { isOrderedAs } from './grouping';
 import {
   applyOrder,
@@ -115,6 +117,9 @@ export function useActivityWrites(tripId: string) {
         networkMode: 'always',
       });
       const outcome = await mutation.execute(undefined);
+      // What a booking shows of its activity (the title, or that it is gone) is old after an edit
+      // or a deletion: it is read again the next time the bookings are looked at.
+      if (target !== 'new' && target !== 'order') markBookingsStale(queryClient, owner, tripId);
       // Signed out or another account: the caches were cleared and nobody wants this answer.
       if (currentUser.current !== owner || !mutations.getAll().includes(mutation as never)) {
         return { kind: 'ignored' };

@@ -12,7 +12,7 @@ import { isDefinitiveSessionError } from './sessionErrors';
 export type ApiErrorKind =
   'http' | 'network' | 'timeout' | 'invalid_response' | 'session_expired' | 'session_changed';
 
-export type FieldError = { field: string; message: string };
+export type FieldError = { field: string; message: string; code?: string };
 
 /**
  * Failure of an API call. Carries only what the server put in its problem+json body (title,
@@ -30,6 +30,8 @@ export class ApiError extends Error {
   readonly retryAfterSeconds?: number;
   /** The `nextChangeAt` property of a username cooldown answer (ISO instant), if any. */
   readonly nextChangeAt?: string;
+  /** The `current` property of a 409 problem body (a booking changed in the meantime), unparsed. */
+  readonly current?: unknown;
 
   constructor(
     kind: ApiErrorKind,
@@ -42,6 +44,7 @@ export class ApiError extends Error {
       code?: string;
       retryAfterSeconds?: number;
       nextChangeAt?: string;
+      current?: unknown;
     } = {},
   ) {
     super(message);
@@ -54,6 +57,7 @@ export class ApiError extends Error {
     this.code = extra.code;
     this.retryAfterSeconds = extra.retryAfterSeconds;
     this.nextChangeAt = extra.nextChangeAt;
+    this.current = extra.current;
   }
 
   get isSessionExpired() {
@@ -262,6 +266,7 @@ async function toApiError(res: Response): Promise<ApiError> {
   let detail: string | undefined;
   let code: string | undefined;
   let nextChangeAt: string | undefined;
+  let current: unknown;
   const retryAfterSeconds = parseRetryAfter(res.headers.get('retry-after'));
   let fieldErrors: FieldError[] = [];
   try {
@@ -274,11 +279,18 @@ async function toApiError(res: Response): Promise<ApiError> {
         if (typeof p.detail === 'string') detail = p.detail;
         if (typeof p.code === 'string') code = p.code;
         if (typeof p.nextChangeAt === 'string') nextChangeAt = p.nextChangeAt;
+        if (p.current !== undefined) current = p.current;
         if (Array.isArray(p.errors)) {
           fieldErrors = p.errors.flatMap((e): FieldError[] => {
             const item = e as Record<string, unknown> | null;
             return item && typeof item.field === 'string' && typeof item.message === 'string'
-              ? [{ field: item.field, message: item.message }]
+              ? [
+                  {
+                    field: item.field,
+                    message: item.message,
+                    ...(typeof item.code === 'string' ? { code: item.code } : null),
+                  },
+                ]
               : [];
           });
         }
@@ -298,6 +310,7 @@ async function toApiError(res: Response): Promise<ApiError> {
       code,
       retryAfterSeconds,
       nextChangeAt,
+      current,
     },
   );
 }

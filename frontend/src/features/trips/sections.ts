@@ -5,6 +5,7 @@
 export const SECTIONS = [
   { value: 'overview', label: 'Overview' },
   { value: 'itinerary', label: 'Itinerary' },
+  { value: 'bookings', label: 'Bookings' },
   { value: 'expenses', label: 'Expenses' },
   { value: 'checklists', label: 'Checklists' },
   { value: 'members', label: 'Members' },
