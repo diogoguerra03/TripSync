@@ -14,6 +14,7 @@ import { AppState, Platform } from 'react-native';
 import { signOutLocal } from '@/api/client';
 import { isDefinitiveSessionError, isNetworkAuthError } from '@/api/sessionErrors';
 import { supabase } from '@/lib/supabase';
+import { canUseOAuthRedirect } from '@/lib/supabase/oauthSupport';
 
 import { normalizeDisplayName, normalizeEmail } from './validation';
 
@@ -38,6 +39,10 @@ export const TEMPORARY_PROBLEM_MESSAGE =
 export const EMAIL_NOT_CONFIRMED_MESSAGE = 'Please confirm your email address to sign in.';
 export const WEAK_PASSWORD_MESSAGE = 'Please choose a stronger password and try again.';
 
+export const GOOGLE_START_FAILED_MESSAGE = 'Could not open Google sign-in. Please try again.';
+/** Where Google sign-in returns to (see `OAuthCallbackScreen`). */
+export const CALLBACK_PATH = '/auth/callback';
+
 /** How long the stored session may take to be read before the retry screen replaces the spinner. */
 const LOADING_TIMEOUT_MS = 8_000;
 
@@ -47,6 +52,11 @@ type AuthContextValue = {
   user: User | null;
   signIn: (email: string, password: string) => Promise<SignInResult>;
   signUp: (email: string, password: string, displayName: string) => Promise<SignUpResult>;
+  /**
+   * Sign-in and sign-up with Google (web only): leaves for Google, so success means the browser is
+   * already navigating away. The session arrives at /auth/callback.
+   */
+  signInWithGoogle: () => Promise<SignInResult>;
   /** Signs out of this device only. Always ends signed out, even offline. */
   signOut: () => Promise<void>;
   /** Reads the stored session again after `unavailable` (the server could not be reached). */
@@ -62,7 +72,7 @@ type AuthFailure = { name?: unknown; code?: unknown; status?: unknown };
  * (never the server's text) and never says whether an address is registered. Returns null when
  * nothing specific applies, so each caller picks its own generic message.
  */
-function messageForAuthError(error: AuthFailure): string | null {
+export function messageForAuthError(error: AuthFailure): string | null {
   const { code, status } = error;
   if (
     code === 'over_request_rate_limit' ||
@@ -206,6 +216,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signInWithGoogle = useCallback<AuthContextValue['signInWithGoogle']>(async () => {
+    const failed = { ok: false, message: GOOGLE_START_FAILED_MESSAGE } as const;
+    if (!canUseOAuthRedirect()) return failed;
+    try {
+      // No `scopes`: Supabase asks Google for the basic identity only (openid, email, profile).
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}${CALLBACK_PATH}`,
+          // After signing out, let the next person choose an account instead of reusing Google's.
+          queryParams: { prompt: 'select_account' },
+        },
+      });
+      return error ? failed : { ok: true };
+    } catch {
+      return failed;
+    }
+  }, []);
+
   const signOut = useCallback(async () => {
     signingOut.current = true;
     // Forget the user in the UI first: nothing signed-in (and no profile) stays on screen while the
@@ -236,10 +265,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       signIn,
       signUp,
+      signInWithGoogle,
       signOut,
       retrySession,
     }),
-    [session, unreachable, signIn, signUp, signOut, retrySession],
+    [session, unreachable, signIn, signUp, signInWithGoogle, signOut, retrySession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

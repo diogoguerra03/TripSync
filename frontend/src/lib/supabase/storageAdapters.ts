@@ -163,3 +163,33 @@ export function createWebStorage(getLocalStorage: () => WebStorageLike | undefin
     },
   };
 }
+
+/** The OAuth provider's own tokens, which supabase-js puts in the session after a social sign-in. */
+const PROVIDER_TOKEN_FIELDS = ['provider_token', 'provider_refresh_token'];
+
+/**
+ * Keeps the provider's (Google's) tokens out of persistent storage: TripSync only uses Google to
+ * identify the user and never calls its APIs. Anything that is not a session object (the PKCE
+ * verifier, for one) is stored exactly as given.
+ */
+export function withoutProviderTokens(storage: AuthStorage): AuthStorage {
+  return {
+    getItem: (key) => storage.getItem(key),
+    removeItem: (key) => storage.removeItem(key),
+    setItem: (key, value) => storage.setItem(key, stripProviderTokens(value)),
+  };
+}
+
+function stripProviderTokens(value: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return value;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return value;
+  if (!PROVIDER_TOKEN_FIELDS.some((field) => field in parsed)) return value;
+  const clean = { ...(parsed as Record<string, unknown>) };
+  for (const field of PROVIDER_TOKEN_FIELDS) delete clean[field];
+  return JSON.stringify(clean);
+}

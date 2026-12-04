@@ -87,6 +87,9 @@ export function RootNavigator() {
       <Stack.Protected guard={status === 'signedOut'}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
+      {/* Where Google returns to. Reachable in both states (it signs in, then leaves), and last so
+          that it is never the screen a closed guard falls back to. */}
+      <Stack.Screen name="auth/callback" />
     </Stack>
   );
 }

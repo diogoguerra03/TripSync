@@ -9,6 +9,7 @@ import { TextField } from '@/components/TextField';
 import { AuthFooterLink } from './AuthFooterLink';
 import { AuthLayout } from './AuthLayout';
 import { useAuth } from './AuthProvider';
+import { GoogleSignIn, useGoogleSignIn } from './GoogleSignIn';
 import { PasswordChecklist } from './PasswordChecklist';
 import {
   isPasswordValid,
@@ -40,6 +41,9 @@ export function RegisterScreen() {
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const passwordValid = isPasswordValid(password);
+  // Shares `submitting`, so only one way of signing up can be under way.
+  const google = useGoogleSignIn(submitting, setFormError);
+  const busy = pending || google.pending;
 
   function clear(field: keyof Errors) {
     if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
@@ -81,6 +85,7 @@ export function RegisterScreen() {
       footer={<AuthFooterLink prompt="Already have an account?" label="Sign in" href="/login" />}
     >
       {formError ? <Banner tone="error" message={formError} /> : null}
+      <GoogleSignIn onPress={google.start} loading={google.pending} disabled={pending} />
       <TextField
         ref={nameRef}
         label="Display name"
@@ -90,7 +95,7 @@ export function RegisterScreen() {
           clear('name');
         }}
         error={errors.name}
-        editable={!pending}
+        editable={!busy}
         autoCapitalize="words"
         autoComplete="name"
         textContentType="name"
@@ -107,7 +112,7 @@ export function RegisterScreen() {
           clear('email');
         }}
         error={errors.email}
-        editable={!pending}
+        editable={!busy}
         autoCapitalize="none"
         autoComplete="email"
         autoCorrect={false}
@@ -126,7 +131,7 @@ export function RegisterScreen() {
           clear('password');
         }}
         error={errors.password}
-        editable={!pending}
+        editable={!busy}
         passwordToggle
         autoCapitalize="none"
         autoComplete="new-password"
@@ -141,6 +146,7 @@ export function RegisterScreen() {
         onPress={() => void submit()}
         loading={pending}
         disabled={!passwordValid}
+        inactive={google.pending}
       />
     </AuthLayout>
   );

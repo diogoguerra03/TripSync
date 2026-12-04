@@ -8,6 +8,7 @@ import { TextField } from '@/components/TextField';
 import { AuthFooterLink } from './AuthFooterLink';
 import { AuthLayout } from './AuthLayout';
 import { useAuth } from './AuthProvider';
+import { GoogleSignIn, useGoogleSignIn } from './GoogleSignIn';
 import { validateEmail, validateLoginPassword } from './validation';
 
 export function LoginScreen() {
@@ -20,6 +21,9 @@ export function LoginScreen() {
   const submitting = useRef(false);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
+  // Shares `submitting`, so only one way of signing in can be under way.
+  const google = useGoogleSignIn(submitting, setFormError);
+  const busy = pending || google.pending;
 
   async function submit() {
     if (submitting.current) return;
@@ -52,6 +56,7 @@ export function LoginScreen() {
       }
     >
       {formError ? <Banner tone="error" message={formError} /> : null}
+      <GoogleSignIn onPress={google.start} loading={google.pending} disabled={pending} />
       <TextField
         ref={emailRef}
         label="Email"
@@ -61,7 +66,7 @@ export function LoginScreen() {
           if (errors.email) setErrors((e) => ({ ...e, email: undefined }));
         }}
         error={errors.email}
-        editable={!pending}
+        editable={!busy}
         autoCapitalize="none"
         autoComplete="email"
         autoCorrect={false}
@@ -80,7 +85,7 @@ export function LoginScreen() {
           if (errors.password) setErrors((e) => ({ ...e, password: undefined }));
         }}
         error={errors.password}
-        editable={!pending}
+        editable={!busy}
         passwordToggle
         autoCapitalize="none"
         autoComplete="current-password"
@@ -89,7 +94,12 @@ export function LoginScreen() {
         returnKeyType="go"
         onSubmitEditing={() => void submit()}
       />
-      <Button label="Sign in" onPress={() => void submit()} loading={pending} />
+      <Button
+        label="Sign in"
+        onPress={() => void submit()}
+        loading={pending}
+        inactive={google.pending}
+      />
     </AuthLayout>
   );
 }

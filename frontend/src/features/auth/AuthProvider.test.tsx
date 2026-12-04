@@ -3,10 +3,12 @@ import type { Session } from '@supabase/supabase-js';
 import { AppState, Text } from 'react-native';
 
 import { supabase } from '@/lib/supabase';
+import { canUseOAuthRedirect } from '@/lib/supabase/oauthSupport';
 
 import {
   AuthProvider,
   EMAIL_NOT_CONFIRMED_MESSAGE,
+  GOOGLE_START_FAILED_MESSAGE,
   INVALID_CREDENTIALS_MESSAGE,
   NETWORK_MESSAGE,
   RATE_LIMIT_MESSAGE,
@@ -16,6 +18,7 @@ import {
   useAuth,
 } from './AuthProvider';
 
+jest.mock('@/lib/supabase/oauthSupport', () => ({ canUseOAuthRedirect: jest.fn() }));
 jest.mock('@/lib/supabase', () => ({
   supabase: {
     auth: {
@@ -23,6 +26,7 @@ jest.mock('@/lib/supabase', () => ({
       getSession: jest.fn(),
       signInWithPassword: jest.fn(),
       signUp: jest.fn(),
+      signInWithOAuth: jest.fn(),
       signOut: jest.fn(),
       startAutoRefresh: jest.fn(),
       stopAutoRefresh: jest.fn(),
@@ -497,5 +501,52 @@ describe('useAuth', () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
     await expect(render(<Probe />)).rejects.toThrow(/AuthProvider/);
     spy.mockRestore();
+  });
+});
+
+describe('signInWithGoogle', () => {
+  const supported = canUseOAuthRedirect as jest.Mock;
+  const originalLocation = window.location;
+  beforeEach(() => {
+    supported.mockReturnValue(true);
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { origin: 'http://localhost:8081' },
+    });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+  });
+
+  it('asks for Google with the callback of this origin, and for no extra scopes', async () => {
+    auth.signInWithOAuth.mockResolvedValue({ data: {}, error: null });
+    await mount();
+    await expect(api.signInWithGoogle()).resolves.toEqual({ ok: true });
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google',
+      options: {
+        redirectTo: 'http://localhost:8081/auth/callback',
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+  });
+
+  it.each([
+    ['returns an error', () => auth.signInWithOAuth.mockResolvedValue({ error: new Error('x') })],
+    ['throws', () => auth.signInWithOAuth.mockRejectedValue(new Error('storage'))],
+  ])('gives a safe message when the library %s', async (_name, arrange) => {
+    arrange();
+    await mount();
+    await expect(api.signInWithGoogle()).resolves.toEqual({
+      ok: false,
+      message: GOOGLE_START_FAILED_MESSAGE,
+    });
+  });
+
+  it('does nothing where OAuth is not supported', async () => {
+    supported.mockReturnValue(false);
+    await mount();
+    expect((await api.signInWithGoogle()).ok).toBe(false);
+    expect(auth.signInWithOAuth).not.toHaveBeenCalled();
   });
 });

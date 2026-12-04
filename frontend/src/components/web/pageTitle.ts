@@ -16,6 +16,7 @@ function pageName(pathname: string, section?: string): string | null {
     '/login': 'Sign in',
     '/register': 'Create account',
     '/check-email': 'Check your email',
+    '/auth/callback': 'Signing in',
     '/trips/new': 'New trip',
   };
   if (fixed[pathname]) return fixed[pathname];

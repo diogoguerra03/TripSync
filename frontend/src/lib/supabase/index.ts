@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 
 import { authStorage } from './authStorage';
 import { readSupabaseConfig } from './config';
+import { canUseOAuthRedirect } from './oauthSupport';
+import { withoutProviderTokens } from './storageAdapters';
 
 // Expo only inlines EXPO_PUBLIC_* variables when they are read as literal `process.env.NAME`.
 const config = readSupabaseConfig(
@@ -18,11 +20,14 @@ const hasRuntime = typeof window !== 'undefined';
  */
 export const supabase = createClient(config.url, config.key, {
   auth: {
-    storage: authStorage,
+    storage: withoutProviderTokens(authStorage),
     persistSession: true,
     // No refresh timer while rendering on the server.
     autoRefreshToken: hasRuntime,
-    // The app does not use OAuth/magic-link redirects yet.
+    // Google sign-in uses PKCE where it is offered. Native keeps the previous flow.
+    flowType: canUseOAuthRedirect() ? 'pkce' : 'implicit',
+    // No URL is read automatically: only /auth/callback exchanges a code (features/auth/oauth.ts),
+    // so email confirmation links and other addresses never create a session by themselves.
     detectSessionInUrl: false,
   },
 });
