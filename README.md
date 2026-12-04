@@ -11,8 +11,9 @@ product plan and roadmap (written in Portuguese).
 > balances, currency, an optional trip budget, spending statistics and recording payments made elsewhere; it is closed
 > for development, with public-release blockers open (PLAN.md section 15). Phase 8 (shared checklists) is closed for
 > development (no manual, native or screen-reader validation). Phase 9 (bookings) is closed for development, with
-> public-release blockers open (see "Bookings" below and PLAN.md section 15). Phase 10 (real-time collaboration) has
-> its backend event stream (see "Real-time events" below); the app does not use it yet. Drag and drop
+> public-release blockers open (see "Bookings" below and PLAN.md section 15). Phase 10 (real-time collaboration) shows
+> other members' changes live (see "Real-time events" below); Phase 10.4 (integration and QA) is awaiting approval, and
+> native, reverse-proxy and hosted validation are outstanding. Drag and drop
 > and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -149,7 +150,7 @@ means the app is ready for public release. The later phases are
 | 7     | Expenses and budget       |
 | 8     | Collaborative checklists  |
 | 9     | Bookings and reservations |
-| 10    | Real-time collaboration (backend stream only) |
+| 10    | Real-time collaboration   |
 | 10B   | Routing and public transport (proposed) |
 | 11    | Smart travel planning     |
 | 12    | Production and launch     |
@@ -438,7 +439,7 @@ Shared checklists of a trip. Roadmap: 8.2 persistence and backend (approved); 8.
 - Nothing is shown before the server confirms it and nothing is resent. After an unclear creation the app reads again
   and needs a second, explicit press ("Create anyway", "Add anyway"), which can create a duplicate.
 - A stale title or item edit keeps what was typed, takes the other person's untouched fields and saves only when asked.
-  Changes by others appear when the section is shown again (after 30 s) or with **Refresh**; there is no real-time sync.
+  Changes by others appear live (see "Real-time events"), and also with **Refresh**.
 - "Hide completed items" and half-typed items are not kept across a reload.
 - 8.4: the dialogs cover the bottom tab bar on phones (as the budget dialog does); a template shows a compact,
   read-only "Included items" panel; an empty section shows an icon and a "Create your first checklist" button.
@@ -568,12 +569,12 @@ is for the owner or the creator while still a member (`canDelete`). A non-member
 - Privacy: `confirmationRef`, `url`, `notes` and `provider` are potentially sensitive shared data, kept out of logs,
   error messages and analytics.
 - Limits: validity of a stored time can change with the JDK's tzdata; no creation idempotency (a repeated uncertain
-  create can duplicate); `created_by` has no cascade; no attachments, money, external fetching or real-time sync.
+  create can duplicate); `created_by` has no cascade; no attachments, money or external fetching.
 
-## Real-time events (Phase 10.2, backend only)
+## Real-time events (Phase 10)
 
-The API can tell open clients that part of a trip changed. **The app does not use this yet** (Phase 10.3). REST stays
-the source of truth and keeps all authorization and financial rules.
+The API tells open clients that part of a trip changed, and the app reads that part again. REST stays the source of
+truth and keeps all authorization and financial rules.
 
 `GET /api/v1/trips/{tripId}/events` (Server-Sent Events, trip members only, token in the `Authorization` header only):
 
@@ -624,13 +625,76 @@ maximum lifetime, whichever is first. Idle streams cause no database queries.
 Writes run off request threads, at most one per stream; what waits for a slow client is only a set of area names. A
 client that stops reading is dropped when the blocked write times out (the Tomcat connection timeout, 60s by default).
 
+A client that has left is normally noticed at a heartbeat. When an account at or beyond half its limit asks for another
+stream, the server sends that account's streams a heartbeat at once and another 1s later, which finds the ones already
+closed. Nothing is evicted by age and the limits are unchanged.
+
+### In the app (10.3, 10.4)
+
+Code in `frontend/src/features/realtime/`; no new dependencies (the browser's `fetch` on web, `expo/fetch` on native).
+
+- **One stream** for the trip being looked at, shared by its sections and dialogs. A hidden tab or inactive app keeps
+  it for 10s (reads wait), then closes it. It also closes on logout, account switch, leaving the trip's pages and while
+  this app is leaving or deleting the trip.
+- **Reconnects** after 1-2s, doubling to 15-30s with jitter, honouring `Retry-After`; 60s of silence counts as dead.
+  The failure count and waits belong to the account, so focus, visibility and trip switching do not restart them.
+  Every `ready` reads the trip again.
+- **Reads:** changes are gathered for 500ms (2s at most), money at most every 5s, one read per area at a time, and an
+  area with a local write in flight waits for it. `finance-prepare`, unconfirmed submissions and their markers are
+  never touched: nothing is ever written automatically. Opening a trip reads each section once, or twice when `ready`
+  arrives after the first read; that second read is deliberate.
+- **Access lost** (removal, trip deletion, or a 404 confirmed by reading the trip): the trip's pages and dialogs become
+  "Trip not found", that trip's toasts and confirmation questions are removed without acting, late responses show
+  nothing, and the trip's cached data is removed. Unconfirmed financial markers stay. A connection failure is never
+  treated as lost access.
+- **Open forms** (activity, booking, checklist item and title, expense, budget, currency) never take someone else's
+  change silently: a compact notice offers **Show changes** / **Show current values**. If what is being edited was
+  deleted, the form says it cannot be saved and keeps the typed text. Trip details remain last-write-wins: an open
+  edit form takes the latest read as its base without saying so.
+- **Similar payment** arriving while one is being typed: "Record payment" stops working until "It is a second payment"
+  is pressed, and only then "Record anyway". Both buttons ignore presses for 800ms after appearing or changing. On
+  windows under 560px high the notice is at the top of the dialog, with a one-line pointer beside the buttons.
+- **Notice:** none while healthy; a quiet "Reconnecting live updates..." after about 5s; after three failures one
+  "Live updates are paused..." banner with **Refresh**, and a read every 45s. When attempts are refused at once,
+  "paused" appears first.
+
+### Measurements (10.4)
+
+One development PC, local PostgreSQL 18, packaged backend. These are not capacity figures for a hosted service.
+
+Headless Chrome, two accounts: another account's change on screen in about 550ms (money up to 5s); 30 activities
+written at once caused 1 re-read, 40 over 10s caused 5, 20 expenses over 5.5s caused 2 reads of each money resource;
+no requests while idle or after leaving.
+
+Plain Node clients, default limits:
+
+| Open streams | Delivery p50 / p95 | Working set | Heap |
+| ------------ | ------------------ | ----------- | ---- |
+| 0            |                    | 324 MB      | 43 MB |
+| 10           | 29 / 61 ms         | 329 MB      | 45 MB |
+| 50           | 9 / 13 ms          | 364 MB      | 66 MB |
+| 100          | 6 / 10 ms          | 445 MB      | 67 MB |
+| 200          | 6 / 11 ms          | 451 MB      | 68 MB |
+
+- 300 writes at concurrency 20 took about 2s with none failing, and delivery did not fall behind.
+- Idle streams caused no database queries. Each open stream has its own writer thread.
+- 40 clients that never read did not slow 100 healthy ones. Revoked members' streams closed within 41ms (p95).
+- The 201st stream, and an account's 6th, get 429. Shutdown told 150 of 150 streams and exited in 1.1s.
+- After the load: no streams, stream sockets or writer threads left; database connections unchanged at 10; heap 65 MB.
+
+**Known limitations:** five streams vanishing at once can still refuse a request made 200ms later, and the app then
+waits 30s; without new requests a dead client takes up to two heartbeats to find; native streaming and backgrounding
+are unverified on devices (including the similar-payment notice with the keyboard open on a small phone); the
+connection notice shows only on the trip page; tab hiding was simulated; no screen-reader, Firefox or Safari checks.
+
 **Deployment limitations (release blockers, PLAN.md section 15):**
 
 - One backend instance only: events are held in memory. Scaling needs PostgreSQL `LISTEN/NOTIFY` or Redis first.
 - Best effort: nothing guarantees delivery, so clients must resynchronise on reconnect and refresh.
 - The server does not see a logout; a stream lasts until `exp` or the maximum lifetime.
 - Changes made directly in the database are not announced.
-- Not validated on Render or behind any proxy. Check buffering, heartbeats, idle sleep and deploys on the real service.
+- Not validated on Render or behind any reverse proxy (none was available; only a pass-through test proxy was used).
+  Check buffering, heartbeats, idle sleep and deploys on the real service.
   A reverse proxy must not buffer, cache or compress this response and needs a read timeout above the heartbeat.
 
 ## Makefile shortcuts
