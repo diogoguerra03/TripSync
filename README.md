@@ -151,7 +151,7 @@ routing backend; later phases are **proposed and not implemented**:
 | 8     | Collaborative checklists  |
 | 9     | Bookings and reservations |
 | 10    | Real-time collaboration   |
-| 11    | Routing and public transport (11.2 backend provisionally approved) |
+| 11    | Routing and public transport (11.3 UI awaiting approval)  |
 | 12    | Smart travel planning     |
 | 13    | Production and launch     |
 
@@ -415,8 +415,8 @@ Targets (reads under 1 s, writes under 500 ms at p95, no stall of 200 ms) are me
 every payment read the whole ledger under the trip lock (two at once: 866 ms p95 worst case), and long lists mounted
 in one task (up to about 550 ms). Not done: response compression, pagination, a phone.
 
-**Routing and public transport (Phase 11):** the walking and driving backend exists (see "Routes" below). The UI,
-map lines and external navigation links (11.3) and public transport (11.4) are not implemented.
+**Routing and public transport (Phase 11):** walking and driving routes are in the Itinerary tab (see "Routes"
+below). Public transport is only a link to Google Maps; scheduled transport (11.4) is not implemented.
 
 ## Checklists (Phase 8, closed for development)
 
@@ -698,10 +698,12 @@ activity, expense, payment, currency, cover, invite and trip-edit dialogs leave 
   Check buffering, heartbeats, idle sleep and deploys on the real service.
   A reverse proxy must not buffer, cache or compress this response and needs a read timeout above the heartbeat.
 
-## Routes (Phase 11.2, backend only)
+## Routes (Phases 11.2 and 11.3)
 
-Walking and driving between the consecutive activities of one day, calculated only when asked. There is no UI yet
-(11.3). Public transport is not offered (see below). Code in `backend/src/main/java/com/tripsync/routing/`.
+Walking and driving between the consecutive activities of one day, calculated only when asked. Public transport is
+not calculated (see below). Backend code in `backend/src/main/java/com/tripsync/routing/`.
+
+### API (11.2)
 
 `POST /api/v1/trips/{tripId}/routes` (members only; anyone else gets the usual 404):
 
@@ -753,8 +755,8 @@ reset on restart and are **not a spending cap**.
 expired entry stays in memory until the next write), bounded by entries and route points. Identical concurrent questions are asked once. No automatic retries. Only coordinates and mode go
 to Geoapify; keys, coordinates and provider URLs are not logged.
 
-**Client timeout (for 11.3):** a request can take about 17 s, longer than the frontend's 15 s default. Call it with a
-`timeoutMs` of at least 25 s, only on an explicit action, and without automatic retries.
+**Client timeout:** a request can take about 17 s, longer than the frontend's 15 s default. The app waits 30 s, only
+asks on an explicit action, and never retries by itself.
 
 **Attribution:** whatever shows a route must show both `attribution` entries.
 
@@ -768,6 +770,28 @@ routes, so written confirmation is required before release; no live traffic; cov
 routes only; the Java client itself has not been run against the live service. Very long routes are untested (they
 may exceed the 2 MiB response bound, and simplified geometry can stray by more than 1 km). Near a credit limit, a
 leg can be refused because of a credit that is later given back. All earlier release blockers remain.
+
+### In the app (11.3)
+
+In the Itinerary tab, for the selected day: a **Default travel mode** (walking or driving, walking by default),
+**Show routes**, **Update routes** and **Hide**. Each leg between two activity cards is one compact row: estimated
+time and distance, a mode button for that leg, a short schedule warning ("14 min short", "30 min overlap") that opens
+to the full sentence, why a leg has no route, and one button with a menu of Google Maps links (directions in the
+leg's mode, and public transport) built from the stored coordinates. **Reset leg modes** appears only when a leg
+differs. On the web the map draws the calculated day's lines (dashed on foot, solid by car), with a small legend,
+without moving the camera; native has the rows and menus, no map.
+
+- Nothing is calculated except by pressing Show or Update: not on opening, edits, reorder, live updates or focus.
+- A change of order, activities (cancelled ones aside), coordinates or times marks the day out of date: figures,
+  warnings and lines go until updated. Other edits keep them.
+- Results and choices stay in memory only, per account, trip and day, and are dropped with the session or access.
+- 24 hours after they arrived (the server's longest cache), results stay on screen, say so, and **Update routes**
+  becomes active again. Nothing is asked for by itself.
+- A `Retry-After` on a refused request applies to the account; one on refused legs to that day.
+- Code: `frontend/src/api/routes.ts`, `frontend/src/features/itinerary/` (`route*`, `useDayRoutes.ts`,
+  `RouteBar.tsx`, `TravelRow.tsx`) and `frontend/src/features/maps/routeLayers.ts`.
+
+Not verified: iOS and Android devices, other browsers, screen readers, and the live provider through the app.
 
 ## Makefile shortcuts
 
