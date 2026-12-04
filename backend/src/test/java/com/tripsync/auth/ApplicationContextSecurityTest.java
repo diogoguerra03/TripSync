@@ -22,6 +22,7 @@ import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.itinerary.ActivityService;
+import com.tripsync.itinerary.ItineraryStops;
 import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
@@ -84,6 +85,9 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private ActivityService activityService; // needs ActivityRepository (JPA)
+
+    @MockitoBean
+    private ItineraryStops itineraryStops; // needs ActivityRepository (JPA)
 
     @MockitoBean
     private BookingService bookingService; // needs BookingRepository (JPA)
@@ -158,6 +162,8 @@ class ApplicationContextSecurityTest {
         // A boolean on purpose: a failure must not print what it found.
         assertThat(key == null || key.isEmpty()).as("no provider key is visible to tests").isTrue();
         assertThat(context.getBean("placeProvider").getClass().getSimpleName()).isEqualTo("NotConfiguredPlaceProvider");
+        assertThat(context.getBean("routingProvider").getClass().getSimpleName())
+                .isEqualTo("NotConfiguredRoutingProvider");
     }
 
     @Test

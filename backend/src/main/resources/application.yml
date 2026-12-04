@@ -68,9 +68,30 @@ tripsync:
     # instances allow N times as much, and they are not a spending cap. Daily = any 24 hours (sliding).
     per-user-per-minute: 30  # allowed 1..300
     per-user-per-day: 200    # allowed 1..100000
-    global-per-second: 4     # allowed 1..100 (the provider's free plan allows 5)
-    global-concurrent: 4     # allowed 1..100
-    daily-budget: 2500       # allowed 1..100000 (the provider's free plan gives 3000 credits a day)
+    global-per-second: 4     # allowed 1..100 (the provider's free plan allows 5); SHARED with routing
+    global-concurrent: 4     # allowed 1..100; SHARED with routing
+    daily-budget: 1500       # allowed 1..100000; search's share of the key's daily credits (see tripsync.routing)
+
+  routing:
+    # Geoapify walking and driving routes (backend only), with the same key as place search. Blank disables routing
+    # (503 routing_unavailable). In memory and PER INSTANCE like the limits above: not a spending cap.
+    api-key: ${tripsync.places.api-key:}
+    connect-timeout: 2s          # allowed 100ms..10s
+    request-timeout: 5s          # one provider call, response body included; allowed 100ms..10s
+    request-deadline: 12s        # one API request stops starting provider calls after this; allowed 1s..30s
+    max-response-bytes: 2097152  # allowed 1024..8388608
+    per-user-requests-per-minute: 20  # route requests, cached or not; allowed 1..300
+    per-user-credits-per-minute: 40   # allowed 1..1000
+    per-user-credits-per-day: 200     # allowed 1..100000
+    daily-budget: 1200           # routing's share of the key's daily credits; allowed 1..100000
+    plan-daily-credits: 3000     # what the provider's plan gives a day (free plan)
+    reserve-credits: 300         # left unallocated; startup fails if search + routing + reserve exceed the plan
+    concurrent-requests: 8       # route requests being calculated at once; allowed 1..100
+    cache-ttl: 24h               # allowed 1s..24h
+    cache-max-entries: 2000      # allowed 1..100000
+    cache-max-points: 400000     # route points kept in memory; allowed 500..5000000
+    max-walk-meters: 30000       # straight-line distance beyond which no walking route is asked for
+    max-drive-meters: 1500000    # the same for driving
 
   unsplash:
     # Trip cover photographs (backend only; env UNSPLASH_ACCESS_KEY, the Access Key; no Secret Key or OAuth). Blank, or

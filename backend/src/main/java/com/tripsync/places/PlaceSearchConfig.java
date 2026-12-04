@@ -1,5 +1,6 @@
 package com.tripsync.places;
 
+import com.tripsync.common.GeoapifyGate;
 import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,8 +28,15 @@ public class PlaceSearchConfig {
         return new GeoapifyPlaceProvider(properties);
     }
 
+    /** The per-second and concurrency limits of the key, shared with routing. */
     @Bean
-    PlaceSearchThrottle placeSearchThrottle(PlaceSearchProperties properties) {
-        return new PlaceSearchThrottle(properties, Clock.systemUTC());
+    GeoapifyGate geoapifyGate(PlaceSearchProperties properties) {
+        properties.validate();
+        return new GeoapifyGate(Clock.systemUTC(), properties.globalPerSecond(), properties.globalConcurrent());
+    }
+
+    @Bean
+    PlaceSearchThrottle placeSearchThrottle(PlaceSearchProperties properties, GeoapifyGate gate) {
+        return new PlaceSearchThrottle(properties, Clock.systemUTC(), gate);
     }
 }

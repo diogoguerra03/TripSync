@@ -1,5 +1,6 @@
 package com.tripsync.places;
 
+import com.tripsync.common.GeoapifyGate;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -18,8 +19,8 @@ import org.slf4j.LoggerFactory;
  *   <li>per user per minute or per day: 429 {@code place_search_throttled};</li>
  *   <li>daily budget of everyone: 503 {@code place_search_quota_exhausted}.</li>
  * </ul>
- * Only then the passing ones, 503 {@code place_search_busy}: everyone per second, and requests in flight. Nothing
- * waits or queues.
+ * Only then the passing ones, 503 {@code place_search_busy}: everyone per second, and requests in flight, both of
+ * which are the {@link GeoapifyGate} shared with routing. Nothing waits or queues.
  * "Per day" is any 24 hours (a sliding window), not a calendar day: the provider does not say when its daily quota
  * resets, and a sliding window stays within it whenever that is.
  *
@@ -42,6 +43,11 @@ final class PlaceSearchThrottle {
     /** One request in flight, until closed; closing is idempotent. */
     final class Permit implements AutoCloseable {
         private final AtomicBoolean open = new AtomicBoolean(true);
+        private final GeoapifyGate.Slot slot;
+
+        private Permit(GeoapifyGate.Slot slot) {
+            this.slot = slot;
+        }
 
         @Override
         public void close() {
@@ -49,6 +55,7 @@ final class PlaceSearchThrottle {
                 synchronized (lock) {
                     inFlight--;
                 }
+                slot.close();
             }
         }
     }
@@ -56,20 +63,23 @@ final class PlaceSearchThrottle {
     private final Clock clock;
     private final int perUserPerMinute;
     private final int perUserPerDay;
-    private final int perSecond;
-    private final int maxConcurrent;
+    private final GeoapifyGate gate;
     private final int dailyBudget;
     private final ArrayDeque<Admission> lastDay = new ArrayDeque<>();
     private final Object lock = new Object();
     private int inFlight;
     private int reported;
 
+    /** With a gate of its own, for use without routing. */
     PlaceSearchThrottle(PlaceSearchProperties properties, Clock clock) {
+        this(properties, clock, new GeoapifyGate(clock, properties.globalPerSecond(), properties.globalConcurrent()));
+    }
+
+    PlaceSearchThrottle(PlaceSearchProperties properties, Clock clock, GeoapifyGate gate) {
+        this.gate = gate;
         this.clock = clock;
         this.perUserPerMinute = properties.perUserPerMinute();
         this.perUserPerDay = properties.perUserPerDay();
-        this.perSecond = properties.globalPerSecond();
-        this.maxConcurrent = properties.globalConcurrent();
         this.dailyBudget = properties.dailyBudget();
     }
 
@@ -97,15 +107,11 @@ final class PlaceSearchThrottle {
             reported = Math.min(reported, threshold());
             int mineMinute = 0;
             int mineDay = 0;
-            int everyoneSecond = 0;
             long oldestMineMinute = now;
             long oldestMineDay = now;
             long oldest = now;
             for (Admission admission : lastDay) {
                 oldest = Math.min(oldest, admission.at());
-                if (admission.at() > now - SECOND) {
-                    everyoneSecond++;
-                }
                 if (admission.user().equals(user)) {
                     mineDay++;
                     oldestMineDay = Math.min(oldestMineDay, admission.at());
@@ -125,13 +131,14 @@ final class PlaceSearchThrottle {
             if (mineWait > 0) {
                 throw PlaceSearchException.throttled(mineWait);
             }
-            if (everyoneSecond >= perSecond || inFlight >= maxConcurrent) {
+            GeoapifyGate.Slot slot = gate.tryAcquire(0);
+            if (slot == null) {
                 throw PlaceSearchException.busy(1);
             }
             lastDay.addLast(new Admission(now, user));
             inFlight++;
             reportBudget();
-            return new Permit();
+            return new Permit(slot);
         }
     }
 
