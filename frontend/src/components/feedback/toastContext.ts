@@ -1,9 +1,12 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 
 import type { ToastItem } from './toastState';
-import type { ToastApi } from './toastTypes';
+import type { ToastApi, ToastShortcutOptions, ToastVariant } from './toastTypes';
 
 export const ToastContext = createContext<ToastApi | null>(null);
+
+/** What the toasts shown from within are about (a trip), see `ToastOptions.scope`. */
+export const ToastScopeContext = createContext<string | undefined>(undefined);
 
 /** What the viewports need; not part of the public API. */
 export type ToastInternal = {
@@ -35,5 +38,19 @@ export const ToastInternalContext = createContext<ToastInternal | null>(null);
 export function useToast(): ToastApi {
   const api = useContext(ToastContext);
   if (!api) throw new Error('useToast must be used within a ToastProvider');
-  return api;
+  const scope = useContext(ToastScopeContext);
+  return useMemo(() => (scope === undefined ? api : scoped(api, scope)), [api, scope]);
+}
+
+function scoped(api: ToastApi, scope: string): ToastApi {
+  const shortcut = (variant: ToastVariant) => (title: string, options?: ToastShortcutOptions) =>
+    api.show({ scope, ...options, title, variant });
+  return {
+    ...api,
+    show: (options) => api.show({ scope, ...options }),
+    success: shortcut('success'),
+    error: shortcut('error'),
+    warning: shortcut('warning'),
+    info: shortcut('info'),
+  };
 }

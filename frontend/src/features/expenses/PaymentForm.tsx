@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
@@ -19,7 +19,7 @@ import { DateField, DatePickerPanel, MAX_DATE, MIN_DATE } from '@/features/trips
 import { formatIsoParts, normalizeDateText, todayParts } from '@/features/trips/dates';
 import { formatShortDate } from '@/features/trips/format';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
-import { colors, radii, spacing } from '@/theme';
+import { colors, radii, spacing, useLayout } from '@/theme';
 
 import { newClientKey } from './clientKey';
 import type { PendingCreation } from './financeCache';
@@ -53,6 +53,24 @@ import {
 import { UncheckedNotice } from './UncheckedNotice';
 import { useFinanceWrites } from './useFinanceWrites';
 import { useMarkers } from './useMarkers';
+
+export const CONFIRM_SECOND_LABEL = 'It is a second payment';
+/** How long a confirming button that has just appeared or changed ignores presses. */
+export const SETTLE_MS = 800;
+/** Below this window height the notice would leave the footer no room: it goes in the body. */
+const SHORT_SCREEN = 560;
+export const SHORT_SCREEN_HINT = 'A similar payment was just recorded. Scroll up to confirm it.';
+
+/** What is being recorded, and which similar payments have been put before the user for it. */
+type Seen = { intent: string; ids: string[] };
+
+const intentOf = (from: string, to: string, amountMinor: number | null, date: string) =>
+  JSON.stringify([from, to, amountMinor, date]);
+
+const sentAs = (input: PendingCreation<'settlement'>['input']): Seen => ({
+  intent: intentOf(input.fromParticipantId, input.toParticipantId, input.amountMinor, input.date),
+  ids: input.confirmedSimilarIds ?? [],
+});
 
 const DISCARD = {
   title: 'Discard this payment record?',
@@ -212,7 +230,7 @@ export function PaymentForm({
   const away = lost || writeLost;
   const notYours =
     Boolean(values.from && values.to) && !mayRecord(isOwner, me, values.from, values.to);
-  const blocked = currencyMoved || away || notYours || unchecked;
+  const unconfirmable = currencyMoved || away || notYours || unchecked;
 
   const complete =
     !locked &&
@@ -236,11 +254,75 @@ export function PaymentForm({
       )
     : [];
 
-  const similarWarning = similar.length ? (
-    <Warning
-      message={`A payment of ${show(similar[0].amountMinor)} from ${names(values.from)} to ${names(values.to)} is already recorded on ${similar
+  // "Record anyway" confirms what was there to be read when it was pressed. A similar payment that
+  // arrives by itself, with nothing here changed, is confirmed separately first: otherwise a press
+  // already on its way to "Record payment" would confirm what nobody has read.
+  const intent = complete
+    ? intentOf(values.from, values.to, amountMinor, normalizeDateText(values.date))
+    : '';
+  // A submission under way or unsettled has confirmed what it carried, nothing that came since.
+  const [seen, setSeen] = useState<Seen>(() =>
+    pending ? sentAs(pending.input) : { intent, ids: similar.map((s) => s.id) },
+  );
+  if (pending === null && !saving && seen.intent !== intent) {
+    setSeen({ intent, ids: similar.map((s) => s.id) });
+  }
+  const arrived =
+    !locked &&
+    !busy &&
+    !done &&
+    seen.intent === intent &&
+    similar.some((s) => !seen.ids.includes(s.id));
+
+  // The notice and its button appear by themselves, and the dialog moves as they come and go: a
+  // press already on its way must neither confirm what has not been read nor record right after.
+  const arrivedKey = arrived ? JSON.stringify(similar.map((s) => s.id)) : '';
+  const [readable, setReadable] = useState('');
+  useEffect(() => {
+    if (!arrivedKey) return;
+    const timer = setTimeout(() => setReadable(arrivedKey), SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+      setReadable('');
+    };
+  }, [arrivedKey]);
+  const [justConfirmed, setJustConfirmed] = useState(false);
+  useEffect(() => {
+    if (!justConfirmed) return;
+    const timer = setTimeout(() => setJustConfirmed(false), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [justConfirmed]);
+  const primary = useRef<ComponentRef<typeof View>>(null);
+  const shortScreen = useLayout().windowHeight < SHORT_SCREEN;
+
+  function confirmSecond() {
+    if (readable !== arrivedKey) return;
+    setSeen({ intent, ids: similar.map((s) => s.id) });
+    setJustConfirmed(true);
+    // This button goes away: the focus stays in the dialog, beside what comes next.
+    primary.current?.focus?.();
+  }
+
+  const similarText = similar.length
+    ? `A payment of ${show(similar[0].amountMinor)} from ${names(values.from)} to ${names(values.to)} is already recorded on ${similar
         .map((s) => formatShortDate(s.date) ?? s.date)
-        .join(', ')}. Record it again only if the money was paid twice.`}
+        .join(', ')}. Record it again only if the money was paid twice.`
+    : '';
+  const similarWarning = similarText && !arrived ? <Warning message={similarText} /> : null;
+  const arrivedNotice = arrived ? (
+    <Banner
+      tone="warning"
+      compact
+      announce
+      message={similarText}
+      action={
+        <Button
+          label={CONFIRM_SECOND_LABEL}
+          variant="secondary"
+          onPress={confirmSecond}
+          inactive={readable !== arrivedKey}
+        />
+      }
     />
   ) : null;
   /** The server saw one this form had not: it is shown beside what the server said. */
@@ -250,6 +332,9 @@ export function PaymentForm({
     id === summary.me.participantId
       ? balanceText(balance, money.currency, money.digits, 'you')
       : `${names(id)}: ${balanceText(balance, money.currency, money.digits, 'they')}`;
+
+  /** `arrived` is worked out above, from what is shown. */
+  const blocked = unconfirmable || arrived || justConfirmed;
 
   function finish(message: string, tone: 'success' | 'info' = 'success') {
     setDone(true);
@@ -266,6 +351,7 @@ export function PaymentForm({
   async function record(input: PendingCreation<'settlement'>['input']) {
     if (running.current) return;
     running.current = true;
+    setSeen(sentAs(input));
     setNotice(null);
     setSaving(true);
     setGuardSaving(true);
@@ -358,25 +444,40 @@ export function PaymentForm({
       closeDisabled={saving}
       dismissOnBackdrop={false}
       footer={
-        <FormActions
-          cancel={
-            <Button
-              label={locked ? 'Close' : 'Cancel'}
-              variant="secondary"
-              onPress={close}
-              inactive={saving}
-            />
-          }
-          primary={
-            <Button
-              label={locked ? 'Send again' : similar.length ? 'Record anyway' : 'Record payment'}
-              onPress={submit}
-              loading={busy}
-              // Not `disabled`: the focus may be on it when it stops being usable.
-              inactive={!locked && blocked}
-            />
-          }
-        />
+        <View style={styles.form}>
+          {/* Beside the buttons, so that why "Record payment" stopped working can be seen. */}
+          {!shortScreen ? (
+            arrivedNotice
+          ) : arrived ? (
+            <Text variant="caption">{SHORT_SCREEN_HINT}</Text>
+          ) : null}
+          <FormActions
+            cancel={
+              <Button
+                label={locked ? 'Close' : 'Cancel'}
+                variant="secondary"
+                onPress={close}
+                inactive={saving}
+              />
+            }
+            primary={
+              <Button
+                ref={primary}
+                label={
+                  locked
+                    ? 'Send again'
+                    : similar.length && !arrived
+                      ? 'Record anyway'
+                      : 'Record payment'
+                }
+                onPress={submit}
+                loading={busy}
+                // Not `disabled`: the focus may be on it when it stops being usable.
+                inactive={!locked && blocked}
+              />
+            }
+          />
+        </View>
       }
     >
       <View style={styles.form}>
@@ -394,6 +495,7 @@ export function PaymentForm({
         {notice && (!locked || notice === CANCEL_FULL_MESSAGE) ? (
           <Banner tone="error" message={notice} />
         ) : null}
+        {shortScreen ? arrivedNotice : null}
         {refusedAsSimilar && !locked ? similarWarning : null}
         {limited && !locked ? (
           <Banner

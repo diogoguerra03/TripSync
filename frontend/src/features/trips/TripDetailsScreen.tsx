@@ -40,6 +40,7 @@ import { ItinerarySection } from '@/features/itinerary/ItinerarySection';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
 import { mapSupported } from '@/features/maps/TripMap';
 import { MembersSection } from '@/features/members/MembersSection';
+import { LiveNotice } from '@/features/realtime/LiveNotice';
 import {
   describeLeaveError,
   LEAVE_CANCEL_LABEL,
@@ -322,7 +323,12 @@ function TripDetailsPage({
     safely(() => {
       toast.dismiss(checkToastId);
       if (kind === 'deleted') {
-        toast.success('Trip deleted', { description: trip?.name, id: `trip-deleted:${id}` });
+        // The user's own action: not one of the trip's messages that a lost access takes away.
+        toast.success('Trip deleted', {
+          description: trip?.name,
+          id: `trip-deleted:${id}`,
+          scope: undefined,
+        });
       } else {
         toast.info('Trip no longer accessible', {
           description: TRIP_INACCESSIBLE_MESSAGE,
@@ -408,7 +414,11 @@ function TripDetailsPage({
       case 'unavailable':
         safely(() => {
           if (outcome.kind === 'left') {
-            toast.success(LEFT_MESSAGE, { description: trip.name, id: `trip-left:${id}` });
+            toast.success(LEFT_MESSAGE, {
+              description: trip.name,
+              id: `trip-left:${id}`,
+              scope: undefined,
+            });
           } else {
             toast.info('Trip no longer accessible', {
               description: TRIP_INACCESSIBLE_MESSAGE,
@@ -526,6 +536,7 @@ function TripDetailsPage({
     );
     body = (
       <>
+        <LiveNotice />
         {result.isRefreshing ? <Banner tone="info" message="Refreshing this trip..." /> : null}
         {checkingMoney ? <Banner tone="info" message="Checking balances..." /> : null}
         {result.refreshFailed ? (

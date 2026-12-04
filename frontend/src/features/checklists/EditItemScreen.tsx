@@ -22,6 +22,7 @@ import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { memberName } from '@/features/members/memberName';
 import { useMembers } from '@/features/members/useMembers';
+import { deletedWhileEditing } from '@/features/realtime/messages';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { normalizeLine } from '@/features/trips/validation';
 import { spacing } from '@/theme';
@@ -99,8 +100,12 @@ function EditItemForm({
     };
   }, []);
 
-  // Changed on the server meanwhile: untouched fields follow, what was typed or chosen stays.
-  if (!saving && !done && latest && latest.version > base.version) {
+  /** The user asked for the newer version, or a refusal calls for it. */
+  const [follow, setFollow] = useState(false);
+  const newer = latest !== undefined && latest.version > base.version;
+  // A newer version is only taken when asked for: untouched fields follow, what was typed stays.
+  if (!saving && !done && follow && latest && newer) {
+    setFollow(false);
     const now = valuesOf(latest);
     const typed = values.title !== base.title || values.assignee !== base.assignee;
     setValues({
@@ -195,9 +200,13 @@ function EditItemForm({
         ?.find((l) => l.id === listId)
         ?.items.find((i) => i.id === first.id);
       if (now && matches(now)) finish(title);
-      else setNotice(SAVE_UNCERTAIN);
+      else {
+        // Only when theirs is known to be newer: a flag left set would take a later change unasked.
+        if (now && now.version > base.version) setFollow(true);
+        setNotice(SAVE_UNCERTAIN);
+      }
     } else if (outcome.kind === 'unavailable') onLost();
-    else if (outcome.kind === 'failed' && rebases(outcome.latest)) return;
+    else if (outcome.kind === 'failed' && rebases(outcome.latest)) setFollow(true);
     else if (outcome.kind === 'failed' || outcome.kind === 'missing') {
       setNotice(describeChecklistError(outcome.error));
     }
@@ -233,8 +242,19 @@ function EditItemForm({
     >
       <View style={styles.body}>
         {notice ? <Banner tone="error" message={notice} /> : null}
-        {gone ? <Banner tone="error" message="This item was deleted." /> : null}
+        {gone ? <Banner tone="error" message={deletedWhileEditing('item')} /> : null}
         {changed ? <Banner tone="info" message={CHANGED_MESSAGE} announce /> : null}
+        {newer && !follow && !saving && !done && !gone ? (
+          <Banner
+            tone="warning"
+            message="Someone else changed this item."
+            compact
+            announce
+            action={
+              <Button label="Show changes" variant="secondary" onPress={() => setFollow(true)} />
+            }
+          />
+        ) : null}
         {assigneeGone ? <Banner tone="info" message={ASSIGNEE_GONE_MESSAGE} announce /> : null}
         <TextField
           label="Item"

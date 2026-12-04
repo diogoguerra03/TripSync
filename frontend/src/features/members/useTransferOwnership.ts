@@ -9,6 +9,7 @@ import { refreshBookings } from '@/features/bookings/bookingCache';
 import { refreshChecklists } from '@/features/checklists/checklistCache';
 import { refreshFinance } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { holdUpdates } from '@/features/realtime/localWrites';
 import { isTripOwner } from '@/features/trips/mapTrip';
 import { putTrip } from '@/features/trips/tripCache';
 import { tripKeys } from '@/features/trips/useTrips';
@@ -101,6 +102,8 @@ export function useTransferOwnership(tripId: string) {
       if (started.current === owner || currentUser.current !== owner) return { kind: 'ignored' };
       started.current = owner;
       setRunning({ owner, memberId });
+      // Remote changes wait until this write is settled.
+      const release = holdUpdates(queryClient, owner, tripId, ['trip', 'members']);
       // `exact`: the member list's key is also the prefix of the owner-only invitation lists,
       // which a former owner must not ask for.
       const cancelReads = () =>
@@ -171,6 +174,7 @@ export function useTransferOwnership(tripId: string) {
         }
         readAgain();
       } finally {
+        release();
         if (started.current === owner) started.current = null;
         setRunning((now) => (now?.owner === owner ? null : now));
       }

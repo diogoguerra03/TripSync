@@ -58,12 +58,14 @@ export function AlertProvider({ children }: { children: ReactNode }) {
 
   const { generation, dialogs } = state;
   const pending = useRef(new Map<number, PendingRequest>());
+  const scopes = useRef(new Map<number, string>());
   const nextKey = useRef(0);
   // What a request is checked against: the generation that has been committed.
   const liveGeneration = useRef(generation);
   const wrapper = useRef<ComponentRef<typeof View>>(null);
 
   const settle = useCallback((key: number, confirmed: boolean) => {
+    scopes.current.delete(key);
     settleRequest(pending.current, dispatch, key, confirmed);
   }, []);
   const remove = useCallback((key: number) => dispatch({ type: 'remove', key }), []);
@@ -97,6 +99,7 @@ export function AlertProvider({ children }: { children: ReactNode }) {
         }
         const key = ++nextKey.current;
         pending.current.set(key, { generation, resolve });
+        if (options.scope !== undefined) scopes.current.set(key, options.scope);
         dispatch({
           type: 'open',
           generation,
@@ -108,8 +111,12 @@ export function AlertProvider({ children }: { children: ReactNode }) {
         await open('alert', options);
       },
       confirm: (options) => open('confirm', options),
+      dismissScope: (scope) =>
+        [...pending.current.keys()]
+          .filter((key) => scopes.current.get(key) === scope)
+          .forEach((key) => settle(key, false)),
     };
-  }, [generation]);
+  }, [generation, settle]);
 
   // Dialogs that are still answerable; the ones that are only fading out do not count.
   const live = dialogs.filter((d) => !d.closing);

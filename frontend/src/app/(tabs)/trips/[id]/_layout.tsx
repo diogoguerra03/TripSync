@@ -1,10 +1,23 @@
-import { Stack } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+
+import { TripRealtime } from '@/features/realtime/TripRealtime';
 
 // The details page is the screen under the Edit dialog. Opening /trips/{id}/edit directly (reload,
 // deep link) therefore starts with the details below the dialog, and closing it has somewhere to go.
 export const unstable_settings = { anchor: 'index' };
 
 export default function TripLayout() {
+  const params = useLocalSearchParams<{ id: string }>();
+  const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  return (
+    // Live updates for every page and dialog of the trip.
+    <TripRealtime tripId={id ?? ''}>
+      <TripPages />
+    </TripRealtime>
+  );
+}
+
+function TripPages() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />

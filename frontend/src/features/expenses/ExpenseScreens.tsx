@@ -122,18 +122,20 @@ function EditExpense({ tripId, expenseId }: { tripId: string; expenseId: string 
   const current = finance.data?.expenses.find((e) => e.id === expenseId);
   const [shown, setShown] = useState<ExpenseDto | undefined>();
   if (!shown && current && finance.verified) setShown(current);
-  // Prepared only when somebody on the trip has no identity yet.
-  const needed = Boolean(
-    data?.summary.participants.some((p) => p.currentMember && p.participantId === null),
-  );
-  const prepare = usePrepare(tripId, focused && needed);
+  // Prepared only when somebody on the trip has no identity yet, as first read: somebody joining
+  // while the dialog is open must not send a request on their own.
+  const [needed, setNeeded] = useState<boolean>();
+  if (needed === undefined && data && finance.verified) {
+    setNeeded(data.summary.participants.some((p) => p.currentMember && p.participantId === null));
+  }
+  const prepare = usePrepare(tripId, focused && needed === true);
   const lost = finance.unavailable || prepare.unavailable;
   const members: PreparedMemberDto[] | null | undefined =
     prepare.prepared?.kind === 'ready'
       ? prepare.prepared.members
       : prepare.prepared?.kind === 'limit'
         ? null
-        : data && !needed
+        : data && needed === false
           ? []
           : undefined;
   const [ready, setReady] = useState<{ members: PreparedMemberDto[] | null } | null>(null);

@@ -722,7 +722,7 @@ describe('a linked activity that was deleted', () => {
     await inDialog('Save');
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Provider (optional)').props.value).toBe('Typed provider');
-    expect(dialog().getByText(/Someone else changed this booking/)).toBeTruthy();
+    expect(dialog().getByText(/Someone else changed this booking\. What you had/)).toBeTruthy();
     expect(dialog().getByText('No activity linked')).toBeTruthy();
   });
 });
@@ -1043,7 +1043,7 @@ describe('editing a booking', () => {
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Title').props.value).toBe('My title');
     expect(screen.getByLabelText('Provider (optional)').props.value).toBe('Their provider');
-    expect(dialog().getByText(/Someone else changed this booking/)).toBeTruthy();
+    expect(dialog().getByText(/Someone else changed this booking\. What you had/)).toBeTruthy();
     // Nothing is saved until it is asked for again, and then on the new version.
     await inDialog('Save');
     expect(updateMock).toHaveBeenCalledTimes(2);
@@ -1051,14 +1051,35 @@ describe('editing a booking', () => {
     noDialog();
   });
 
-  it('follows a change by someone else that arrives while open, when nothing was typed', async () => {
+  it('offers a change by someone else that arrives while open, and takes it when asked', async () => {
     await edit();
     server.touch('b-flight', { provider: 'Newer' });
     await act(async () => {
       await client.invalidateQueries({ queryKey: bookingKeys.trip('user-1', 't1') });
     });
     await flush();
+    expect(screen.getByLabelText('Provider (optional)').props.value).not.toBe('Newer');
+    expect(dialog().getByText('Someone else changed this booking.')).toBeTruthy();
+    await inDialog('Show changes');
     expect(screen.getByLabelText('Provider (optional)').props.value).toBe('Newer');
+    expect(dialog().queryByText('Someone else changed this booking.')).toBeNull();
+  });
+
+  it('saves against the version it was opened with until the newer one is taken', async () => {
+    await edit();
+    await type('Title', 'Mine');
+    server.touch('b-flight', { provider: 'Newer' });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: bookingKeys.trip('user-1', 't1') });
+    });
+    await flush();
+    await inDialog('Save');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock.mock.calls[0][2]).toEqual({ title: 'Mine', version: 0 });
+    // The refusal takes theirs, keeps what was typed and sends nothing by itself.
+    expect(screen.getByLabelText('Title').props.value).toBe('Mine');
+    expect(screen.getByLabelText('Provider (optional)').props.value).toBe('Newer');
+    expect(updateMock).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the dialog and drops the booking when it was deleted meanwhile (404)', async () => {
@@ -1713,7 +1734,11 @@ describe('a booking deleted by someone else', () => {
       await client.invalidateQueries({ queryKey: bookingKeys.trip('user-1', 't1') });
     });
     await flush();
-    expect(dialog().getByText('This booking was deleted.')).toBeTruthy();
+    expect(
+      dialog().getByText(
+        'This booking was deleted, so these changes cannot be saved. Your text is still here to copy.',
+      ),
+    ).toBeTruthy();
     await inDialog('Save');
     expect(updateMock).not.toHaveBeenCalled();
   });

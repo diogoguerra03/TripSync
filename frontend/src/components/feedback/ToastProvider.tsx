@@ -42,6 +42,7 @@ function makeApi(dispatch: Dispatch<ToastAction>, generation: number): ToastApi 
         variant: options.variant,
         duration: persistent ? null : (options.duration ?? DEFAULT_DURATION[options.variant]),
         createdAt: Date.now(),
+        scope: options.scope,
       },
     });
     return id;
@@ -56,6 +57,8 @@ function makeApi(dispatch: Dispatch<ToastAction>, generation: number): ToastApi 
     info: shortcut('info'),
     dismiss: (id) => dispatch({ type: 'dismiss', generation, id }),
     dismissAll: () => dispatch({ type: 'dismissAll', generation }),
+    revoke: (scope) => dispatch({ type: 'revoke', generation, scope, now: Date.now() }),
+    restore: (scope) => dispatch({ type: 'restore', generation, scope }),
   };
 }
 
@@ -87,7 +90,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   if (state.sessionKey !== sessionKey) dispatch({ type: 'session', key: sessionKey });
 
   const { generation } = state;
-  const api = useMemo(() => makeApi(dispatch, generation), [generation]);
 
   // The app in the background pauses every clock.
   useEffect(() => {
@@ -143,6 +145,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // and StrictMode's second effect run are not read out again; the same id shown again after it
   // left is.)
   const { texts: liveTexts, announce, reset } = useLiveAnnouncer();
+  const api = useMemo(() => {
+    const made = makeApi(dispatch, generation);
+    return {
+      ...made,
+      // What is still waiting to be read out may name what was lost.
+      revoke: (scope: string) => {
+        reset();
+        made.revoke(scope);
+      },
+    };
+  }, [generation, reset]);
   const announced = useRef(new Map<string, string>());
   const seenGeneration = useRef(generation);
   useEffect(() => {

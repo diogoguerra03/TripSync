@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client';
 import { getTrip, type TripDto } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { memberKeys } from '@/features/members/memberKeys';
+import { holdUpdates } from '@/features/realtime/localWrites';
 import { dropFromList, putTrip } from '@/features/trips/tripCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
@@ -66,7 +67,7 @@ export function useCoverWrites(tripId: string) {
   }
 
   /** One read of the trip as it is now. */
-  async function check(intent: CoverIntent): Promise<CoverOutcome> {
+  async function checkNow(intent: CoverIntent): Promise<CoverOutcome> {
     const owner = userId;
     if (owner === null) return { kind: 'unconfirmed' };
     try {
@@ -79,7 +80,7 @@ export function useCoverWrites(tripId: string) {
     }
   }
 
-  async function send(intent: CoverIntent): Promise<CoverOutcome> {
+  async function sendNow(intent: CoverIntent): Promise<CoverOutcome> {
     const owner = userId;
     if (owner === null) {
       return {
@@ -107,8 +108,20 @@ export function useCoverWrites(tripId: string) {
     const queryKey = tripKeys.all(owner);
     await queryClient.cancelQueries({ queryKey });
     await queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
-    return check(intent);
+    return checkNow(intent);
   }
+
+  /** Remote changes of the trip wait until the write, and its read, are settled. */
+  async function held(work: () => Promise<CoverOutcome>): Promise<CoverOutcome> {
+    const release = holdUpdates(queryClient, userId, tripId, ['trip']);
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+  const send = (intent: CoverIntent) => held(() => sendNow(intent));
+  const check = (intent: CoverIntent) => held(() => checkNow(intent));
 
   /** For another request that learnt the trip, or the ownership, is gone. */
   function noteLost() {

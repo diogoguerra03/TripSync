@@ -8,6 +8,7 @@ import { refreshBookings } from '@/features/bookings/bookingCache';
 import { refreshChecklists } from '@/features/checklists/checklistCache';
 import { refreshFinance } from '@/features/expenses/financeCache';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { holdUpdates } from '@/features/realtime/localWrites';
 import { tripKeys } from '@/features/trips/useTrips';
 
 import { reactToAccessError } from './collaborationCache';
@@ -55,6 +56,8 @@ export function useRemoveMember(tripId: string) {
       if (started.current === owner || currentUser.current !== owner) return { kind: 'ignored' };
       started.current = owner;
       setRunning({ owner, memberId });
+      // Remote changes wait until this write is settled.
+      const release = holdUpdates(queryClient, owner, tripId, ['trip', 'members']);
       /** The member list (and with it the invitations), the trip and its member count. */
       const readAgain = () => {
         void queryClient.invalidateQueries({ queryKey: memberKeys.list(owner, tripId) });
@@ -87,6 +90,7 @@ export function useRemoveMember(tripId: string) {
         }
         readAgain();
       } finally {
+        release();
         if (started.current === owner) started.current = null;
         setRunning((now) => (now?.owner === owner ? null : now));
       }

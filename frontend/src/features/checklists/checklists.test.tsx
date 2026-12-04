@@ -741,7 +741,11 @@ describe('renaming', () => {
     server.remove('user-1', 'a');
     await fireEvent.changeText(field(), 'Luggage');
     await inDialog('Save');
-    expect(dialog().getByText('This checklist was deleted.')).toBeTruthy();
+    expect(
+      dialog().getByText(
+        'This checklist was deleted, so these changes cannot be saved. Your text is still here to copy.',
+      ),
+    ).toBeTruthy();
   });
 });
 
@@ -792,7 +796,7 @@ describe('editing an item', () => {
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(field().props.value).toBe('Passports');
     expect(chosen('Bruno')).toBe(true);
-    expect(dialog().getByText(/Someone else changed this item/)).toBeTruthy();
+    expect(dialog().getByText(/Someone else changed this item\. What you had/)).toBeTruthy();
 
     await inDialog('Save');
     // The other person's assignment is not sent back, so it cannot be undone by this save.

@@ -15,6 +15,8 @@ export type AlertOptions = {
   defaultFocus?: 'confirm' | 'cancel';
   /** Whether Escape, a press on the backdrop and the Android Back button close it. Default true. */
   dismissible?: boolean;
+  /** What is being asked about, as `ToastOptions.scope`; `useAlert` fills it in. */
+  scope?: string;
 };
 
 export type AlertApi = {
@@ -26,6 +28,8 @@ export type AlertApi = {
    * provider unmounted).
    */
   confirm: (options: AlertOptions) => Promise<boolean>;
+  /** Closes the open dialogs of a scope, answered "no": what was asked about is not there. */
+  dismissScope: (scope: string) => void;
 };
 
 /** Dialogs that can be open at once, one on top of the other. A request beyond it resolves false. */

@@ -763,6 +763,9 @@ describe('edit', () => {
     await act(async () => {
       await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
     });
+    expect(await screen.findByText('Someone else changed this activity.')).toBeTruthy();
+    expect(screen.queryByText('Title is now "Their title".')).toBeNull();
+    await press('Show changes');
     expect(await screen.findByText('Title is now "Their title".')).toBeTruthy();
     expect(screen.getByLabelText('Title').props.value).toBe('My title');
     expect(updateMock).not.toHaveBeenCalled();
@@ -779,6 +782,8 @@ describe('edit', () => {
     await act(async () => {
       await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
     });
+    expect(await screen.findByText('Someone else changed this activity.')).toBeTruthy();
+    await press('Show changes');
     expect(await screen.findByText('Date is now Unscheduled.')).toBeTruthy();
     expect(screen.getByLabelText('Date').props.value).toBe('2099-03-12');
     expect(screen.getByLabelText('Start time (optional)').props.value).toBe('21:00');
@@ -799,6 +804,8 @@ describe('edit', () => {
     await act(async () => {
       await client.refetchQueries({ queryKey: itineraryKeys.trip('user-1', 't1') });
     });
+    expect(await screen.findByText('Someone else changed this activity.')).toBeTruthy();
+    await press('Show changes');
     expect(await screen.findByText(`Description is now "${'y'.repeat(80)}…".`)).toBeTruthy();
   });
 

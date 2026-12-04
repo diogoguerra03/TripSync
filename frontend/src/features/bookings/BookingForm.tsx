@@ -23,6 +23,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { itineraryKeys } from '@/features/itinerary/itineraryCache';
 import { useActivities } from '@/features/itinerary/useActivities';
 import { normalizeTimeText, sanitizeTimeInput } from '@/features/itinerary/validation';
+import { deletedWhileEditing } from '@/features/realtime/messages';
 import { DateField, DatePickerPanel } from '@/features/trips/DateField';
 import { normalizeDateText } from '@/features/trips/dates';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
@@ -151,16 +152,23 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
   const activities = useActivities(tripId, { enabled: focused && wantsLists.activity });
   const expenses = useExpenseOptions(tripId, { enabled: focused && wantsLists.expense });
 
-  // Changed on the server meanwhile: untouched fields follow, what was typed or chosen stays. The
-  // deleting of a linked expense changes no version, so the link is followed on its own too.
-  if (editing && !saving && !done && latest) {
+  /** The user asked for the newer version, or a refusal calls for it. */
+  const [follow, setFollow] = useState(false);
+  // The deleting of a linked expense changes no version, so the link is compared on its own too.
+  const newer = editing && latest !== undefined && latest.version > base.version;
+  const unlinked =
+    editing &&
+    latest !== undefined &&
+    latest.version === base.version &&
+    valuesOf(latest).expenseId !== base.values.expenseId;
+  // A newer version is only taken when asked for: untouched fields follow, what was typed stays.
+  if (((newer && follow) || unlinked) && latest && !saving && !done) {
     const now = valuesOf(latest);
-    if (latest.version > base.version || now.expenseId !== base.values.expenseId) {
-      const merged = rebase(base.values, values, now);
-      setValues(merged.values);
-      setBase({ values: now, version: latest.version });
-      if (merged.typed && latest.version > base.version) setChanged(true);
-    }
+    const merged = rebase(base.values, values, now);
+    setFollow(false);
+    setValues(merged.values);
+    setBase({ values: now, version: latest.version });
+    if (merged.typed && latest.version > base.version) setChanged(true);
   }
 
   const dirty = !done && (editing ? !same(values, base.values) : !same(values, emptyValues()));
@@ -271,7 +279,11 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
       if (editing) {
         const now = outcome.latest?.find((b) => b.id === first.id);
         if (now && !hasChanges(buildChanges(valuesOf(now), values))) finish(title);
-        else setNotice(SAVE_UNCERTAIN);
+        else {
+          // Only when theirs is known to be newer: a flag left set would take a later change unasked.
+          if (now && now.version > base.version) setFollow(true);
+          setNotice(SAVE_UNCERTAIN);
+        }
       } else {
         // A booking on the list that looks the same proves nothing: another member may have added
         // it. The list was read again; the person looks, and decides whether to send it again.
@@ -287,6 +299,7 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
       if (guard.navigation.isFocused()) leaveBookingDialog(tripId);
     } else if (outcome.kind === 'conflict') {
       // The merge above says what happened; without their version there is only the message.
+      setFollow(true);
       if (!outcome.current) setNotice(describeBookingError(outcome.error));
     } else if (outcome.kind === 'failed') refused(outcome.error);
   }
@@ -434,8 +447,19 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
           <Banner tone="info" message={CREATE_UNCERTAIN} />
         ) : null}
         {limit ? <Banner tone="info" message={limit} /> : null}
-        {gone ? <Banner tone="error" message="This booking was deleted." /> : null}
+        {gone ? <Banner tone="error" message={deletedWhileEditing('booking')} /> : null}
         {changed ? <Banner tone="info" message={CHANGED_MESSAGE} announce /> : null}
+        {newer && !follow && !saving && !done && !gone ? (
+          <Banner
+            tone="warning"
+            message="Someone else changed this booking."
+            compact
+            announce
+            action={
+              <Button label="Show changes" variant="secondary" onPress={() => setFollow(true)} />
+            }
+          />
+        ) : null}
 
         <View style={isWide ? styles.group : styles.groupCompact}>
           <Text variant="label">Category</Text>

@@ -952,6 +952,20 @@ describe('editing and deleting', () => {
     expect(screen.queryByLabelText('Description')).toBeNull();
   });
 
+  it('keeps what was typed when a read finds the expense deleted, and cannot save', async () => {
+    await openEdit();
+    await type('Description', 'Supper');
+    server = [];
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await flush();
+    expect(screen.getByText(/This expense was deleted, so these changes cannot/)).toBeTruthy();
+    expect(screen.getByLabelText('Description').props.value).toBe('Supper');
+    await save('Save changes');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
   it('says when the expense was deleted by somebody else', async () => {
     await openEdit();
     await type('Description', 'Supper');
@@ -961,7 +975,15 @@ describe('editing and deleting', () => {
     });
     await save('Save changes');
     await flush();
-    expect(screen.getByText('Expense not found')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'This expense was deleted, so these changes cannot be saved. Your text is still here to copy.',
+      ),
+    ).toBeTruthy();
+    // What was typed is still there, and cannot be sent again.
+    expect(screen.getByLabelText('Description').props.value).toBe('Supper');
+    await save('Save changes');
+    expect(updateMock).toHaveBeenCalledTimes(1);
   });
 
   it('asks before deleting, then reads the figures again', async () => {
@@ -1356,6 +1378,10 @@ describe('the budget', () => {
     });
     await flush();
 
+    // Nothing is replaced on its own, and the old amount cannot be put back by a press.
+    expect(budgetField().props.value).toBe('200.00');
+    expect(off('Save budget')).toBe(true);
+    await press('Show current values');
     expect(budgetField().props.value).toBe(shown);
     expect(off('Save budget')).toBe(true);
   });
@@ -1652,5 +1678,97 @@ describe('the statistics', () => {
     await flush();
     expect(screen.queryByText('€500.00')).toBeNull();
     expect(screen.getByText('Loading expenses')).toBeTruthy();
+  });
+});
+
+describe('while the trip changes behind an open dialog', () => {
+  const readAgain = async () => {
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: financeKeys.trip(mockUserId, 't1') });
+    });
+    await flush();
+  };
+
+  it('saves a budget against what was there when it was opened', async () => {
+    server = [spend(55089)];
+    settings = { budgetMinor: 20000 };
+    settingsMock.mockImplementation(async (_t, asked) => serverSettings(asked));
+    await open();
+    await press('Edit budget');
+    await flush();
+    await fireEvent.changeText(screen.getByLabelText('Budget amount (EUR)'), '300');
+    settings = { budgetMinor: 90000 };
+    await readAgain();
+
+    expect(screen.getByText(/currency or budget changed while this was open/)).toBeTruthy();
+    expect(settingsMock).not.toHaveBeenCalled();
+    await save('Save budget');
+    await flush();
+
+    // The server was asked to replace €200 only, so it refused: the newer budget stands.
+    expect(settingsMock.mock.calls[0][1]).toMatchObject({
+      expected: { currency: 'EUR', budgetMinor: 20000 },
+    });
+    expect(settings.budgetMinor).toBe(90000);
+    expect(screen.getByLabelText('Budget amount (EUR)').props.value).toBe('300');
+    expect(settingsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes a currency against what was there when it was opened', async () => {
+    server = [];
+    settingsMock.mockImplementation(async (_t, asked) => serverSettings(asked));
+    await open();
+    await press('Change currency');
+    await screen.findByRole('radio', { name: 'JPY, Japanese yen' });
+    await fireEvent.press(screen.getByRole('radio', { name: 'JPY, Japanese yen' }));
+    settings = { budgetMinor: 20000, budgetRemainingMinor: 20000 };
+    await readAgain();
+
+    expect(screen.getByText(/currency or budget changed while this was open/)).toBeTruthy();
+    await save('Save currency');
+    await flush();
+
+    expect(settingsMock.mock.calls[0][1]).toMatchObject({
+      expected: { currency: 'EUR', budgetMinor: null },
+    });
+    expect(settings).toEqual({ budgetMinor: 20000, budgetRemainingMinor: 20000 });
+    expect(settingsMock).toHaveBeenCalledTimes(1);
+    // Now seen: the choice is kept, and the budget has to be decided before saving.
+    expect(screen.getByText(/budget of €200.00. It is not converted/)).toBeTruthy();
+    expect(off('Save currency')).toBe(true);
+  });
+
+  it.each([
+    ['/trips/t1/budget', 'Trip budget'],
+    ['/trips/t1/currency', 'Trip currency'],
+  ])('follows on its own at %s for somebody who may only read', async (url) => {
+    mockUserId = 'user-2';
+    server = [];
+    settings = { budgetMinor: 20000 };
+    await open();
+    await act(async () => router.push(url as never));
+    await flush();
+    settings = { currency: 'USD', budgetMinor: 90000 };
+    await readAgain();
+
+    expect(dialog().getByText(url.endsWith('budget') ? /\$900\.00/ : /^USD/)).toBeTruthy();
+    expect(screen.queryByText(/changed while this was open/)).toBeNull();
+    expect(settingsMock).not.toHaveBeenCalled();
+  });
+
+  it('prepares nobody on its own when somebody joins while an expense is edited', async () => {
+    await open();
+    await press(/^Dinner/);
+    await flush();
+    await press('Edit expense');
+    await screen.findByLabelText('Description');
+    await type('Description', 'Supper');
+    people = [...everybody(), person(null, 'user-4', 'Dora')];
+    await readAgain();
+    await flush();
+
+    expect(prepareMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Supper')).toBeTruthy();
   });
 });

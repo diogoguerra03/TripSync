@@ -15,6 +15,11 @@ export type ToastOptions = {
    * replaces it instead of adding a second one, so "exactly one" can be guaranteed.
    */
   id?: string;
+  /**
+   * What the message is about (`useToast` fills it in inside a `ToastScopeContext`), so that it can
+   * be taken away when the account loses access to that.
+   */
+  scope?: string;
 };
 
 /** Options of the shortcuts: the variant is implied. */
@@ -29,6 +34,9 @@ export type ToastApi = {
   info: (title: string, options?: ToastShortcutOptions) => string;
   dismiss: (id: string) => void;
   dismissAll: () => void;
+  /** Removes the messages of a scope at once and refuses new ones until `restore`. */
+  revoke: (scope: string) => void;
+  restore: (scope: string) => void;
 };
 
 export const DEFAULT_DURATION: Record<ToastVariant, number> = {

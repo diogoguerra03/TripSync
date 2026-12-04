@@ -13,6 +13,8 @@ export type ToastItem = {
   leaving: boolean;
   /** When it was shown, to tell a fresh toast (animate in) from one that merely moved viewport. */
   createdAt: number;
+  /** See `ToastOptions.scope`. */
+  scope?: string;
   /**
    * The clock, which lives here and not in whichever viewport draws the toast: ms left as of
    * `since` (null when persistent). Viewports are pure renderers of it, so moving a toast from one
@@ -37,6 +39,8 @@ export type ToastState = {
   queue: ToastItem[];
   /** False while the app is in the background: every clock waits. */
   appActive: boolean;
+  /** Scopes nothing may be shown for any more. */
+  revoked: string[];
 };
 
 export type NewToast = Omit<
@@ -48,6 +52,8 @@ export type ToastAction =
   | { type: 'show'; generation: number; toast: NewToast }
   | { type: 'dismiss'; generation: number; id: string }
   | { type: 'dismissAll'; generation: number }
+  | { type: 'revoke'; generation: number; scope: string; now: number }
+  | { type: 'restore'; generation: number; scope: string }
   /** The exit animation is over. `now` starts the clock of the toast that takes the free slot. */
   | { type: 'remove'; id: string; now: number }
   | { type: 'hold'; id: string; source: 'hover' | 'focus'; value: boolean; now: number }
@@ -60,6 +66,7 @@ export const initialToastState: ToastState = {
   active: [],
   queue: [],
   appActive: true,
+  revoked: [],
 };
 
 /** Whether the clock of a toast stands still for a reason other than its own state. */
@@ -128,6 +135,7 @@ export function toastReducer(state: ToastState, action: ToastAction): ToastState
     case 'show': {
       if (action.generation !== state.generation) return state;
       const { toast } = action;
+      if (toast.scope !== undefined && state.revoked.includes(toast.scope)) return state;
       const inActive = state.active.findIndex((t) => t.id === toast.id);
       if (inActive >= 0) {
         // Replaced in place: a full lifetime again (hover and focus carry on, they are the user's).
@@ -203,6 +211,27 @@ export function toastReducer(state: ToastState, action: ToastAction): ToastState
         active: state.active.map((t) => ({ ...t, leaving: true })),
         queue: [],
       };
+    }
+
+    case 'revoke': {
+      if (action.generation !== state.generation) return state;
+      // No exit animation: the text must not stay on screen.
+      const keep = (t: ToastItem) => t.scope !== action.scope;
+      return promote(
+        {
+          ...state,
+          revoked: [...state.revoked.filter((s) => s !== action.scope), action.scope],
+          active: state.active.filter(keep),
+          queue: state.queue.filter(keep),
+        },
+        action.now,
+      );
+    }
+
+    case 'restore': {
+      if (action.generation !== state.generation) return state;
+      if (!state.revoked.includes(action.scope)) return state;
+      return { ...state, revoked: state.revoked.filter((s) => s !== action.scope) };
     }
 
     case 'remove': {

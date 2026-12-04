@@ -13,3 +13,7 @@ jest.mock('expo-secure-store', () => {
     deleteItemAsync: async (key) => void items.delete(key),
   };
 });
+
+// Live updates stay off in suites that are not about them (a stream, its retries and its polling
+// would read behind their backs). Suites that test them mock this module themselves or load the real one.
+jest.mock('@/features/realtime/useAppVisible', () => ({ useAppVisible: () => false }));

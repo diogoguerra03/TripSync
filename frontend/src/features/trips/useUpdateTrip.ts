@@ -6,6 +6,8 @@ import { getTrip, updateTrip, type TripDto, type UpdateTripInput } from '@/api/t
 import { ApiError } from '@/api/client';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { memberKeys } from '@/features/members/memberKeys';
+import { holdUpdates } from '@/features/realtime/localWrites';
+import { tripWriteKey } from '@/features/realtime/writeKeys';
 
 import { dropFromList, putTrip } from './tripCache';
 import { tripKeys } from './useTrips';
@@ -42,6 +44,7 @@ export function useUpdateTrip(id: string) {
   const userId = useAuth().user?.id ?? null;
 
   const mutation = useMutation<TripDto, Error, Variables>({
+    mutationKey: tripWriteKey(userId, id),
     mutationFn: ({ id: tripId, input, userId: owner }) =>
       updateTrip(tripId, input, undefined, owner),
     onSuccess: (updated, { userId: owner }) => {
@@ -99,7 +102,9 @@ export function useUpdateTrip(id: string) {
     isPending: mutation.isPending,
     mutateAsync: (input: UpdateTripInput) => {
       if (userId === null) return Promise.reject(noUser());
-      return mutation.mutateAsync({ id, input, userId });
+      // Remote changes wait until this write is settled.
+      const release = holdUpdates(queryClient, userId, id, ['trip']);
+      return mutation.mutateAsync({ id, input, userId }).finally(release);
     },
     reload,
   };

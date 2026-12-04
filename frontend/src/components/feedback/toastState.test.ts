@@ -241,3 +241,40 @@ describe('toast clocks', () => {
     expect(state.appActive).toBe(false);
   });
 });
+
+describe('revoking a scope', () => {
+  const scoped = (id: string, scope: string): ToastAction => ({
+    type: 'show',
+    generation: 1,
+    toast: { ...toast(id), scope },
+  });
+  const revoke: ToastAction = { type: 'revoke', generation: 1, scope: 'trip:a', now: 0 };
+
+  it('removes its messages at once, shown or waiting, and leaves the others', () => {
+    const state = run([
+      scoped('a1', 'trip:a'),
+      scoped('b1', 'trip:b'),
+      show('plain'),
+      scoped('a2', 'trip:a'),
+      scoped('b2', 'trip:b'),
+      revoke,
+    ]);
+    expect(ids(state.active)).toEqual(['b1', 'plain', 'b2']);
+    expect(state.queue).toEqual([]);
+  });
+
+  it('refuses new ones until restored', () => {
+    const revoked = run([revoke, scoped('a1', 'trip:a'), scoped('b1', 'trip:b')]);
+    expect(ids(revoked.active)).toEqual(['b1']);
+    const restored = run(
+      [{ type: 'restore', generation: 1, scope: 'trip:a' }, scoped('a2', 'trip:a')],
+      revoked,
+    );
+    expect(ids(restored.active)).toEqual(['b1', 'a2']);
+  });
+
+  it('is forgotten with the session', () => {
+    const state = run([revoke, { type: 'session', key: 'u2' }]);
+    expect(state.revoked).toEqual([]);
+  });
+});

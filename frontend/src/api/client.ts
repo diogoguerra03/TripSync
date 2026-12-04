@@ -354,3 +354,36 @@ export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Prom
     throw new ApiError('invalid_response', res.status, 'The server sent an unreadable response.');
   }
 }
+
+/**
+ * Opens a long-lived GET for `expectUserId`, with the same session rules as `apiFetch` (one refresh
+ * and one retry on a 401, never another account's token) but NO timeout: the caller owns the
+ * lifetime through `signal`. The token goes in the Authorization header only. Any other status is
+ * returned for the caller to read; only session trouble and transport failures throw.
+ */
+export async function openAuthorizedStream(
+  path: string,
+  options: { signal: AbortSignal; expectUserId: string; fetchImpl: typeof fetch },
+): Promise<Response> {
+  const { signal, expectUserId, fetchImpl } = options;
+  const open = async (token: string) => {
+    if (signal.aborted) throw unreachable();
+    return fetchImpl(`${API_BASE}${path}`, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream', Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      credentials: 'omit',
+      signal,
+    });
+  };
+  const start = await currentIdentity();
+  if (start.userId !== expectUserId) throw sessionChanged();
+  let res = await open(start.token);
+  if (res.status === 401) {
+    const fresh = await refreshToken(start);
+    if ('error' in fresh) throw fresh.error;
+    res = await open(fresh.token);
+    if (res.status === 401) throw await expireIfSameIdentity(start.userId);
+  }
+  return res;
+}

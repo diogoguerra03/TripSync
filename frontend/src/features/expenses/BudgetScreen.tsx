@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
-import type { FinanceSummaryDto } from '@/api/finance';
+import type { FinanceSummaryDto, SettingsValues } from '@/api/finance';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { EmptyState } from '@/components/EmptyState';
@@ -62,10 +62,21 @@ function BudgetForm({
   const { setDirty, setSaving: setGuardSaving } = guard;
   const [opened] = useState(summary.budgetMinor);
   const [form, setForm] = useState(() => startOf(summary));
-  // An amount typed in one currency is never read as another. And a field nobody has typed in follows
-  // the budget: an old amount left in it would be one press away from putting it back.
-  const moved = form.text === form.prefill && form.budget !== summary.budgetMinor;
-  if (form.currency !== summary.currency || moved) setForm(startOf(summary));
+  /**
+   * What the form is based on (`form.currency`, `form.budget`) is what a save expects the server to
+   * have. A change read in the background only offers itself; it is taken when the user asks or
+   * after a refusal. Whoever cannot change anything simply sees the current values.
+   */
+  const [follow, setFollow] = useState(false);
+  const newer = form.currency !== summary.currency || form.budget !== summary.budgetMinor;
+  if (newer && (follow || !summary.canManageSettings)) {
+    const start = startOf(summary);
+    // An amount typed in one currency is never read as another. And a field nobody has typed in
+    // follows the budget: an old amount left in it would be one press away from putting it back.
+    const keep = form.currency === summary.currency && form.text !== form.prefill;
+    setFollow(false);
+    setForm(keep ? { ...start, text: form.text } : start);
+  }
   const [saving, setSaving] = useState<'save' | 'remove' | null>(null);
   const [done, setDone] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -78,7 +89,10 @@ function BudgetForm({
     };
   }, []);
 
-  const { currency, minorUnitDigits: digits, budgetMinor, canManageSettings } = summary;
+  const { canManageSettings } = summary;
+  const { currency, budget: budgetMinor } = form;
+  const digits =
+    currency === summary.currency ? summary.minorUnitDigits : currency === 'JPY' ? 0 : 2;
   const money = (minor: number) => formatMoney(minor, currency, digits);
   const parsed = parseMoney(form.text, digits);
   const ready = parsed.ok && parsed.minor !== budgetMinor;
@@ -97,7 +111,7 @@ function BudgetForm({
     });
 
   /** The currency goes back exactly as the server has it: this dialog never changes it. */
-  async function send(wanted: number | null, seen: FinanceSummaryDto) {
+  async function send(wanted: number | null, seen: SettingsValues) {
     const removing = wanted === null;
     setNotice(null);
     setSaving(removing ? 'remove' : 'save');
@@ -120,6 +134,7 @@ function BudgetForm({
     } else if (outcome.kind === 'failed') {
       setNotice(describeFinanceError(outcome.error));
     } else if (outcome.kind === 'stale') {
+      setFollow(true);
       setNotice(SETTINGS_STALE_MESSAGE);
     } else if (outcome.kind === 'unknown' || outcome.kind === 'notSaved') {
       setNotice(removing ? BUDGET_REMOVE_UNKNOWN_MESSAGE : BUDGET_UNKNOWN_MESSAGE);
@@ -130,7 +145,7 @@ function BudgetForm({
     if (!ready || !parsed.ok || !canManageSettings || running.current) return;
     running.current = true;
     try {
-      await send(parsed.minor, summary);
+      await send(parsed.minor, { currency, budgetMinor });
     } finally {
       running.current = false;
     }
@@ -141,7 +156,7 @@ function BudgetForm({
     running.current = true;
     try {
       // What the question is about, whatever is read while it is open.
-      const asked = summary;
+      const asked = { currency, budgetMinor };
       const yes = await confirm({
         variant: 'danger',
         title: BUDGET_REMOVE_TITLE,
@@ -205,6 +220,21 @@ function BudgetForm({
     >
       <View style={styles.body}>
         {notice ? <Banner tone="error" message={notice} /> : null}
+        {newer && !follow && !done && saving === null && !lost && !fixed ? (
+          <Banner
+            tone="warning"
+            message="The trip's currency or budget changed while this was open."
+            compact
+            announce
+            action={
+              <Button
+                label="Show current values"
+                variant="secondary"
+                onPress={() => setFollow(true)}
+              />
+            }
+          />
+        ) : null}
         {lost ? (
           <EmptyState title="Trip not found" description={TRIP_UNAVAILABLE_MESSAGE} />
         ) : fixed ? (

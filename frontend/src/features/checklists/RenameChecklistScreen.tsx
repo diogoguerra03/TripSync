@@ -13,6 +13,7 @@ import { ModalSheet } from '@/components/ModalSheet';
 import { useCoverTabBar, useLockTabBar } from '@/components/tabBarLock';
 import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { deletedWhileEditing } from '@/features/realtime/messages';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
 import { normalizeLine } from '@/features/trips/validation';
 import { spacing } from '@/theme';
@@ -68,8 +69,12 @@ function RenameForm({
     };
   }, []);
 
-  // Renamed by someone else meanwhile: an untouched field follows, typed text stays.
-  if (!saving && !done && latest && latest.version > base.version) {
+  /** The user asked for the newer title, or a refusal calls for it. */
+  const [follow, setFollow] = useState(false);
+  const newer = latest !== undefined && latest.version > base.version;
+  // A newer title is only taken when asked for: an untouched field follows, typed text stays.
+  if (!saving && !done && follow && latest && newer) {
+    setFollow(false);
     if (title === base.title) setTitle(latest.title);
     else setChangedTo(latest.title);
     setBase({ title: latest.title, version: latest.version });
@@ -122,14 +127,18 @@ function RenameForm({
     else if (outcome.kind === 'uncertain') {
       const now = outcome.latest?.find((l) => l.id === first.id);
       if (now?.title === name) finish(name);
-      else setNotice(SAVE_UNCERTAIN);
+      else {
+        // Only when theirs is known to be newer: a flag left set would take a later change unasked.
+        if (now && now.version > base.version) setFollow(true);
+        setNotice(SAVE_UNCERTAIN);
+      }
     } else if (outcome.kind === 'unavailable') onLost();
     // Renamed meanwhile: the field's own notice says so.
     else if (
       outcome.kind === 'failed' &&
       (outcome.latest?.find((l) => l.id === first.id)?.version ?? 0) > base.version
     ) {
-      return;
+      setFollow(true);
     } else if (outcome.kind === 'failed' || outcome.kind === 'missing') {
       setNotice(describeChecklistError(outcome.error));
     }
@@ -153,7 +162,18 @@ function RenameForm({
     >
       <View style={styles.body}>
         {notice ? <Banner tone="error" message={notice} /> : null}
-        {gone ? <Banner tone="error" message="This checklist was deleted." /> : null}
+        {gone ? <Banner tone="error" message={deletedWhileEditing('checklist')} /> : null}
+        {newer && !follow && !saving && !done && !gone ? (
+          <Banner
+            tone="warning"
+            message="Someone else renamed this checklist."
+            compact
+            announce
+            action={
+              <Button label="Show changes" variant="secondary" onPress={() => setFollow(true)} />
+            }
+          />
+        ) : null}
         {changedTo !== null ? (
           <Banner
             tone="info"

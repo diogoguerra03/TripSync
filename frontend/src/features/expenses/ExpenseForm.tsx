@@ -20,6 +20,7 @@ import { ModalSheet } from '@/components/ModalSheet';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { deletedWhileEditing } from '@/features/realtime/messages';
 import { DateField, DatePickerPanel, MAX_DATE, MIN_DATE } from '@/features/trips/DateField';
 import { formatIsoParts, normalizeDateText, todayParts } from '@/features/trips/dates';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
@@ -59,7 +60,6 @@ import {
   CANNOT_READ_MARKERS_MESSAGE,
   CREATE_UNKNOWN_MESSAGE,
   describeFinanceError,
-  EXPENSE_GONE_MESSAGE,
   NOT_SAVED_MESSAGE,
   SAVE_UNKNOWN_MESSAGE,
   SAVED_MESSAGE,
@@ -405,6 +405,8 @@ export function ExpenseForm({
     void run(() => create({ ...built.input, clientKey: newClientKey() }));
   }
 
+  /** Deleted by somebody else: the form stays, so that what was typed can be copied. */
+  const deleted = missing || gone;
   // A read newer than the version being edited, from a reload.
   const newer = editing && base && latest && latest.version > base.version ? latest : null;
 
@@ -415,13 +417,13 @@ export function ExpenseForm({
     });
 
   const title = editing ? 'Edit expense' : 'Add expense';
-  if (away || missing || gone) {
+  if (away) {
     return (
       <ModalSheet title={title} onClose={close}>
         <EmptyState
-          title={away ? 'Trip not found' : 'Expense not found'}
-          description={away ? TRIP_UNAVAILABLE_MESSAGE : EXPENSE_GONE_MESSAGE}
-          action={<Button label={away ? 'Back to My Trips' : 'Close'} onPress={close} />}
+          title="Trip not found"
+          description={TRIP_UNAVAILABLE_MESSAGE}
+          action={<Button label="Back to My Trips" onPress={close} />}
         />
       </ModalSheet>
     );
@@ -469,6 +471,7 @@ export function ExpenseForm({
       }
     >
       <View style={styles.form}>
+        {deleted ? <Banner tone="error" message={deletedWhileEditing('expense')} /> : null}
         {locked ? <Banner tone="error" message={CREATE_UNKNOWN_MESSAGE} /> : null}
         {locked && unsettled.stored === false ? (
           <Banner tone="info" message={MEMORY_ONLY_MESSAGE} />
@@ -479,10 +482,10 @@ export function ExpenseForm({
         {unchecked && !saving ? (
           <UncheckedNotice tripId={tripId} kind="expense" orphans={orphans} />
         ) : null}
-        {notice && (!locked || notice.message === CANCEL_FULL_MESSAGE) ? (
+        {notice && !deleted && (!locked || notice.message === CANCEL_FULL_MESSAGE) ? (
           <Banner tone={notice.tone} message={notice.message} />
         ) : null}
-        {unread ? (
+        {unread && !deleted ? (
           <Button
             label="Reload the expense"
             variant="secondary"
@@ -493,11 +496,13 @@ export function ExpenseForm({
             }}
           />
         ) : null}
-        {newer ? (
+        {newer && !deleted ? (
           <Banner
-            tone="info"
-            message="A newer version of this expense is there."
-            action={<Button label="Show it" variant="secondary" onPress={() => take(newer)} />}
+            tone="warning"
+            message="Someone else changed this expense."
+            compact
+            announce
+            action={<Button label="Show changes" variant="secondary" onPress={() => take(newer)} />}
           />
         ) : null}
         {limited && !locked ? (

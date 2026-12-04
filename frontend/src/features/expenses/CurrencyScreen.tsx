@@ -74,8 +74,22 @@ function CurrencyForm({
     };
   }, []);
 
-  const changed = chosen !== summary.currency;
-  const hasBudget = summary.budgetMinor !== null;
+  /**
+   * What the choice is made against, and what a save expects the server to have. A change read in
+   * the background only offers itself; it is taken when the user asks or after a refusal.
+   */
+  const [seen, setSeen] = useState(summary);
+  const [follow, setFollow] = useState(false);
+  const fixed = summary.currencyLocked || !summary.canManageSettings;
+  const newer = seen.currency !== summary.currency || seen.budgetMinor !== summary.budgetMinor;
+  if (newer && (follow || fixed)) {
+    setFollow(false);
+    setSeen(summary);
+    if (chosen === seen.currency) setChosen(summary.currency);
+  }
+
+  const changed = chosen !== seen.currency;
+  const hasBudget = seen.budgetMinor !== null;
   const parsed = parseMoney(replacement, digitsOf(chosen));
   const ready =
     changed && (!hasBudget || choice === 'clear' || (choice === 'replace' && parsed.ok));
@@ -104,7 +118,7 @@ function CurrencyForm({
       const budgetMinor = hasBudget && choice === 'replace' && parsed.ok ? parsed.minor : null;
       const outcome = await writes.settings(
         { currency: chosen, budgetMinor },
-        { currency: summary.currency, budgetMinor: summary.budgetMinor },
+        { currency: seen.currency, budgetMinor: seen.budgetMinor },
       );
       if (!mounted.current) return;
       if (outcome.kind === 'saved') {
@@ -117,6 +131,7 @@ function CurrencyForm({
       } else if (outcome.kind === 'failed') {
         setNotice(describeFinanceError(outcome.error));
       } else if (outcome.kind === 'stale') {
+        setFollow(true);
         setNotice(SETTINGS_STALE_MESSAGE);
       } else if (outcome.kind === 'unknown' || outcome.kind === 'notSaved') {
         setNotice(SETTINGS_UNKNOWN_MESSAGE);
@@ -127,7 +142,6 @@ function CurrencyForm({
     }
   }
 
-  const fixed = summary.currencyLocked || !summary.canManageSettings;
   return (
     <ModalSheet
       title="Trip currency"
@@ -153,6 +167,21 @@ function CurrencyForm({
     >
       <View style={styles.body}>
         {notice ? <Banner tone="error" message={notice} /> : null}
+        {newer && !follow && !done && !saving && !lost && !fixed ? (
+          <Banner
+            tone="warning"
+            message="The trip's currency or budget changed while this was open."
+            compact
+            announce
+            action={
+              <Button
+                label="Show current values"
+                variant="secondary"
+                onPress={() => setFollow(true)}
+              />
+            }
+          />
+        ) : null}
         {lost ? (
           <EmptyState title="Trip not found" description={TRIP_UNAVAILABLE_MESSAGE} />
         ) : fixed ? (
@@ -189,10 +218,10 @@ function CurrencyForm({
             <Text variant="caption" color="muted">
               {`${chosen}: ${CURRENCY_NAME[chosen]}`}
             </Text>
-            {changed && summary.budgetMinor !== null ? (
+            {changed && seen.budgetMinor !== null ? (
               <View style={styles.budget} role="group" aria-label="Budget">
                 <Text variant="label">
-                  {`The trip has a budget of ${formatMoney(summary.budgetMinor, summary.currency, summary.minorUnitDigits)}. It is not converted.`}
+                  {`The trip has a budget of ${formatMoney(seen.budgetMinor, seen.currency, seen.minorUnitDigits)}. It is not converted.`}
                 </Text>
                 <ChipGroup
                   label="What happens to the budget"

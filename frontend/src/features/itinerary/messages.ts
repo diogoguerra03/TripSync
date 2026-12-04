@@ -1,5 +1,6 @@
 import { ApiError } from '@/api/client';
 import { describeError } from '@/api/describeError';
+import { deletedWhileEditing } from '@/features/realtime/messages';
 
 export const CONFLICT_MESSAGE =
   'Another member changed this activity. We reloaded it and kept your edits. Review them before saving again.';
@@ -7,8 +8,7 @@ export const CONFLICT_NOT_RELOADED_MESSAGE =
   "Another member changed this activity, but we couldn't reload it. Reload it before saving again.";
 export const CHANGED_MESSAGE =
   'This activity has changed since you opened it. Your edits are kept. Review them before saving.';
-export const MISSING_MESSAGE =
-  'This activity was deleted, so these changes cannot be saved. Your text is still here to copy.';
+export const MISSING_MESSAGE = deletedWhileEditing('activity');
 
 export const CREATE_UNCERTAIN_MESSAGE =
   "We couldn't confirm the activity was added. The itinerary was reloaded: check it before adding it again.";

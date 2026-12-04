@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import { Dimensions } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import {
@@ -34,6 +35,7 @@ import { readPending, writePending } from './financeCache';
 import { ANA, BRUNO, CARLA, expense, person, settlement, summaryOf } from './testFixtures';
 import { markerStorage } from './markerStorage';
 import { similarRecorded } from './payment';
+import { CONFIRM_SECOND_LABEL, SETTLE_MS, SHORT_SCREEN_HINT } from './PaymentForm';
 import { creationLedger, refusal } from './testServer';
 
 let mockUserId = 'user-1';
@@ -891,6 +893,20 @@ describe('an earlier submission known only by its note', () => {
   });
 });
 
+/** Past the moment in which a button that just appeared or changed ignores presses. */
+const settle = async () => {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(SETTLE_MS);
+  });
+  await flush();
+};
+/** Confirms the second payment once the button listens, then waits for the primary one. */
+const confirmSecond = async () => {
+  await settle();
+  await press(CONFIRM_SECOND_LABEL);
+  await settle();
+};
+
 describe('a similar payment recorded by the other person meanwhile', () => {
   it('is refused, shown from a new read, and recorded only on a second, explicit press', async () => {
     await open();
@@ -903,11 +919,106 @@ describe('a similar payment recorded by the other person meanwhile', () => {
     expect(screen.getByText(/is already recorded on /)).toBeTruthy();
     expect(createMock).toHaveBeenCalledTimes(1);
 
+    // It arrived by itself: a press already on its way to the primary button confirms nothing.
+    await record();
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Record anyway' })).toBeNull();
+    await confirmSecond();
+    expect(createMock).toHaveBeenCalledTimes(1);
+
     await pressInDialog('Record anyway');
     expect(createMock.mock.calls[1][1].confirmedSimilarIds).toEqual(['theirs']);
     expect(createMock.mock.calls[1][1].clientKey).not.toBe(createMock.mock.calls[0][1].clientKey);
     expect(history).toHaveLength(2);
     dialogGone();
+  });
+});
+
+describe('a similar payment arriving while the form is filled in', () => {
+  const arrive = async () => {
+    history = [settlement({ id: 'theirs', amountMinor: 3000, date: today() })];
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await flush();
+  };
+
+  it('has to be confirmed on its own before anything can be recorded', async () => {
+    await open();
+    await press(fromSuggestion);
+    await arrive();
+
+    expect(screen.getByText(/is already recorded on /)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record anyway' })).toBeNull();
+    expect(off('Record payment')).toBe(true);
+    await record();
+    expect(createMock).not.toHaveBeenCalled();
+
+    // A press that was already on its way when the notice appeared does nothing.
+    expect(off(CONFIRM_SECOND_LABEL)).toBe(true);
+    await press(CONFIRM_SECOND_LABEL);
+    expect(screen.queryByRole('button', { name: 'Record anyway' })).toBeNull();
+    await settle();
+    await press(CONFIRM_SECOND_LABEL);
+    expect(createMock).not.toHaveBeenCalled();
+    // Nor does a second press of a double one.
+    expect(off('Record anyway')).toBe(true);
+    await pressInDialog('Record anyway');
+    expect(createMock).not.toHaveBeenCalled();
+    await settle();
+    await pressInDialog('Record anyway');
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock.mock.calls[0][1].confirmedSimilarIds).toEqual(['theirs']);
+  });
+
+  it('says why beside the buttons on a short window, and is confirmed from the body', async () => {
+    const before = Dimensions.get('window');
+    Dimensions.set({ window: { ...before, width: 740, height: 400 } });
+    try {
+      await open();
+      await press(fromSuggestion);
+      await arrive();
+
+      expect(screen.getByText(SHORT_SCREEN_HINT)).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: CONFIRM_SECOND_LABEL })).toHaveLength(1);
+      await confirmSecond();
+      expect(screen.queryByText(SHORT_SCREEN_HINT)).toBeNull();
+      await pressInDialog('Record anyway');
+      expect(createMock).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => {
+        Dimensions.set({ window: before });
+      });
+    }
+  });
+
+  it('is not confirmed by sending an unsettled payment again', async () => {
+    await open();
+    await press(fromSuggestion);
+    createMock.mockRejectedValueOnce(new ApiError('network', 0, 'offline'));
+    await record();
+    await arrive();
+    await pressInDialog('Send again');
+
+    // Refused for the one that arrived: it still has to be confirmed on its own.
+    expect(createMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/A similar payment is already recorded/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record anyway' })).toBeNull();
+    expect(off('Record payment')).toBe(true);
+    await confirmSecond();
+    expect(inDialog('Record anyway')).toBeTruthy();
+    expect(createMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('needs no separate confirmation once the user changes what is recorded themselves', async () => {
+    await open();
+    await press(fromSuggestion);
+    await arrive();
+    await type('Amount (EUR)', '31');
+    await type('Amount (EUR)', '30');
+
+    expect(screen.queryByRole('button', { name: CONFIRM_SECOND_LABEL })).toBeNull();
+    expect(inDialog('Record anyway')).toBeTruthy();
   });
 });
 

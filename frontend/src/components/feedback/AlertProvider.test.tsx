@@ -92,6 +92,19 @@ describe('useAlert', () => {
   });
 });
 
+describe('dismissScope', () => {
+  it('answers "no" to the open questions of that scope only', async () => {
+    await render(tree());
+    const other = await ask('confirm', { ...warn, title: 'About something else' });
+    const trip = await ask('confirm', { ...warn, scope: 'trip:a' });
+
+    await act(async () => held.alerts!.dismissScope('trip:a'));
+
+    expect(trip.settled).toEqual([false]);
+    expect(other.settled).toEqual([]);
+  });
+});
+
 describe('initialFocusOf', () => {
   it('defaults to the safe button for warning and danger confirmations, else to confirm', () => {
     expect(initialFocusOf('confirm', { variant: 'danger', title: 't' })).toBe('cancel');

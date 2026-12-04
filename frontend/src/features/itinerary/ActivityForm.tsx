@@ -172,10 +172,11 @@ const theirLocation = (theirs: LocationValues) => [
  * The form of "Add activity" and "Edit activity", in its dialog.
  *
  * An edit is based on one version of the activity (`base`): only what differs from it is sent, with
- * that version, so the server refuses it if someone else changed the activity meanwhile. When a
- * newer version is read (after such a refusal, or in the background), fields the user has not
- * touched take the new values, typed fields keep their text, and the form says what happened.
- * Nothing is ever sent again without a new press.
+ * that version, so the server refuses it if someone else changed the activity meanwhile. A newer
+ * version read in the background changes nothing here: the form says so and offers it. When it is
+ * taken (after such a refusal, or because the user asks), fields the user has not touched take the
+ * new values, typed fields keep their text, and the form says what happened. Nothing is ever sent
+ * again without a new press.
  */
 export function ActivityForm({
   trip,
@@ -221,6 +222,8 @@ export function ActivityForm({
   const [maybeAdded, setMaybeAdded] = useState(false);
   const [lastDate, setLastDate] = useState(initial.date ?? '');
   const [calendar, setCalendar] = useState(false);
+  /** The user asked for the newer version, or a refusal calls for it. */
+  const [follow, setFollow] = useState(false);
   const running = useRef(false);
   const mounted = useRef(true);
   const inputs = useRef<Partial<Record<ActivityField, TextInputInstance | null>>>({});
@@ -231,8 +234,10 @@ export function ActivityForm({
     };
   }, []);
 
-  // Adjusting state while rendering: a newer version arrived (not while our own write runs).
-  if (!saving && !done && base && latest && latest.version > base.version) {
+  const newer = base && latest && latest.version > base.version ? latest : null;
+  // Adjusting state while rendering: the newer version is taken (not while our own write runs).
+  if (!saving && !done && follow && base && latest && newer) {
+    setFollow(false);
     const theirs = toValues(latest);
     const next = { ...values };
     const updated: string[] = [];
@@ -444,6 +449,7 @@ export function ActivityForm({
         return;
       }
       case 'conflict':
+        setFollow(true);
         setNotice(
           outcome.refreshed
             ? { message: CONFLICT_MESSAGE }
@@ -467,6 +473,8 @@ export function ActivityForm({
         ) {
           finish(now.date, now.title, 'info');
         } else {
+          // Only when theirs is known to be newer: a flag left set would take a later change unasked.
+          if (now && now.version > from.version) setFollow(true);
           setNotice(
             outcome.refreshed
               ? { message: SAVE_UNCERTAIN_MESSAGE }
@@ -569,6 +577,8 @@ export function ActivityForm({
         setMissing(true);
         setNotice(null);
       } else {
+        const theirs = read.items.find((a) => a.id === base?.id);
+        if (base && theirs && theirs.version > base.version) setFollow(true);
         setNotice({ message: RELOADED_MESSAGE });
       }
     } finally {
@@ -685,6 +695,17 @@ export function ActivityForm({
               action={<Button label="Back to My Trips" variant="secondary" onPress={close} />}
             />
           </>
+        ) : null}
+        {newer && !follow && !saving && !done && !deleted && !lost ? (
+          <Banner
+            tone="warning"
+            message="Someone else changed this activity."
+            compact
+            announce
+            action={
+              <Button label="Show changes" variant="secondary" onPress={() => setFollow(true)} />
+            }
+          />
         ) : null}
         {/* In the scrolling body: the footer must keep room for its buttons. */}
         {change && !deleted && (change.conflicts.length > 0 || change.updated.length > 0) ? (

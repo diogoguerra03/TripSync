@@ -1,6 +1,7 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 
 import type { AlertApi } from './alertTypes';
+import { ToastScopeContext } from './toastContext';
 
 export const AlertContext = createContext<AlertApi | null>(null);
 
@@ -13,5 +14,16 @@ export const AlertContext = createContext<AlertApi | null>(null);
 export function useAlert(): AlertApi {
   const api = useContext(AlertContext);
   if (!api) throw new Error('useAlert must be used within an AlertProvider');
-  return api;
+  const scope = useContext(ToastScopeContext);
+  return useMemo(
+    () =>
+      scope === undefined
+        ? api
+        : {
+            ...api,
+            alert: (options) => api.alert({ scope, ...options }),
+            confirm: (options) => api.confirm({ scope, ...options }),
+          },
+    [api, scope],
+  );
 }

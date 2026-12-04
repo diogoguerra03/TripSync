@@ -12,6 +12,8 @@ import {
 } from '@/api/collaboration';
 import { isUncertainOutcome } from '@/api/describeError';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { holdUpdates } from '@/features/realtime/localWrites';
+import { memberWriteKey } from '@/features/realtime/writeKeys';
 
 import {
   addInvitation,
@@ -73,6 +75,7 @@ export function useCreateInvitation(tripId: string) {
   const started = useRef(false);
 
   const { mutateAsync } = useMutation<InvitationDto, Error, CreateVariables>({
+    mutationKey: memberWriteKey(userId, tripId),
     mutationFn: ({ invitee, userId: owner }) => createInvitation(tripId, invitee, undefined, owner),
     onSuccess: (invitation, { userId: owner }) => {
       addInvitation(queryClient, owner, tripId, invitation);
@@ -91,16 +94,18 @@ export function useCreateInvitation(tripId: string) {
       if (userId === null) return { kind: 'failed', error: noUser() };
       if (started.current) return { kind: 'ignored' };
       started.current = true;
+      const release = holdUpdates(queryClient, userId, tripId, ['members']);
       try {
         const invitation = await mutateAsync({ invitee, userId });
         return { kind: 'created', invitation };
       } catch (error) {
         return isUncertainOutcome(error) ? { kind: 'uncertain', error } : { kind: 'failed', error };
       } finally {
+        release();
         started.current = false;
       }
     },
-    [mutateAsync, userId],
+    [mutateAsync, queryClient, tripId, userId],
   );
 
   /**
@@ -120,6 +125,8 @@ export function useCreateInvitation(tripId: string) {
   const reconcile = useCallback(
     async (invitee: InviteeInput): Promise<Reconciliation> => {
       if (userId === null) return 'unknown';
+      // A remote change must not cancel this read.
+      const release = holdUpdates(queryClient, userId, tripId, ['members']);
       try {
         const items = await queryClient.fetchQuery({
           queryKey: memberKeys.invitations(userId, tripId, 'PENDING'),
@@ -133,6 +140,8 @@ export function useCreateInvitation(tripId: string) {
         // The cancelled lists were left as they were before the create: they must not be trusted.
         markStale();
         return 'unknown';
+      } finally {
+        release();
       }
     },
     [queryClient, tripId, userId, markStale],
@@ -169,6 +178,7 @@ export function useInvitationActions(tripId: string) {
   const [busy, setBusy] = useState<{ kind: ActionKind; invitationId: string } | null>(null);
 
   const { mutateAsync } = useMutation<InvitationDto | undefined, Error, ActionVariables>({
+    mutationKey: memberWriteKey(userId, tripId),
     mutationFn: async ({ kind, invitationId, userId: owner }) => {
       if (kind === 'resend') return resendInvitation(tripId, invitationId, undefined, owner);
       await revokeInvitation(tripId, invitationId, undefined, owner);
@@ -196,17 +206,19 @@ export function useInvitationActions(tripId: string) {
       if (started.current) return { kind: 'ignored' };
       started.current = true;
       setBusy({ kind, invitationId });
+      const release = holdUpdates(queryClient, userId, tripId, ['members']);
       try {
         const invitation = await mutateAsync({ kind, invitationId, userId });
         return { kind: 'done', invitation };
       } catch (error) {
         return isUncertainOutcome(error) ? { kind: 'uncertain', error } : { kind: 'failed', error };
       } finally {
+        release();
         started.current = false;
         setBusy(null);
       }
     },
-    [mutateAsync, userId],
+    [mutateAsync, queryClient, tripId, userId],
   );
 
   const revoke = useCallback((id: string) => run('revoke', id), [run]);
