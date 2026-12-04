@@ -931,7 +931,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 
 ---
 
-### Fase 11 — Rotas e transportes públicos (11.1 e 11.2 aprovadas, a 11.2 fechada para desenvolvimento; 11.3 implementada, à espera de aprovação; bloqueios de publicação em aberto, secção 15)
+### Fase 11 — Rotas e transportes públicos (11.1 e 11.2 aprovadas, a 11.2 fechada para desenvolvimento; 11.3 e 11.3B implementadas, à espera de aprovação; bloqueios de publicação em aberto, secção 15)
 
 **11.1 (aprovada, só arquitetura):** a pé e de carro com a Geoapify; transportes públicos só como ligação externa até a 11.4 provar um fornecedor; modo de deslocação não guardado; cálculo só a pedido; quota diária repartida 1500 (pesquisa) / 1200 (rotas) / 300 (reserva). Fica fora: otimização do itinerário, trânsito em tempo real, navegação curva a curva e planeamento multimodal. Subfases: 11.2 backend; 11.3 interface e mapa (inclui as ligações externas, também de transportes); 11.4 viabilidade de transportes públicos e, só se um fornecedor passar, integração; 11.5 integração e QA.
 
@@ -961,6 +961,17 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Atribuição:** `Powered by Geoapify` e `© OpenStreetMap contributors`, com ligações, junto à lista e sob o mapa quando há linhas.
 - **Validação:** frontend 131 suites e 3388 testes (base 127 e 3244), com 4 workers e com o número por omissão; verificação de tipos e lint sem erros, exportação web feita. Duas execuções anteriores com o número de workers por omissão falharam por tempo esgotado (5 s) em suites diferentes, que passam sozinhas; o aviso de um worker que não termina já existia antes. Prettier assinala 4 ficheiros não alterados por esta fase. Chrome headless com o backend real empacotado, PostgreSQL 18 temporário (V16), emissor de sessões local e um fornecedor de rotas simulado acrescentado só ao classpath do ensaio: 101 verificações, 320 a 1440 px, sem pedidos externos. Revisões independentes (código e segurança; testes), incluindo uma de fecho: corrigidos o `Retry-After` que só valia para o dia que o recebeu, as linhas de rota que ficavam erradas depois de o browser perder e repor o contexto gráfico, a resposta válida deitada fora quando uma atualização ao vivo cancelava a releitura de confirmação, a espera por pernas recusadas perdida numa resposta descartada e um teste que passava sem o código que nomeava. Os testes ajustados em resposta à última revisão de testes não foram revistos outra vez. Seguiu-se um refinamento visual (linhas compactas, um menu de ligações, avisos curtos, legenda), com uma revisão independente do código: sem defeitos materiais; um menor corrigido (o menu de ligações voltava a abrir sozinho) sem nova revisão.
 - **Não verificado:** dispositivos iOS e Android, outros browsers, leitores de ecrã, o mapa de base real por baixo das linhas e a Geoapify real a partir da interface.
+
+**11.3B — Entrada com Google** (antes da 11.4A; só frontend Web; sem dependências, migrações, commits nem ramos; backend não alterado)
+
+- **Fluxo:** "Continue with Google" na entrada e no registo; Supabase OAuth com PKCE (S256) e retorno a `/auth/callback` (URLs a configurar no README, "Google sign-in"). Só os âmbitos de identidade básicos; `prompt=select_account`. Conta nova segue para a escolha de username já existente; a identidade continua a ser o `sub` imutável do Supabase.
+- **Retorno:** o código é trocado uma só vez e retirado do endereço; cancelamento, código expirado ou usado e falhas têm mensagem e regresso à entrada; uma sessão existente nunca é substituída.
+- **Contas com o mesmo email:** a ligação é só a automática do Supabase (emails confirmados). Não há fusão própria.
+- **Tokens:** os da Google não são gravados no dispositivo. O registo por email passa a usar PKCE no browser, sem mudança visível.
+- **Nativo:** botão escondido; requisitos no README. Não há fluxo de recuperação de password na app (nada a preservar).
+- **Limites:** uma tentativa de cada vez por browser (um só verificador atual na biblioteca; uma segunda aba ou um registo por email entretanto fazem a primeira expirar); um erro que o Supabase devolva ao Site URL em vez do retorno não é mostrado (por confirmar ao vivo).
+- **Validação:** frontend 136 suites e 3461 testes, verificação de tipos e lint sem erros, exportação web feita; Chrome headless contra um Supabase, Google e API falsos locais (22 verificações, 320 a 1366 px). Uma revisão independente (código, segurança, testes): sem falhas de segurança; corrigidos um teste do bloqueio que passava sem o bloqueio e o botão oferecido sem armazenamento; as correções não foram revistas outra vez. Prettier assinala os mesmos 4 ficheiros não alterados.
+- **Por verificar:** entrada real com a Google, lista de Redirect URLs do projeto e ligação de identidades no projeto real (exigem a participação do utilizador).
 
 ---
 
@@ -1269,6 +1280,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 35. **Rotas — termos do fornecedor (bloqueio de publicação):** os termos da Geoapify nada dizem sobre guardar ou reter rotas; incluir a cache de 24 h na confirmação escrita do ponto 10, com as limitações do plano gratuito para uso comercial. A atribuição (`Powered by Geoapify`, `© OpenStreetMap contributors`) é mostrada pela interface desde a 11.3. A política de privacidade tem de referir que coordenadas de atividades são enviadas à Geoapify.
 36. **Rotas — limites conhecidos (11.2):** quotas e cache em memória, por instância; sem trânsito em tempo real nem fusos horários nos avisos; cobertura e qualidade só verificadas em seis percursos urbanos curtos; o custo dos pedidos falhados e "sem rota" não está documentado (contam como um crédito estimado); a classificação de "sem rota" depende do texto do 400 do fornecedor. Um pedido pode ocupar uma thread até cerca de 17 s (mais do que os 15 s por omissão do frontend). Junto a um limite, com o ritmo congestionado, um crédito reservado por um pedido que ainda espera pode fazer outro receber `DAILY_LIMIT` ou `USER_LIMIT` com uma espera longa, mesmo que depois seja devolvido; um erro local antes do envio (`CLIENT_SETUP`) continua contado. As entradas expiradas da cache nunca são servidas, mas ficam em memória até à escrita seguinte. Percursos muito longos não foram testados: podem passar os 2 MiB (`PROVIDER_ERROR`), e a geometria simplificada pode desviar mais de 1 km.
 37. **Transportes públicos sem fornecedor:** nem `transit` nem `approximated_transit` da Geoapify servem como horários. A 11.4 tem de provar um fornecedor antes de qualquer integração.
+38. **Entrada com Google por validar ao vivo (11.3B):** nunca foi usada uma conta Google real. Antes de publicar: configurar os URLs de produção, verificar o ecrã de consentimento da Google (estado de publicação, domínio, política de privacidade e termos), confirmar a ligação de identidades com uma conta de email já confirmada e testar Firefox e Safari. A política de privacidade tem de referir a Google como fornecedor de identidade.
 
 ### Melhorias de produto
 
@@ -1329,7 +1341,7 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | 8 | Checklists colaborativas (fechada para desenvolvimento; ver Fase 8 na secção 6) |
 | 9 | Reservas e marcações (fechada para desenvolvimento; ver Fase 9 na secção 6 e bloqueios na secção 15) |
 | 10 | Colaboração em tempo real (fechada para desenvolvimento; ver Fase 10 na secção 6 e bloqueios na secção 15) |
-| 11 | Rotas e transportes públicos (11.3 à espera de aprovação; ver Fase 11 na secção 6) |
+| 11 | Rotas e transportes públicos (11.3 e 11.3B à espera de aprovação; ver Fase 11 na secção 6) |
 | 12 | Planeamento inteligente de viagens |
 | 13 | Produção e lançamento |
 

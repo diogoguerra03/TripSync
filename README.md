@@ -69,9 +69,61 @@ On a physical device or Android emulator, `localhost` is not your computer: set
 `EXPO_PUBLIC_API_URL` in `frontend/.env` to your LAN IP (or `http://10.0.2.2:8080` on the Android
 emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 
+## Google sign-in
+
+Web only. "Continue with Google" on Sign in and Create account is one flow (Supabase OAuth with PKCE): a new Google
+user gets an account and then the usual username setup. **It has not yet been tried with a real Google account**; the
+automated checks use fakes.
+
+### URLs to configure
+
+The app asks Supabase to return to `<origin of the page>/auth/callback`, exactly, with no query string.
+
+| Where | Setting | Value |
+| ----- | ------- | ----- |
+| Supabase, Authentication, URL Configuration | Redirect URLs | `http://localhost:8081/auth/callback`, and `https://<your domain>/auth/callback` in production |
+| Supabase, Authentication, URL Configuration | Site URL | `http://localhost:8081` for development; the production origin in production |
+| Google Cloud, OAuth client (Web) | Authorized redirect URIs | `https://<project-ref>.supabase.co/auth/v1/callback` (copy it from Supabase's Google provider page) |
+| Google Cloud, OAuth client (Web) | Authorized JavaScript origins | `http://localhost:8081` and the production origin |
+
+Another port or host is another origin: if Expo starts on 8082, or you open `127.0.0.1`, add that callback too.
+Google sign-in needs a secure context (https or `localhost`): on `http://<LAN IP>` the button is not shown. The
+Google client ID and secret are set only in the Supabase dashboard; the frontend has no new variable. Only the basic
+scopes (`openid`, email, profile) are requested.
+
+### Behaviour
+
+- `/auth/callback` exchanges the code once, removes it from the address and then leaves for `/`. Cancelling at
+  Google, an expired or already used code and other failures show a message and "Back to sign in". A session that
+  already exists is never replaced by a code.
+- A sign-in has to finish in the browser that started it (the PKCE verifier stays there). The button is hidden when
+  `localStorage` cannot be written.
+- One attempt at a time per browser: the library keeps one current verifier, so starting Google in a second tab, or
+  signing up by email while Google is open, makes the earlier attempt end as "expired". Starting again works.
+- Expected, not yet observed: if Supabase cannot match the attempt (very long wait at Google) or the callback is not
+  in Redirect URLs, it returns to the Site URL instead. The app ignores that address, so the user sees Sign in with no
+  message.
+- Google's own tokens are not written to storage and no Google API is called.
+- **Same email as a password account:** Supabase links the Google identity to the existing user when the email is
+  confirmed, keeping the same user ID, so trips and profile stay. If the password account was never confirmed,
+  Supabase removes that unconfirmed identity instead. TripSync does no matching by email itself
+  ([Supabase identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking)). Not yet observed on
+  this project.
+- Email sign-up now also uses PKCE in the browser: the confirmation link returns with a `code` the app ignores, and
+  the user signs in as before.
+- There is no password recovery flow yet, so Google adds none.
+
+### Native (not implemented)
+
+The button is hidden on Android and iOS. Supporting them needs: a system browser session (`expo-web-browser`, a new
+dependency), `tripsync://auth/callback` in Supabase's Redirect URLs and a handler for it, WebCrypto SHA-256 for PKCE
+(React Native has no `crypto.subtle`), and a development build. An iOS release offering Google sign-in also has to
+meet App Store guideline 4.8 (an equivalent privacy-focused login, such as Sign in with Apple).
+
 ## What works today
 
-- **Accounts:** registration and sign-in through Supabase; the API accepts Supabase JWTs.
+- **Accounts:** registration and sign-in through Supabase, with email and password or, on the web, Google (see
+  "Google sign-in" above); the API accepts Supabase JWTs.
 - **Usernames:** the app asks a signed-in user to choose one before showing anything else, and the profile can
   change it (30-day wait between changes). This gate is in the **frontend**: the API does not reject every request
   from a user without a username.
