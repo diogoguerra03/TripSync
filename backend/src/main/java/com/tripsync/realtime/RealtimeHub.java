@@ -47,6 +47,11 @@ import org.springframework.stereotype.Component;
  * the dispatcher's backlog by the number of trips with a stream.
  *
  * <p>All mutable state is guarded by {@code lock}, which is never held during a write or a database read.
+ *
+ * <p>A client that left is only noticed by writing to it. Waiting for the next heartbeat would let a person who moves
+ * about quickly use up their own limit with streams nobody reads, so a request of an account that already holds half
+ * of its limit also beats those streams, twice: the first write to a closed connection usually still succeeds, the
+ * next one fails. Nothing is closed for being old: live streams get a comment and stay.
  */
 @Component
 @EnableConfigurationProperties(RealtimeProperties.class)
@@ -95,6 +100,9 @@ class RealtimeHub implements SmartLifecycle, DisposableBean {
 
     private static final Logger log = LoggerFactory.getLogger(RealtimeHub.class);
 
+    /** Between the two beats of a probe: long enough for the client's reset to arrive. */
+    private static final long PROBE_AGAIN_MILLIS = 1_000;
+
     private final RealtimeProperties properties;
     private final Function<UUID, Set<UUID>> members;
     private final Clock clock;
@@ -104,6 +112,8 @@ class RealtimeHub implements SmartLifecycle, DisposableBean {
     private final Map<UUID, Set<Subscription>> byTrip = new HashMap<>();
     private final Map<UUID, Integer> perUser = new HashMap<>();
     private final Map<UUID, EnumSet<TripArea>> dirty = new LinkedHashMap<>();
+    /** Accounts whose second beat is due, with whether another request came meanwhile. */
+    private final Map<UUID, Boolean> probing = new HashMap<>();
     private boolean dispatching;
     private boolean running;
 
@@ -153,6 +163,7 @@ class RealtimeHub implements SmartLifecycle, DisposableBean {
             if (!running) {
                 throw RealtimeProblems.unavailable(properties.retryAfter());
             }
+            probe(userId); // before the limits: also a refused request frees what it can for the next
             if (open.size() >= properties.maxConnections()
                     || perUser.getOrDefault(userId, 0) >= properties.maxConnectionsPerUser()) {
                 throw RealtimeProblems.limitReached(properties.retryAfter());
@@ -168,6 +179,42 @@ class RealtimeHub implements SmartLifecycle, DisposableBean {
             long delay = Math.max(0, Duration.between(now, subscription.deadline).toMillis());
             subscription.expiry = timer.schedule(() -> expire(subscription), delay, TimeUnit.MILLISECONDS);
             return subscription;
+        }
+    }
+
+    /** Holds the lock. See the class comment. */
+    private void probe(UUID userId) {
+        if (2 * perUser.getOrDefault(userId, 0) < properties.maxConnectionsPerUser()) {
+            return;
+        }
+        beat(userId);
+        if (probing.putIfAbsent(userId, false) == null) {
+            beatAgain(userId);
+        } else {
+            probing.put(userId, true); // this beat may be a first write: it needs a second one too
+        }
+    }
+
+    /** Holds the lock. At most one such task per account is waiting. */
+    private void beatAgain(UUID userId) {
+        timer.schedule(() -> {
+            synchronized (lock) {
+                beat(userId);
+                if (Boolean.TRUE.equals(probing.remove(userId))) {
+                    probing.put(userId, false);
+                    beatAgain(userId);
+                }
+            }
+        }, PROBE_AGAIN_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    /** Holds the lock. A heartbeat now to every stream, or to one account's. */
+    private void beat(UUID userId) {
+        for (Subscription s : new ArrayList<>(open)) {
+            if (s.closing == null && (userId == null || s.userId.equals(userId))) {
+                s.heartbeatDue = true;
+                kick(s);
+            }
         }
     }
 
@@ -320,12 +367,7 @@ class RealtimeHub implements SmartLifecycle, DisposableBean {
 
     private void heartbeat() {
         synchronized (lock) {
-            for (Subscription s : new ArrayList<>(open)) {
-                if (s.closing == null) {
-                    s.heartbeatDue = true;
-                    kick(s);
-                }
-            }
+            beat(null);
         }
     }
 

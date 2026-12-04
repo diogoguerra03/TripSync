@@ -363,6 +363,41 @@ class RealtimeHubTest {
     }
 
     @Test
+    void aRequestNearTheLimitFindsTheClientsThatLeftWithoutWaitingForAHeartbeat() throws Exception {
+        RealtimeHub hub = hub(10, 2, Duration.ofSeconds(60), Duration.ofMinutes(30), Duration.ofSeconds(1));
+        FakeSink gone = connect(hub, TRIP, ANA);
+        FakeSink alive = connect(hub, TRIP, ANA);
+        FakeSink other = connect(hub, TRIP, BOB);
+        Thread.sleep(1_300); // the probe of the second stream is over: nothing is scheduled any more
+        gone.written.clear();
+        alive.written.clear();
+        gone.fail = true;
+
+        // Refused while the dead one still holds its place, but it is looked at at once.
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> hub.register(TRIP, ANA, inAnHour())).isInstanceOf(ErrorResponseException.class);
+        eventually(() -> hub.connectionCount() == 2);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(900));
+
+        assertThat(alive.next()).isEqualTo("hb");
+        assertThat(other.written.poll(200, TimeUnit.MILLISECONDS)).as("other accounts are left alone").isNull();
+        connect(hub, TRIP, ANA);
+    }
+
+    @Test
+    void theSecondBeatOfAProbeFindsAClientWhoseFirstWriteStillSucceeded() throws Exception {
+        RealtimeHub hub = hub(10, 2, Duration.ofSeconds(60), Duration.ofMinutes(30), Duration.ofSeconds(1));
+        FakeSink sink = connect(hub, TRIP, ANA);
+
+        FakeSink next = connect(hub, TRIP, ANA); // probes: the write is accepted
+        assertThat(sink.next()).isEqualTo("hb");
+        sink.fail = true;
+
+        eventually(() -> hub.connectionCount() == 1);
+        assertThat(next.completed.getCount()).isEqualTo(1);
+    }
+
+    @Test
     void closesAtTheTokensExpiry() throws Exception {
         RealtimeHub hub = hub();
         FakeSink sink = new FakeSink();

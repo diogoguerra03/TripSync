@@ -94,11 +94,15 @@ class TripEventsHttpTest {
 
     @BeforeEach
     void startServer() {
+        startServer("100ms", 2);
+    }
+
+    private void startServer(String heartbeat, int perUser) {
         SpringApplication application = new SpringApplication(App.class);
         context = application.run("--server.port=0",
                 "--tripsync.auth.supabase-url=https://test-project.supabase.co",
-                "--tripsync.realtime.heartbeat=100ms",
-                "--tripsync.realtime.max-connections-per-user=2",
+                "--tripsync.realtime.heartbeat=" + heartbeat,
+                "--tripsync.realtime.max-connections-per-user=" + perUser,
                 "--tripsync.realtime.retry-after=7s",
                 "--server.tomcat.connection-timeout=2s"); // also how long a blocked write may take
         port = Integer.parseInt(context.getEnvironment().getProperty("local.server.port"));
@@ -257,6 +261,30 @@ class TripEventsHttpTest {
             }
             assertThat(hub.connectionCount()).isEqualTo(1);
         }
+    }
+
+    /** Real sockets: what a browser leaves behind when a person moves about quickly. */
+    @Test
+    void clientsThatLeftDoNotUseUpTheLimitUntilTheNextHeartbeat() throws Exception {
+        context.close();
+        startServer("60s", 5);
+        String request = "GET " + path(TRIP) + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
+                + token(USER, Duration.ofHours(1)) + "\r\n\r\n";
+        for (int i = 0; i < 12; i++) {
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress("127.0.0.1", port));
+                socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
+                socket.setSoTimeout(5_000);
+                byte[] head = socket.getInputStream().readNBytes(12);
+                assertThat(new String(head, StandardCharsets.US_ASCII)).as("attempt %s", i).isEqualTo("HTTP/1.1 200");
+            }
+            Thread.sleep(500);
+        }
+        SseClient live = connect();
+        eventually(() -> hub.connectionCount() < 5);
+        hub.changed(TRIP, EnumSet.of(TripArea.TRIP));
+        assertThat(live.next().event()).as("the stream somebody reads is kept").isEqualTo("change");
     }
 
     @Test
