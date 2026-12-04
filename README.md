@@ -12,8 +12,8 @@ product plan and roadmap (written in Portuguese).
 > for development, with public-release blockers open (PLAN.md section 15). Phase 8 (shared checklists) is closed for
 > development (no manual, native or screen-reader validation). Phase 9 (bookings) is closed for development, with
 > public-release blockers open (see "Bookings" below and PLAN.md section 15). Phase 10 (real-time collaboration) shows
-> other members' changes live (see "Real-time events" below); Phase 10.4 (integration and QA) is awaiting approval, and
-> native, reverse-proxy and hosted validation are outstanding. Drag and drop
+> other members' changes live (see "Real-time events" below); it is closed for development (10.4 approved), with
+> native, reverse-proxy and hosted validation outstanding and public-release blockers open (PLAN.md section 15). Drag and drop
 > and real invitation email delivery are not implemented. Android and
 > iOS have not been validated on devices, and there is no CI or deployment yet.
 
@@ -141,8 +141,8 @@ TripSync takes Wanderlog as a product and UX benchmark, not something to clone: 
 and responsive, minimalist, and built for planning together, especially with friends. The **web** feature set of Phase 6
 is implemented (location storage, place search, the web map, the itinerary workspace, trip cover photos and, awaiting
 approval, the final integration and QA of 6.8). Native maps are deferred, place photos are not built, and none of this
-means the app is ready for public release. The later phases are
-**proposed and not implemented**:
+means the app is ready for public release. Phase 11 has its
+routing backend; later phases are **proposed and not implemented**:
 
 | Phase | Theme                     |
 | ----- | ------------------------- |
@@ -151,9 +151,9 @@ means the app is ready for public release. The later phases are
 | 8     | Collaborative checklists  |
 | 9     | Bookings and reservations |
 | 10    | Real-time collaboration   |
-| 10B   | Routing and public transport (proposed) |
-| 11    | Smart travel planning     |
-| 12    | Production and launch     |
+| 11    | Routing and public transport (11.2 backend provisionally approved) |
+| 12    | Smart travel planning     |
+| 13    | Production and launch     |
 
 ## Expenses (Phase 7)
 
@@ -415,10 +415,8 @@ Targets (reads under 1 s, writes under 500 ms at p95, no stall of 200 ms) are me
 every payment read the whole ledger under the trip lock (two at once: 866 ms p95 worst case), and long lists mounted
 in one task (up to about 550 ms). Not done: response compression, pagination, a phone.
 
-**Proposed, not implemented: routing and public transport** (before smart travel planning): directions between
-itinerary activities, walking and driving estimates, public transport lines, stops and connections, departure and
-arrival times where supported, route drawing, warnings when travel time is too short, and external navigation links.
-Provider, licensing, coverage and cost need their own evaluation.
+**Routing and public transport (Phase 11):** the walking and driving backend exists (see "Routes" below). The UI,
+map lines and external navigation links (11.3) and public transport (11.4) are not implemented.
 
 ## Checklists (Phase 8, closed for development)
 
@@ -571,7 +569,7 @@ is for the owner or the creator while still a member (`canDelete`). A non-member
 - Limits: validity of a stored time can change with the JDK's tzdata; no creation idempotency (a repeated uncertain
   create can duplicate); `created_by` has no cascade; no attachments, money or external fetching.
 
-## Real-time events (Phase 10)
+## Real-time events (Phase 10, closed for development)
 
 The API tells open clients that part of a trip changed, and the app reads that part again. REST stays the source of
 truth and keeps all authorization and financial rules.
@@ -687,6 +685,9 @@ waits 30s; without new requests a dead client takes up to two heartbeats to find
 are unverified on devices (including the similar-payment notice with the keyboard open on a small phone); the
 connection notice shows only on the trip page; tab hiding was simulated; no screen-reader, Firefox or Safari checks.
 
+**Left for global UI polish:** on phones, the booking, checklist and budget dialogs cover the bottom tab bar, while the
+activity, expense, payment, currency, cover, invite and trip-edit dialogs leave it visible.
+
 **Deployment limitations (release blockers, PLAN.md section 15):**
 
 - One backend instance only: events are held in memory. Scaling needs PostgreSQL `LISTEN/NOTIFY` or Redis first.
@@ -696,6 +697,77 @@ connection notice shows only on the trip page; tab hiding was simulated; no scre
 - Not validated on Render or behind any reverse proxy (none was available; only a pass-through test proxy was used).
   Check buffering, heartbeats, idle sleep and deploys on the real service.
   A reverse proxy must not buffer, cache or compress this response and needs a read timeout above the heartbeat.
+
+## Routes (Phase 11.2, backend only)
+
+Walking and driving between the consecutive activities of one day, calculated only when asked. There is no UI yet
+(11.3). Public transport is not offered (see below). Code in `backend/src/main/java/com/tripsync/routing/`.
+
+`POST /api/v1/trips/{tripId}/routes` (members only; anyone else gets the usual 404):
+
+```json
+{ "date": "2027-05-02", "mode": "WALK",
+  "overrides": [{ "fromActivityId": "...", "toActivityId": "...", "mode": "DRIVE" }] }
+```
+
+`mode` is `WALK` (default) or `DRIVE`. Unknown fields are refused, so coordinates cannot be sent. An override for a
+pair that is not a leg of the day is ignored. Nothing is modified.
+
+```json
+{ "date": "2027-05-02",
+  "legs": [{ "fromActivityId": "...", "toActivityId": "...", "fromVersion": 0, "toVersion": 2, "mode": "WALK",
+             "status": "OK", "distanceMeters": 1670, "durationSeconds": 1774,
+             "geometry": { "type": "LineString", "coordinates": [[-9.136546, 38.707748], [-9.133476, 38.713909]] },
+             "warning": { "type": "INSUFFICIENT_TIME", "availableSeconds": 900, "requiredSeconds": 1774 },
+             "retryAfterSeconds": null }],
+  "attribution": [{ "text": "Powered by Geoapify", "url": "https://www.geoapify.com/" },
+                  { "text": "© OpenStreetMap contributors", "url": "https://www.openstreetmap.org/copyright" }] }
+```
+
+- **Legs:** consecutive activities in itinerary order, cancelled ones left out. Fewer than two gives `legs: []`.
+- **`status`:** `OK`, `NO_ROUTE`, `MISSING_LOCATION` (the chain is broken, not bridged), `TOO_FAR` (over 30 km on
+  foot or 1500 km by car in a straight line; not requested), `PROVIDER_ERROR`, `BUSY` (ask again), `USER_LIMIT`,
+  `DAILY_LIMIT`. Distance, duration and geometry are null unless `OK`; two identical positions give `OK` with zeros
+  and no geometry. Asking again costs no credits for legs still cached (it does count as a request).
+- **`warning`:** `OVERLAP` (negative `availableSeconds`, `requiredSeconds` null) or `INSUFFICIENT_TIME`. Without an
+  end time, only when travel exceeds the gap between the starts. Destination wall-clock times; no time zones.
+- **Refusals:** `400` invalid body (8 KiB at most), `409 itinerary_changed` (order, positions or times changed while
+  calculating), `422 route_day_too_long` (over 31 activities), `429 routing_throttled`, `503 routing_busy`,
+  `503 routing_unavailable` (no key). `429` and `routing_busy` carry `Retry-After`.
+
+**Quota accounting** (`tripsync.routing.*`, in credits: 1 per route plus 1 per further 500 km, estimated before the
+call and corrected after it; a failed call stays counted):
+
+| Limit | Default |
+| --- | --- |
+| Per user: requests per minute / calculations at once | 20 / 2 |
+| Per user: credits per minute / per 24 h | 40 / 200 |
+| All users: routing / place search per 24 h | 1200 / 1500 |
+| Unallocated reserve of the 3000 daily free credits | 300 |
+| Provider calls per second / at once (shared with search; routing leaves one free) | 4 / 4 |
+
+Startup fails if search + routing + reserve exceed `plan-daily-credits`. All counters are per instance, in memory,
+reset on restart and are **not a spending cap**.
+
+**Cache:** in memory, keyed by mode and the two positions rounded to five decimals, served for 24 h at most (an
+expired entry stays in memory until the next write), bounded by entries and route points. Identical concurrent questions are asked once. No automatic retries. Only coordinates and mode go
+to Geoapify; keys, coordinates and provider URLs are not logged.
+
+**Client timeout (for 11.3):** a request can take about 17 s, longer than the frontend's 15 s default. Call it with a
+`timeoutMs` of at least 25 s, only on an explicit action, and without automatic retries.
+
+**Attribution:** whatever shows a route must show both `attribution` entries.
+
+**Provider findings** (12 live requests with public landmarks, 2026-12-04): walking and driving worked in Lisbon,
+Porto and Madrid. `transit` and `approximated_transit` return **no departure or arrival times and no structured lines
+or stops** (a line number and stop count appear only in English instruction text), and `transit` refused the Porto
+journey. They are not exposed.
+
+**Limitations and release blockers (PLAN.md section 15, items 35-37):** Geoapify's terms say nothing about storing
+routes, so written confirmation is required before release; no live traffic; coverage checked on six short city
+routes only; the Java client itself has not been run against the live service. Very long routes are untested (they
+may exceed the 2 MiB response bound, and simplified geometry can stray by more than 1 km). Near a credit limit, a
+leg can be refused because of a credit that is later given back. All earlier release blockers remain.
 
 ## Makefile shortcuts
 
@@ -906,7 +978,7 @@ Current project: Expo SDK 58 (`expo` ~58.0.26).
   `Retry-After`. Counters are per backend instance (N instances allow N times the limits; there is no shared store).
 - Place search (`tripsync.places.*`): `GEOAPIFY_API_KEY` is a backend secret; never put it in the frontend. Without
   it the application starts and search answers `503 place_search_unavailable`. Limits on requests to Geoapify (one
-  credit each): 30 per user per minute, 200 per user and 2500 in all per sliding 24 hours, 4 per second, 4 at once.
+  credit each): 30 per user per minute, 200 per user and 1500 in all per sliding 24 hours, 4 per second, 4 at once.
   They are in memory per instance, reset on restart, and are not a spending cap. Tests never see the key
   (`backend/src/test/resources/config/application.properties`). Before commercial use, get Geoapify's written
   confirmation on storing results and review privacy: what is searched for is sent to Geoapify.

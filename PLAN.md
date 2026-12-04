@@ -526,7 +526,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 | --- | --- | --- |
 | Por utilizador, por minuto | 30 | `429 place_search_throttled` |
 | Por utilizador, em 24 h | 200 | `429 place_search_throttled` |
-| Aplicação, em 24 h | 2500 | `503 place_search_quota_exhausted` |
+| Aplicação, em 24 h | 1500 (2500 até à Fase 11.2) | `503 place_search_quota_exhausted` |
 | Aplicação, por segundo | 4 | `503 place_search_busy` |
 | Em simultâneo | 4 | `503 place_search_busy` |
 | Sem chave, erro ou timeout do fornecedor | | `503 place_search_unavailable` |
@@ -887,7 +887,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 
 ---
 
-### Fase 10 — Colaboração em tempo real (10.1 a 10.3 aprovadas; 10.4 implementada, à espera de aprovação; bloqueios de publicação em aberto, secção 15)
+### Fase 10 — Colaboração em tempo real (fechada para desenvolvimento; 10.1 a 10.4 aprovadas; bloqueios de publicação em aberto, secção 15)
 
 **10.1 (aprovada, só arquitetura):** Server-Sent Events lido com `fetch` (não `EventSource`, para o token ir no cabeçalho), um fluxo por viagem visível; entrega em memória numa só instância, sem migração; os detalhes da viagem continuam "último a gravar ganha". REST é a fonte de verdade: os eventos só dizem que áreas reler. Sem números de sequência nem repetição de eventos; o cliente relê tudo a cada `ready`. Fora da Fase 10: chat, presença, notificações push, CRDT e edição colaborativa de texto.
 
@@ -926,6 +926,29 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Validação:** backend 3200 testes offline e 4156 com PostgreSQL 18, 0 falhas e 0 ignorados, `verify` com o jar; frontend 127 suítes e 3244 testes; typecheck, lint e exportação Web; Prettier assinala os 5 ficheiros de antes. Chrome sem interface com a exportação e o jar real, duas contas, base temporária: 98 de 98 verificações. V16 inalterada.
 - **Carga** (um PC, base local, clientes Node, limites por omissão): 10, 50, 100 e 200 fluxos todos prontos; entrega de escritas espaçadas com 200 fluxos p50 6 ms, p95 11 ms; 300 escritas em rajada sem falhas e sem atraso de entrega acumulado; fluxos parados sem consultas à base; 40 clientes que não leem não atrasam os outros 100; revogação fecha os fluxos em 41 ms (p95); encerramento do processo em 1,1 s com 150/150 avisados. Com 200 fluxos, cerca de 450 MB de memória e 200 threads de escrita; depois da carga voltam a zero fluxos, sockets e threads de escrita (heap 65 MB contra 43 MB no início). Não foi demonstrado nenhum gargalo e nada foi otimizado.
 - **Limitações e bloqueios:** ver secção 15, pontos 29 a 34. Sem proxy inverso (não há ferramenta nesta máquina), Render, telemóvel, nativo, leitor de ecrã, Firefox ou Safari.
+
+**Fecho para desenvolvimento:** a 10.4 foi aprovada, técnica e visualmente. O fecho não é uma aprovação para publicação: os bloqueios da secção 15 (incluindo os pontos 29 a 34) mantêm-se. Fica registada, para um polimento global da interface, a inconsistência da barra de separadores nos diálogos (secção 15, "Acessibilidade e consistência visual").
+
+---
+
+### Fase 11 — Rotas e transportes públicos (11.1 aprovada; 11.2 aprovada provisoriamente, com revisão de fecho feita; bloqueios de publicação em aberto, secção 15)
+
+**11.1 (aprovada, só arquitetura):** a pé e de carro com a Geoapify; transportes públicos só como ligação externa até a 11.4 provar um fornecedor; modo de deslocação não guardado; cálculo só a pedido; quota diária repartida 1500 (pesquisa) / 1200 (rotas) / 300 (reserva). Fica fora: otimização do itinerário, trânsito em tempo real, navegação curva a curva e planeamento multimodal. Subfases: 11.2 backend; 11.3 interface e mapa (inclui as ligações externas, também de transportes); 11.4 viabilidade de transportes públicos e, só se um fornecedor passar, integração; 11.5 integração e QA.
+
+**11.2 — Backend de rotas** (só backend; sem frontend, dependências, migrações, commits nem ramos; V16)
+
+- **Contrato** (`POST /api/v1/trips/{tripId}/routes`, só membros; README, secção "Routes"): `{date, mode?, overrides?}`; nunca coordenadas do cliente (campos desconhecidos dão 400); corpo até 8 KiB; nada é escrito no itinerário.
+- **Pernas:** atividades consecutivas do dia pela ordem do itinerário, sem as canceladas. Uma atividade sem localização quebra a cadeia (`MISSING_LOCATION`). Posições iguais (5 casas decimais) não geram pedido. A pé acima de 30 km, ou de carro acima de 1500 km em linha reta, não se pede (`TOO_FAR`). Dias com mais de 31 atividades: 422.
+- **Avisos:** `OVERLAP` (a primeira acaba depois de a segunda começar) e `INSUFFICIENT_TIME`; sem fim, só quando a viagem excede o intervalo entre inícios; sem horas, nada. Hora local do destino, sem fusos.
+- **Consistência:** nenhuma transação aberta durante as chamadas; depois do cálculo relê-se o itinerário como membro: acesso perdido dá o 404 habitual; ordem, posições ou horas alteradas dão 409 `itinerary_changed`.
+- **Cache e pedidos:** em memória, chave modo + posições arredondadas (sem viagem nem utilizador), TTL 24 h (configurável, no máximo 24 h), 2000 entradas e 400 000 pontos; o expirado nunca é servido e sai na escrita seguinte. Pedidos iguais em simultâneo são um só. Sem repetições automáticas. Geometria simplificada a 500 pontos por perna; resposta do fornecedor até 2 MiB.
+- **Quotas:** em créditos (1 por rota e mais 1 por cada 500 km; estimados antes e corrigidos depois; nos múltiplos exatos conta por excesso). Por utilizador: 20 pedidos/min, 40 créditos/min, 200/24 h, 2 cálculos em simultâneo. Aplicação: 1200/24 h; a pesquisa desceu de 2500 para 1500; o arranque falha se pesquisa + rotas + reserva passarem de 3000. Ritmo (4/s) e simultaneidade (4) são partilhados com a pesquisa; as rotas deixam sempre um lugar livre. Em memória, por instância: não é um limite de gastos.
+- **Verificação ao vivo** (12 pedidos, marcos públicos, 2026-12-04): a pé e de carro responderam em Lisboa, Porto e Madrid; um ponto no mar deu 400 "No suitable edges". `transit`: Lisboa e Madrid responderam, Porto recusou ("too far from a transit stop"); `approximated_transit`: Lisboa e Porto. **Nenhum dos dois traz horas de partida ou chegada, nem linhas ou paragens estruturadas:** o número da linha e a contagem de paragens só aparecem no texto da instrução em inglês. Não são expostos. A 11.4 não deve contar com a Geoapify para horários.
+- **Revisões independentes** (código e segurança; testes): sem defeitos materiais. Corrigidos três menores (um utilizador podia ocupar todos os lugares de cálculo; entradas expiradas ficavam em memória; um par repetido no mesmo dia voltava a ser pedido depois de falhar) e as lacunas de testes apontadas. As correções não tiveram segunda revisão.
+- **Validação:** backend 3249 testes offline (base 3200) e 4211 com PostgreSQL 18 (base 4156), 0 falhas e 0 ignorados, numa base temporária; `verify` com o jar (não arrancado). Numa primeira corrida offline, `TripEventsHttpTest.streamsReadyChangesAndHeartbeatsWithUnbufferedHeaders` falhou uma vez; passou em três repetições e nas corridas completas. Frontend não alterado nem executado. O cliente Java nunca chamou a Geoapify real: o leitor foi verificado offline com as respostas ao vivo gravadas e os testes usam respostas simuladas.
+- **Limitações e bloqueios:** ver secção 15, pontos 35 a 37.
+- **Revisão de fecho** (independente, sobre as correções posteriores às primeiras revisões e o contrato): sem defeitos materiais; código de produção não alterado. Dois pontos menores de quotas ficam registados (ponto 36). Geometria: extremos preservados; nos três percursos ao vivo, mesmo forçados a 100 pontos, desvio até 2 m; linhas sintéticas sinuosas de 300 e 1500 km a 500 pontos desviam até cerca de 140 m e 1,1 km. 238 testes dirigidos (rotas, pesquisa, tempo real, contexto) com PostgreSQL 18, 0 falhas.
+- **Para a 11.3:** o frontend desiste aos 15 s (`DEFAULT_TIMEOUT_MS`) e um pedido de rotas pode durar cerca de 17 s: pedir as rotas com `timeoutMs` de pelo menos 25 s. Pedir só por ação explícita e sem repetição automática (uma query repetiria até duas vezes num tempo esgotado; usar mutação ou `retry: false`).
 
 ---
 
@@ -1231,6 +1254,10 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 33. **Tempo real — limitações do cliente (10.4):** o aviso só aparece na página da viagem (os diálogos tapam-no); a viagem e a secção ativa podem ser lidas duas vezes quando o `ready` demora ou ao voltar a um separador após mais de 10 s; retirar avisos temporários reinicia a fila de anúncios do leitor de ecrã; uma página aberta por baixo de um diálogo, por endereço direto, mostra "Loading trip" até o diálogo fechar (anterior à 10.4). Sem teste unitário: botões "Show changes" da despesa e "Show current values" da moeda, e a disposição do aviso compacto (verificada no browser).
 34. **Detalhes da viagem sem versão (10.3):** continuam "último a gravar ganha"; com atualizações ao vivo, o formulário de edição aberto passa a usar a leitura mais recente como base sem avisar.
 
+35. **Rotas — termos do fornecedor (bloqueio de publicação):** os termos da Geoapify nada dizem sobre guardar ou reter rotas; incluir a cache de 24 h na confirmação escrita do ponto 10, com as limitações do plano gratuito para uso comercial. A atribuição (`Powered by Geoapify`, `© OpenStreetMap contributors`) tem de ser mostrada pela interface (11.3). A política de privacidade tem de referir que coordenadas de atividades são enviadas à Geoapify.
+36. **Rotas — limites conhecidos (11.2):** quotas e cache em memória, por instância; sem trânsito em tempo real nem fusos horários nos avisos; cobertura e qualidade só verificadas em seis percursos urbanos curtos; o custo dos pedidos falhados e "sem rota" não está documentado (contam como um crédito estimado); a classificação de "sem rota" depende do texto do 400 do fornecedor. Um pedido pode ocupar uma thread até cerca de 17 s (mais do que os 15 s por omissão do frontend). Junto a um limite, com o ritmo congestionado, um crédito reservado por um pedido que ainda espera pode fazer outro receber `DAILY_LIMIT` ou `USER_LIMIT` com uma espera longa, mesmo que depois seja devolvido; um erro local antes do envio (`CLIENT_SETUP`) continua contado. As entradas expiradas da cache nunca são servidas, mas ficam em memória até à escrita seguinte. Percursos muito longos não foram testados: podem passar os 2 MiB (`PROVIDER_ERROR`), e a geometria simplificada pode desviar mais de 1 km.
+37. **Transportes públicos sem fornecedor:** nem `transit` nem `approximated_transit` da Geoapify servem como horários. A 11.4 tem de provar um fornecedor antes de qualquer integração.
+
 ### Melhorias de produto
 
 - Voltar ao endereço pedido depois de iniciar sessão (um link aberto sem sessão, incluindo de convite, leva a "As minhas viagens").
@@ -1243,6 +1270,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 ### Dívida técnica não bloqueante
 
 - **Checklists perto dos 500 itens (8.3):** montagem em lotes sem virtualização; com o CPU 4x mais lento há tarefas até cerca de 220 ms (8.4: `memo` nos cartões, ganho modesto; sem virtualização). Medir num telemóvel real.
+- **Teste de tempo real intermitente (observado na 11.2):** `TripEventsHttpTest.streamsReadyChangesAndHeartbeatsWithUnbufferedHeaders` falhou uma vez numa suite offline completa, por faltar `Cache-Control: no-store` na resposta do fluxo (o `X-Accel-Buffering` estava presente). Passou nas repetições (3 e depois 8) e nas corridas completas. O contexto do teste não carrega código de rotas nem de pesquisa e a 11.2 não alterou o tempo real nem a segurança: não há regressão atribuível à 11.2. Causa provável, não confirmada: corrida entre a thread que escreve o fluxo e a escrita dos cabeçalhos do Spring Security, o que também poderia acontecer em produção. A Fase 10 não foi reaberta; investigar (por exemplo, definir o cabeçalho explicitamente na resposta).
 - **Desempenho do itinerário perto das 500 atividades:** nada é virtualizado; "Unscheduled" e "Outside trip dates" desenham todos os cartões, `ActivityCard` não é memoizado e o cálculo de subir/descer é quadrático num grupo grande. Não medido.
 - **Os bloqueios de membros e convites perdem-se se a página da viagem for substituída** (abrir outra viagem e voltar) com um pedido em curso: o botão volta a ficar ativo. O servidor continua a validar cada pedido; as escritas do itinerário, apagar e sair não têm este problema.
 - Apagar uma viagem não remove da cache os membros e convites (sair remove); ficam só em memória, na mesma conta.
@@ -1271,6 +1299,7 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 - Duas marcas diferentes (barra lateral e entrada), por decisão.
 - A validação manual na Web (fecho da 5.10) não regista Firefox, Safari, leitores de ecrã nem zoom a 200–400 %. Não há declaração de conformidade WCAG.
 - Distintivos redondos e círculos de ícones continuam a ter várias implementações locais.
+- **Diálogos e barra de separadores no telemóvel (registado no fecho da Fase 10):** os diálogos de reservas, checklists e orçamento tapam a barra inferior; os de atividade, despesa, pagamento, moeda, capa, convite e edição da viagem deixam-na visível (os confirmados no código bloqueiam-na). Uniformizar num polimento global da interface.
 
 ---
 
@@ -1286,9 +1315,9 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | 7 | Despesas e orçamento (fechada para desenvolvimento; ver Fase 7 na secção 6 e bloqueios na secção 15) |
 | 8 | Checklists colaborativas (fechada para desenvolvimento; ver Fase 8 na secção 6) |
 | 9 | Reservas e marcações (fechada para desenvolvimento; ver Fase 9 na secção 6 e bloqueios na secção 15) |
-| 10 | Colaboração em tempo real (10.4 implementada, à espera de aprovação; ver Fase 10 na secção 6) |
-| 10B | Rotas e transportes públicos (proposta, antes do planeamento inteligente) |
-| 11 | Planeamento inteligente de viagens |
-| 12 | Produção e lançamento |
+| 10 | Colaboração em tempo real (fechada para desenvolvimento; ver Fase 10 na secção 6 e bloqueios na secção 15) |
+| 11 | Rotas e transportes públicos (11.2 aprovada provisoriamente; ver Fase 11 na secção 6) |
+| 12 | Planeamento inteligente de viagens |
+| 13 | Produção e lançamento |
 
-**Rotas e transportes públicos (proposta, não implementada):** indicações entre atividades do itinerário, estimativas a pé e de carro, linhas, paragens e ligações de transporte público, horas de partida e chegada quando existirem, desenho do percurso, avisos de tempo de deslocação insuficiente e ligações para navegação externa. Fornecedor, licenças, cobertura geográfica e custos ficam para uma avaliação de arquitetura própria.
+**Rotas e transportes públicos:** o backend a pé e de carro existe (11.2). Falta a interface, o mapa e as ligações externas (11.3) e os transportes públicos (11.4); linhas, paragens e horários não estão disponíveis.
