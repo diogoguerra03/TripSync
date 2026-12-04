@@ -2,20 +2,26 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View, type ViewProps } from 'react-native';
 
 import type { ActivityDto } from '@/api/activities';
+import { ROUTE_MODES, type RouteMode } from '@/api/routes';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ChipGroup } from '@/components/ChipGroup';
 import { Text } from '@/components/Text';
 import type { MapEntry } from '@/features/maps/markers';
 import { TripMap } from '@/features/maps/TripMap';
+import { PlaceAttribution } from '@/features/places/PlaceAttribution';
 import { formatShortDate } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
 import { CATEGORY, STATUS_LABEL } from './labels';
+import { MODE_LABEL } from './routeLogic';
+import type { DayRoutes } from './useDayRoutes';
 import type { MapWorkspace } from './useMapWorkspace';
 
 type ItineraryMapProps = Pick<ViewProps, 'role' | 'id' | 'aria-labelledby'> & {
   map: MapWorkspace;
+  /** The routes of the day the itinerary is showing. */
+  routes?: DayRoutes;
   activities: readonly ActivityDto[];
   /** The day the itinerary is showing. */
   day: string | null;
@@ -47,6 +53,68 @@ function context(entry: MapEntry, day: string | null): string {
     entry.locationName ?? '',
   ];
   return parts.filter(Boolean).join(' · ');
+}
+
+const NO_LINES: DayRoutes['lines'] = [];
+
+const LINE_LOOK = { WALK: 'dashed', DRIVE: 'solid' } as const;
+
+/** A sample of each kind of line on the map, with its name. */
+function Legend({ modes }: { modes: readonly RouteMode[] }) {
+  const spoken = modes
+    .map((mode) => `${LINE_LOOK[mode]} line is ${MODE_LABEL[mode].toLowerCase()}`)
+    .join(', ');
+  return (
+    <View role="group" aria-label={`Route lines: ${spoken}`} style={styles.legend}>
+      {modes.map((mode) => (
+        <View key={mode} style={styles.key}>
+          <View aria-hidden style={styles.sample}>
+            {(mode === 'WALK' ? [0, 1, 2] : [0]).map((dash) => (
+              <View key={dash} style={[styles.stroke, mode === 'WALK' && styles.onFoot]} />
+            ))}
+          </View>
+          <Text variant="caption" color="muted">
+            {MODE_LABEL[mode]}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * What the map says about the routes: how to read the lines and who they are credited to, or why
+ * there are none. Only the calculated day has lines, never the whole trip.
+ */
+function RouteNote({ routes, dayShown }: { routes: DayRoutes; dayShown: boolean }) {
+  const { state, view, lines } = routes;
+  // With nothing left to travel between there is no button to point at, and nothing to say.
+  if (!state.shown || !state.result || view.legs.length === 0) return null;
+  const note = !dayShown
+    ? 'Route lines show the selected day only.'
+    : view.stale
+      ? 'Routes out of date. Update them in the list.'
+      : view.modeChanged
+        ? 'Some routes out of date. Update them in the list.'
+        : routes.expired
+          ? 'Routes over 24 hours old. Update them in the list.'
+          : null;
+  const drawn = dayShown && lines.length > 0;
+  return (
+    <View style={styles.routes}>
+      {note ? (
+        <Text variant="caption" color="muted">
+          {note}
+        </Text>
+      ) : null}
+      {drawn ? (
+        <>
+          <Legend modes={ROUTE_MODES.filter((mode) => lines.some((l) => l.mode === mode))} />
+          <PlaceAttribution label="Routes:" credits={state.result.response.attribution} />
+        </>
+      ) : null}
+    </View>
+  );
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -100,6 +168,7 @@ function Summary({
  */
 export function ItineraryMap({
   map,
+  routes,
   activities,
   day,
   visible,
@@ -204,6 +273,7 @@ export function ItineraryMap({
         />
         <TripMap
           places={content.places}
+          lines={scope === 'day' && routes ? routes.lines : NO_LINES}
           selectedId={selected?.activityId ?? null}
           selectionRequest={map.requests}
           onPressPlace={press}
@@ -212,6 +282,7 @@ export function ItineraryMap({
           visible={visible}
           height={height}
         />
+        {routes ? <RouteNote routes={routes} dayShown={scope === 'day'} /> : null}
         <View role="status">
           {selected && !summary ? (
             <Text variant="caption">{`Selected: ${selected.number}. ${selected.title}`}</Text>
@@ -284,6 +355,13 @@ export function ItineraryMap({
 }
 
 const styles = StyleSheet.create({
+  routes: { gap: spacing.xs },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg },
+  key: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  sample: { flexDirection: 'row', gap: 3, width: 24 },
+  // The colours of the lines themselves (`routeLayers`).
+  stroke: { flex: 1, height: 3, backgroundColor: colors.primary },
+  onFoot: { backgroundColor: colors.primaryPressed },
   root: { borderRadius: radii.lg },
   panel: { gap: spacing.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },

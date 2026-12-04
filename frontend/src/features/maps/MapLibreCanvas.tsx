@@ -14,6 +14,7 @@ import { colors } from '@/theme';
 
 import { mapStyleUrl } from './config';
 import { boundsOf, toLngLat, type MapEntry, type MapPlace } from './markers';
+import { addRouteLines, ROUTE_SOURCE, routeData } from './routeLayers';
 import type { TripMapProps } from './types';
 
 export type MapStatus = 'loading' | 'ready' | 'partial' | 'failed' | 'unsupported';
@@ -90,10 +91,12 @@ function paint(element: HTMLElement, place: MapPlace, selectedId: string | null)
 }
 
 export function MapLibreCanvas(props: MapCanvasProps) {
-  const { places, selectedId, selectionRequest, fitKey, label, visible, memoryRef } = props;
+  const { places, lines, selectedId, selectionRequest, fitKey, label, visible, memoryRef } = props;
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const markers = useRef(new Map<string, maplibregl.Marker>());
+  /** Sources and layers can only be added or changed while a style is there. */
+  const styled = useRef(false);
   /** Makes or removes the map as what can be seen changes. */
   const syncRef = useRef(() => {});
   // The latest props, for what MapLibre calls back and for a map made later.
@@ -132,6 +135,17 @@ export function MapLibreCanvas(props: MapCanvasProps) {
     }
   }, []);
 
+  /** Brings the route lines to the ones given; with none, whatever was drawn is emptied. */
+  const drawLines = useCallback(() => {
+    const instance = map.current;
+    if (!instance || !styled.current) return;
+    const lines = latest.current.lines ?? [];
+    // Asked of the map: a style restored after a lost graphics context brings ours back with it.
+    const source = instance.getSource<maplibregl.GeoJSONSource>(ROUTE_SOURCE);
+    if (source) source.setData(routeData(lines));
+    else if (lines.length > 0) addRouteLines(instance, lines);
+  }, []);
+
   /** Frames the places once per `fitKey`: a deliberate pan or zoom is not undone afterwards. */
   const fit = useCallback(() => {
     const instance = map.current;
@@ -166,6 +180,7 @@ export function MapLibreCanvas(props: MapCanvasProps) {
       owned.clear();
       const instance = map.current;
       map.current = null;
+      styled.current = false;
       instance?.remove();
     }
 
@@ -198,7 +213,6 @@ export function MapLibreCanvas(props: MapCanvasProps) {
       map.current = instance;
       // The map's box clips: its focus ring has to be drawn inside it.
       instance.getCanvas().setAttribute('data-focus', 'inset');
-      let styled = false;
       let loaded = false;
       let incomplete = false;
       let timedOut = false;
@@ -211,7 +225,9 @@ export function MapLibreCanvas(props: MapCanvasProps) {
       instance.keyboard.disableRotation();
       instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
       instance.on('style.load', () => {
-        styled = true;
+        if (map.current !== instance) return;
+        styled.current = true;
+        drawLines();
       });
       instance.on('load', () => {
         loaded = true;
@@ -220,14 +236,18 @@ export function MapLibreCanvas(props: MapCanvasProps) {
       });
       // Without the style there is no map; after it, a tile or a font that fails leaves one.
       instance.on('error', () => {
-        if (!styled) report('failed');
+        if (!styled.current) report('failed');
         else if (!incomplete && !timedOut) {
           incomplete = true;
           report('partial');
         }
       });
       // A graphics context that is lost leaves a blank box until, if ever, it comes back.
-      instance.on('webglcontextlost', () => report('failed'));
+      instance.on('webglcontextlost', () => {
+        // The style goes with it; `style.load` says when there is one again.
+        styled.current = false;
+        report('failed');
+      });
       instance.on('webglcontextrestored', () => report('ready'));
       instance.on('moveend', () => {
         const { lng, lat } = instance.getCenter();
@@ -258,11 +278,15 @@ export function MapLibreCanvas(props: MapCanvasProps) {
       syncRef.current = () => {};
       destroy();
     };
-  }, [draw, fit, memoryRef]);
+  }, [draw, drawLines, fit, memoryRef]);
 
   useEffect(() => {
     syncRef.current();
   }, [visible]);
+
+  useEffect(() => {
+    drawLines();
+  }, [lines, drawLines]);
 
   useEffect(() => {
     draw();

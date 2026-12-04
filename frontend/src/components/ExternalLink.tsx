@@ -3,6 +3,15 @@ import { Linking, Platform, StyleSheet } from 'react-native';
 import { Text } from '@/components/Text';
 
 /**
+ * Opens a page outside the app from a control that is not a link (a menu option). Must be called
+ * from the press itself, or a browser blocks the new tab.
+ */
+export function openExternal(url: string): void {
+  if (Platform.OS === 'web') window.open(url, '_blank', 'noopener,noreferrer');
+  else void Linking.openURL(url).catch(() => {});
+}
+
+/**
  * A link out of the app, as a line of caption text. On the web it is a real anchor (new tab,
  * keyboard, context menu); on native a press opens the browser.
  */

@@ -20,6 +20,11 @@ type FakeMap = {
   project: jest.Mock;
   moveTo: (lng: number, lat: number, zoom: number) => void;
   attributes: Record<string, string>;
+  sources: Map<string, { data: { features: object[] }; setData: jest.Mock }>;
+  addSource: jest.Mock;
+  addLayer: jest.Mock;
+  loseContext: () => void;
+  restoreContext: () => void;
 };
 
 const mockMaps: FakeMap[] = [];
@@ -51,6 +56,32 @@ jest.mock(
         this.emit('moveend');
       }
       easeTo = jest.fn();
+      sources = new Map<string, { data: unknown; setData: jest.Mock }>();
+      addSource = jest.fn((id: string, source: { data: unknown }) => {
+        // MapLibre refuses a source it already has.
+        if (this.sources.has(id)) throw new Error(`There is already a source "${id}"`);
+        const held = {
+          data: source.data,
+          setData: jest.fn((data: unknown) => {
+            held.data = data;
+          }),
+        };
+        this.sources.set(id, held);
+      });
+      addLayer = jest.fn();
+      getSource = (id: string) => this.sources.get(id);
+      // As MapLibre restores a context: the whole style back, our source in it, then `style.load`.
+      lost = new Map<string, { data: unknown; setData: jest.Mock }>();
+      loseContext() {
+        this.lost = this.sources;
+        this.sources = new Map();
+        this.emit('webglcontextlost');
+      }
+      restoreContext() {
+        this.sources = this.lost;
+        this.emit('webglcontextrestored');
+        this.emit('style.load');
+      }
       project = jest.fn(() => ({ x: 10, y: 10 }));
       addControl = jest.fn();
       touchZoomRotate = { disableRotation: () => {} };
@@ -590,4 +621,111 @@ it('renames the map for assistive technology', async () => {
   // The focus ring of the map is drawn inside its box, which clips.
   expect(live().attributes['data-focus']).toBe('inset');
   expect(mockMaps).toHaveLength(1);
+});
+
+describe('route lines', () => {
+  const walk = {
+    key: 'a>b',
+    mode: 'WALK' as const,
+    coordinates: [
+      [-1, 1],
+      [-2, 2],
+    ] as [number, number][],
+  };
+  const drive = { ...walk, key: 'b>c', mode: 'DRIVE' as const };
+  const drawn = () => live().sources.get('tripsync-routes')?.data.features ?? [];
+
+  it('are added once the style is there, dashed on foot and solid by car', async () => {
+    await show({ lines: [walk, drive] });
+    expect(live().addSource).not.toHaveBeenCalled();
+    await emit('style.load');
+
+    expect(drawn()).toHaveLength(2);
+    expect(live().addSource).toHaveBeenCalledTimes(1);
+    const layers = live().addLayer.mock.calls.map(([layer]) => layer);
+    expect(layers.map((l) => l.id)).toEqual([
+      'tripsync-routes-edge',
+      'tripsync-routes-walk',
+      'tripsync-routes-drive',
+    ]);
+    expect(layers.map((l) => l.source)).toEqual(Array(3).fill('tripsync-routes'));
+    expect(layers.map((l) => l.filter)).toEqual([
+      undefined,
+      ['==', ['get', 'mode'], 'WALK'],
+      ['==', ['get', 'mode'], 'DRIVE'],
+    ]);
+    expect(drawn().map((f) => (f as { properties: { mode: string } }).properties.mode)).toEqual([
+      'WALK',
+      'DRIVE',
+    ]);
+    expect(layers[1].paint['line-dasharray']).toBeDefined();
+    expect(layers[2].paint['line-dasharray']).toBeUndefined();
+    // Lines do not move the camera.
+    expect(live().fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  const lose = () => act(async () => live().loseContext());
+  const restore = () => act(async () => live().restoreContext());
+
+  it.each([
+    ['are unchanged', [walk, drive], 2],
+    ['changed while it was lost', [walk], 1],
+    ['went while it was lost', [], 0],
+  ])('are right after a restored context when they %s', async (_, lines, count) => {
+    const view = await show({ lines: [walk, drive] });
+    await emit('style.load');
+    await lose();
+    await view.set({ lines });
+    // Without a style nothing is added: MapLibre would make an empty one.
+    expect(live().addSource).toHaveBeenCalledTimes(1);
+    await restore();
+
+    expect(drawn()).toHaveLength(count);
+    expect(live().addSource).toHaveBeenCalledTimes(1);
+    // And they still follow later changes.
+    await view.set({ lines: [drive] });
+    expect(drawn()).toHaveLength(1);
+    await view.set({ lines: [] });
+    expect(drawn()).toHaveLength(0);
+    expect(text()).not.toContain(MAP_MESSAGES.failed);
+  });
+
+  it('are replaced and emptied on the same map as they change', async () => {
+    const view = await show();
+    await emit('style.load');
+    // Nothing to draw, nothing added.
+    expect(live().addSource).not.toHaveBeenCalled();
+
+    await view.set({ lines: [walk] });
+    expect(drawn()).toHaveLength(1);
+    await view.set({ lines: [walk, drive] });
+    expect(drawn()).toHaveLength(2);
+    await view.set({ lines: [] });
+    expect(drawn()).toHaveLength(0);
+    expect(live().addSource).toHaveBeenCalledTimes(1);
+    expect(mockMaps).toHaveLength(1);
+  });
+
+  it('are drawn again on a map made anew, as they are then', async () => {
+    const view = await show({ lines: [walk, drive] });
+    await emit('style.load');
+    // `set` takes the whole of what differs from the defaults, not a change to the last render.
+    await view.set({ lines: [walk, drive], visible: false });
+    await view.set({ lines: [drive], visible: false });
+    await view.set({ lines: [drive] });
+    expect(mockMaps).toHaveLength(2);
+    await emit('style.load');
+    expect(drawn()).toHaveLength(1);
+  });
+
+  it('are not brought back by a map made anew once there are none', async () => {
+    const view = await show({ lines: [walk] });
+    await emit('style.load');
+    await view.set({ lines: [walk], visible: false });
+    await view.set({ lines: [], visible: false });
+    await view.set({ lines: [] });
+    expect(mockMaps).toHaveLength(2);
+    await emit('style.load');
+    expect(live().addSource).not.toHaveBeenCalled();
+  });
 });

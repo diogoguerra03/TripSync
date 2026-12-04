@@ -1,5 +1,13 @@
 import { router, useLocalSearchParams, useNavigation, usePathname } from 'expo-router';
-import { useEffect, useId, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import type { ActivityDto, ActivityStatus } from '@/api/activities';
@@ -47,8 +55,12 @@ import {
   STATUS_NOT_RELOADED_MESSAGE,
   STATUS_UNCERTAIN_MESSAGE,
 } from './messages';
+import { RouteBar, RouteCredits } from './RouteBar';
+import { routeStops } from './routeLogic';
+import { TravelRow, type LegMenu } from './TravelRow';
 import { useActivities } from './useActivities';
 import { useActivityWrites } from './useActivityWrites';
+import { useDayRoutes } from './useDayRoutes';
 import { useMapWorkspace } from './useMapWorkspace';
 import { mapActivityFieldErrors } from './validation';
 
@@ -449,6 +461,25 @@ export function ItinerarySection({
     }
   }
 
+  const itinerary = groupActivities(result.activities ?? [], startDate, endDate);
+  const day = selected ? dayOf(itinerary, selected) : null;
+  const stops = day ? routeStops(day) : [];
+  const routes = useDayRoutes(userId, tripId, selected, stops);
+  /** The travel row with an open menu, and which of its menus. */
+  const [legMenu, setLegMenu] = useState<{ key: string; which: LegMenu } | null>(null);
+  const menuLeg = legMenu && routes.view.legs.find((l) => l.key === legMenu.key);
+  if (
+    legMenu !== null &&
+    (!active ||
+      !routes.state.shown ||
+      !menuLeg ||
+      (legMenu.which === 'mode' && disabled) ||
+      // Its button goes with either place: it must not come back open with the place.
+      (legMenu.which === 'maps' && !(menuLeg.from.place && menuLeg.to.place)))
+  ) {
+    setLegMenu(null);
+  }
+
   const edit = (activityId: string) =>
     router.push(editActivityHref(tripId, activityId, selected, view));
   const add = (date: string | null) => router.push(newActivityHref(tripId, date, selected, view));
@@ -473,8 +504,6 @@ export function ItinerarySection({
   }
   if (!result.activities) return <EmptyState loading title="Loading itinerary" />;
 
-  const itinerary = groupActivities(result.activities, startDate, endDate);
-  const day = selected ? dayOf(itinerary, selected) : null;
   const outsideCount = itinerary.outside.reduce((sum, d) => sum + countOf(d), 0);
 
   const firstDay = parseIsoParts(startDate);
@@ -524,18 +553,51 @@ export function ItinerarySection({
       reveal={reveal === activity.id}
       onRevealed={() => setReveal(null)}
       menu={menu?.id === activity.id ? menu.which : null}
-      onMenu={(which) =>
+      onMenu={(which) => {
+        if (which) setLegMenu(null);
         setMenu((open) => {
           if (which) return { id: activity.id, which };
           // A late close from a card never takes down another card's menu.
           return open?.id === activity.id ? null : open;
-        })
-      }
+        });
+      }}
     />
   );
+  const dayOrder = day ? [...day.timed, ...day.untimed] : [];
+  /** The way on from an activity of the day, while routes are shown. */
+  const travelAfter = (activity: ActivityDto) => {
+    if (!routes.state.shown) return null;
+    const travel = routes.view.legs.find((l) => l.from.id === activity.id);
+    if (!travel) return null;
+    const next = dayOrder[dayOrder.findIndex((a) => a.id === activity.id) + 1];
+    return (
+      <TravelRow
+        travel={travel}
+        dayMode={routes.state.mode}
+        loading={routes.loading}
+        disabled={disabled}
+        naming={next?.id !== travel.to.id}
+        menu={legMenu?.key === travel.key ? legMenu.which : null}
+        onMenu={(which, open) => {
+          if (open) setMenu(null);
+          setLegMenu((current) => {
+            if (open) return { key: travel.key, which };
+            // A late close never takes down another menu.
+            return current?.key === travel.key && current.which === which ? null : current;
+          });
+        }}
+        onMode={(mode) => routes.setLegMode(travel.key, mode)}
+      />
+    );
+  };
   const list = (label: string, items: ActivityDto[], showDate = false) => (
     <View role="list" aria-label={label} accessibilityLabel={label} style={styles.list}>
-      {items.map((a) => card(a, showDate))}
+      {items.map((a) => (
+        <Fragment key={a.id}>
+          {card(a, showDate)}
+          {travelAfter(a)}
+        </Fragment>
+      ))}
     </View>
   );
   const dayPicker =
@@ -662,6 +724,13 @@ export function ItinerarySection({
                 {countOf(day) === 0 ? (
                   <EmptyState compact title="Nothing planned for this day yet." />
                 ) : null}
+                {stops.length > 1 ? (
+                  <RouteBar key={selected} routes={routes} disabled={disabled} />
+                ) : countOf(day) > 0 ? (
+                  <Text variant="caption" color="muted">
+                    Routes need two activities on this day that are not cancelled.
+                  </Text>
+                ) : null}
                 {day.timed.length > 0 ? list('Timed activities', day.timed) : null}
                 {day.untimed.length > 0 ? (
                   <>
@@ -671,6 +740,7 @@ export function ItinerarySection({
                     {list('Activities without a time', day.untimed)}
                   </>
                 ) : null}
+                {stops.length > 1 ? <RouteCredits routes={routes} /> : null}
               </Card>
             ) : null}
 
@@ -718,6 +788,7 @@ export function ItinerarySection({
               // Nothing of one account or trip is carried to another.
               key={owner}
               map={map}
+              routes={routes}
               activities={result.activities}
               day={selected}
               visible={onTrip && inSection && mapShown}

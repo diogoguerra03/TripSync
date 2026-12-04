@@ -5,6 +5,7 @@ import { dropBookings } from '@/features/bookings/bookingCache';
 import { dropChecklists } from '@/features/checklists/checklistCache';
 import { dropFinance } from '@/features/expenses/financeCache';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
+import { dropRoutes } from '@/features/itinerary/routeCache';
 import { memberKeys } from '@/features/members/memberKeys';
 import { tripKeys } from '@/features/trips/useTrips';
 
@@ -67,6 +68,7 @@ export function afterAccepted(
   void client.invalidateQueries({ queryKey: memberKeys.list(owner, tripId), exact: true });
   // Nothing kept from an earlier membership is shown again.
   dropItinerary(client, owner, tripId);
+  dropRoutes(client, owner, tripId);
   dropFinance(client, owner, tripId);
   dropChecklists(client, owner, tripId);
   dropBookings(client, owner, tripId);

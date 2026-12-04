@@ -1,8 +1,13 @@
 import type { MapPlace } from './markers';
 
+/** A calculated route to draw, longitude first. */
+export type MapLine = { key: string; mode: 'WALK' | 'DRIVE'; coordinates: [number, number][] };
+
 /** What a map renderer takes. The web draws it with MapLibre; native has no renderer yet. */
 export type TripMapProps = {
   places: MapPlace[];
+  /** Routes between places. They never move the camera. */
+  lines?: MapLine[];
   /** The activity to highlight, if any. */
   selectedId: string | null;
   /** Counts the choices made outside the map: each brings the selection into view again. */

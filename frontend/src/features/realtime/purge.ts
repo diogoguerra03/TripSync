@@ -5,6 +5,7 @@ import { bookingKeys, bookingWriteKeys } from '@/features/bookings/bookingCache'
 import { checklistKeys, checklistWriteKeys } from '@/features/checklists/checklistCache';
 import { financeKeys } from '@/features/expenses/financeCache';
 import { itineraryKeys, itineraryWriteKeys } from '@/features/itinerary/itineraryCache';
+import { routeKeys } from '@/features/itinerary/routeCache';
 import { memberKeys } from '@/features/members/memberKeys';
 import { tripKeys } from '@/features/trips/useTrips';
 
@@ -20,6 +21,7 @@ function contentKeys(userId: string, tripId: string): QueryKey[] {
     // Also the prefix of the owner's invitation lists.
     memberKeys.list(userId, tripId),
     itineraryKeys.trip(userId, tripId),
+    routeKeys.trip(userId, tripId),
     financeKeys.trip(userId, tripId),
     financeKeys.prepare(userId, tripId),
     bookingKeys.trip(userId, tripId),
