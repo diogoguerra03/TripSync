@@ -72,8 +72,9 @@ emulator) and add the origin to `CORS_ALLOWED_ORIGINS` if needed (web only).
 ## Google sign-in
 
 Web only. "Continue with Google" on Sign in and Create account is one flow (Supabase OAuth with PKCE): a new Google
-user gets an account and then the usual username setup. **It has not yet been tried with a real Google account**; the
-automated checks use fakes.
+user gets an account and then the usual username setup. **Google sign-in has been confirmed to work manually** with a
+real account. The other live scenarios below (cancelling, an expired attempt, linking to a password account, a
+production origin, Firefox, Safari) have not been verified; the automated checks use fakes.
 
 ### URLs to configure
 
@@ -111,7 +112,7 @@ scopes (`openid`, email, profile) are requested.
   this project.
 - Email sign-up now also uses PKCE in the browser: the confirmation link returns with a `code` the app ignores, and
   the user signs in as before.
-- There is no password recovery flow yet, so Google adds none.
+- Password recovery (below) is separate and does not change this flow.
 
 ### Native (not implemented)
 
@@ -120,10 +121,73 @@ dependency), `tripsync://auth/callback` in Supabase's Redirect URLs and a handle
 (React Native has no `crypto.subtle`), and a development build. An iOS release offering Google sign-in also has to
 meet App Store guideline 4.8 (an equivalent privacy-focused login, such as Sign in with Apple).
 
+## Password recovery
+
+Web only, on a secure context (https or `localhost`). "Forgot password?" on Sign in opens `/forgot-password`; the email
+link returns to `/reset-password`, where the new password is typed twice (the same rules as registration). It follows
+Supabase's PKCE recovery flow. **It has never been run against a real Supabase project or sent a real email**; the
+automated checks use fakes.
+
+### What to configure (nothing was changed in any dashboard)
+
+| Where | Setting | Value |
+| ----- | ------- | ----- |
+| Supabase, Authentication, URL Configuration | Redirect URLs | `http://localhost:8081/reset-password`, and `https://<your domain>/reset-password` in production (as well as the `/auth/callback` entries above) |
+| Supabase, Authentication, URL Configuration | Site URL | the app's origin, as for Google |
+| Supabase, Authentication, Email Templates, Reset password | Link | keep `{{ .ConfirmationURL }}` (the default) |
+| Supabase, Authentication, SMTP | Custom SMTP | needed before anyone outside the project team can recover a password |
+
+- If the address is not in Redirect URLs, Supabase returns to the Site URL instead, and the app does not treat that as
+  a recovery.
+- A template built from `{{ .SiteURL }}` or `{{ .TokenHash }}` does not work with this screen.
+- Per Supabase's documentation: email security scanners that open links (such as Microsoft Safe Links) can use up the
+  link before the person does, and link tracking in a mail service can break it.
+- Per Supabase's documentation: the built-in mail service sends only to the project team's addresses, a couple per
+  hour. Custom SMTP starts with its own low hourly limit, to be raised as needed. One address can ask once a minute.
+- If the project requires the current password or a reauthentication to change a password, the update can be refused.
+  Check this on the live project.
+
+### Behaviour
+
+- The answer to a request is the same whether or not the address has an account.
+- **Open the newest email, in the browser that asked for it.** The PKCE verifier stays in that browser, and there is
+  one pending recovery per browser. The code is valid for a few minutes after the link is opened, and only once.
+- A recovery session is kept apart from the app's own session, only in memory. It cannot open trips, and reloading or
+  leaving the page ends it: request a new link.
+- A link opened while someone is signed in does nothing until they choose "Sign out and continue".
+- After a confirmed change the app asks Supabase to sign out **every session of that account** (global sign-out: all
+  devices and browsers, whether signed in with a password or Google), and the person signs in with the new password.
+- **Access tokens already issued stay valid until they expire** (Supabase's JWT expiry, one hour by default). The
+  backend checks a token's signature, expiry, issuer and audience, and does not ask Supabase whether its session
+  still exists. Global sign-out stops sessions from being renewed; it does not cut off an open device at once.
+- If the sign-out is not confirmed, the screen says so. After a lost connection, a timeout, a server error or a rate
+  limit it offers to try again while the page stays open; after a refusal, request a new link and choose another
+  password. Leaving, reloading or closing the page also gives up the retry.
+- Cancelling, a refused password change and a change with no clear answer sign out nothing else.
+- The code is removed from the address and history entry. Passwords, codes and links are not logged by the app.
+
+### Limits
+
+- `over_email_send_rate_limit` is answered like a success, so that it reveals nothing about the address. If it means
+  the project's email quota is used up, no email arrives although the screen says one may.
+- A server error while sending is shown as an error; it could in theory differ between known and unknown addresses.
+  Anyone can also call Supabase directly, where the app's wording gives no protection.
+- If a second request fails without a clear answer (network, server error), the app keeps the earlier request's
+  verifier. Should that second email have been sent after all, its link will not work: request another.
+- Each request is cut off after 15 seconds. A password change can need more than one (a token refresh first), so the
+  screen waits for its real outcome, up to about a minute on a very bad connection, with Cancel inactive meanwhile.
+  If that refresh fails, the screen calls the change unconfirmed although nothing was sent. Two requests overlapping (two tabs, or leaving the screen and asking again
+  while one is pending) can still leave the wrong verifier behind, and so can closing the page while a recovery is
+  still being signed out after another link was asked for: request another email.
+- Closing or reloading the page after the password changed but before the sign-out finished leaves the other sessions
+  signed in, with no message.
+- Native is not implemented (the link is hidden), for the same reasons as Google sign-in.
+
 ## What works today
 
 - **Accounts:** registration and sign-in through Supabase, with email and password or, on the web, Google (see
-  "Google sign-in" above); the API accepts Supabase JWTs.
+  "Google sign-in" above); the API accepts Supabase JWTs. On the web, a forgotten password can be reset by email (see
+  "Password recovery" above; not yet tried live).
 - **Usernames:** the app asks a signed-in user to choose one before showing anything else, and the profile can
   change it (30-day wait between changes). This gate is in the **frontend**: the API does not reject every request
   from a user without a username.
@@ -492,7 +556,8 @@ Shared checklists of a trip. Roadmap: 8.2 persistence and backend (approved); 8.
   Changes by others appear live (see "Real-time events"), and also with **Refresh**.
 - "Hide completed items" and half-typed items are not kept across a reload.
 - 8.4: the dialogs cover the bottom tab bar on phones (as the budget dialog does); a template shows a compact,
-  read-only "Included items" panel; an empty section shows an icon and a "Create your first checklist" button.
+  read-only "Included items" panel; an empty section shows an icon and a "Create your first checklist" button, and
+  "New checklist" appears in the header once there is a checklist.
 - Data is cached per account and trip, in memory only.
 
 **Rules.** Every current member reads, creates, edits, ticks, assigns, orders and deletes items, and creates, renames
@@ -552,6 +617,18 @@ the 9.4 mobile polish, at 320 and 390px. This is not release readiness (PLAN.md 
   stops are never inferred.
 - The form adapts to the category. Changing to a category that does not take origin/destination asks you to clear
   them first. A notice says confirmation reference, link and notes are shared with all trip members.
+- An empty section offers only "Add your first booking"; "New booking" appears in the header once there is a booking,
+  also when the filters show none of them.
+- An empty date picker opens at the other end's date or, failing that, at the trip's first month, with the trip dates
+  marked. Nothing is filled in. A date outside the trip shows a warning and can still be saved. (A picker opened
+  before the trip has loaded stays on today's month.)
+- Web: opening a date picker scrolls only as far as needed to show it; one taller than the space starts at its month
+  and arrows, with "Close" a short scroll below (Escape closes too). On very short screens, keeping the focused day
+  visible can scroll the month out of view.
+- Check-out or arrival before check-in or departure is refused before sending, following the API's rules below: with a
+  zone on both ends the instants are compared, so an arrival on an earlier local date is possible. Times that a zone
+  skips or repeats are reported on the field. This uses the browser's time zone data, which can differ from the
+  server's; an end that is unchanged on a saved booking is never refused for that, and the server stays the authority.
 - Copy confirmation reference (web only). A link opens only when it is a valid `https` URL (the card shows the host).
 - Link existing activities and expenses (titles only). Several bookings can share an expense. A deleted expense shows
   a notice with an explicit Unlink. Bookings never touch the finance data.
