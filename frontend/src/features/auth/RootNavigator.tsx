@@ -1,4 +1,4 @@
-import { SplashScreen, Stack } from 'expo-router';
+import { SplashScreen, Stack, usePathname } from 'expo-router';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
@@ -8,6 +8,7 @@ import { AccountSetupGate } from '@/features/username/AccountSetupGate';
 import { colors } from '@/theme';
 
 import { useAuth } from './AuthProvider';
+import { RESET_PATH, recoveryUnderWay } from './passwordRecovery';
 
 /**
  * Chooses what exists for the current auth status and account state.
@@ -28,6 +29,7 @@ export function RootNavigator() {
   // closes an open app.
   const currentUser = useCurrentUser();
   const appReady = status === 'signedIn' && currentUser.data?.usernameRequired === false;
+  const pathname = usePathname();
 
   useEffect(() => {
     // Keeps the native splash screen up until the first status is known.
@@ -58,7 +60,11 @@ export function RootNavigator() {
   }
 
   // Signed in, but the account is not known to be complete (loading, failed, username missing).
-  if (status === 'signedIn' && !appReady) return <AccountSetupGate />;
+  // Except over an open password recovery, which is not the app's session: signing in from another
+  // tab must not throw it (and what was typed) away. No signed-in screen is mounted by this.
+  if (status === 'signedIn' && !appReady && !(pathname === RESET_PATH && recoveryUnderWay())) {
+    return <AccountSetupGate />;
+  }
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
@@ -90,6 +96,8 @@ export function RootNavigator() {
       {/* Where Google returns to. Reachable in both states (it signs in, then leaves), and last so
           that it is never the screen a closed guard falls back to. */}
       <Stack.Screen name="auth/callback" />
+      {/* Where the password recovery email returns to. Both states too: signed in, it asks first. */}
+      <Stack.Screen name="reset-password" />
     </Stack>
   );
 }

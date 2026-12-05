@@ -468,10 +468,12 @@ describe('the section', () => {
     expect(text(/1\.?250|12[.,]50|EUR/)).toBe(0);
   });
 
-  it('says so when there are none, with its own action, besides the header button', async () => {
+  it('offers one way to add while there are none, and the header action once there are', async () => {
     server.state.bookings = [];
     await open();
     expect(screen.getByText('No bookings yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New booking' })).toBeNull();
+    expect(button('Refresh bookings')).toBeTruthy();
     expect(screen.queryByRole('radio', { name: /Flight/ })).toBeNull();
     await press('Add your first booking');
     expect(dialog().getByText('New booking')).toBeTruthy();
@@ -826,21 +828,34 @@ describe('creating a booking', () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
-  it('shows the server field errors for a time that does not exist and one that happens twice', async () => {
+  it('says before sending that a time does not exist or happens twice in its zone', async () => {
     await openNew();
     await type('Title', 'Gap');
     await type('Departure date', '2027-03-28');
     await type('Departure time', '01:30');
     await type('Departure time zone', 'Europe/Lisbon');
+    expect(dialog().getByText(/does not exist in this time zone/)).toBeTruthy();
+    await type('Departure date', '2027-10-31');
+    expect(dialog().getByText(/happens twice in this time zone/)).toBeTruthy();
+    await inDialog('Create booking');
+    expect(createMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Departure time').props.value).toBe('01:30');
+  });
+
+  it('shows the server field errors for a time it refuses', async () => {
+    createMock.mockRejectedValueOnce(
+      new ApiError('http', 422, 'x', {
+        fieldErrors: [{ field: 'startTime', code: 'nonexistent_local_time', message: 'x' }],
+      }),
+    );
+    await openNew();
+    await type('Title', 'Gap');
+    await type('Departure date', '2027-06-01');
+    await type('Departure time', '09:00');
     await inDialog('Create booking');
     expect(createMock).toHaveBeenCalledTimes(1);
     expect(dialog().getByText(/does not exist in this time zone/)).toBeTruthy();
     expect(screen.getByLabelText('Title').props.value).toBe('Gap');
-
-    await type('Departure date', '2027-10-31');
-    await inDialog('Create booking');
-    expect(createMock).toHaveBeenCalledTimes(2);
-    expect(dialog().getByText(/happens twice in this time zone/)).toBeTruthy();
   });
 
   it('puts a refusal for a field that is not shown in a message, and never echoes a value', async () => {
@@ -1782,5 +1797,102 @@ describe('narrow and wide screens', () => {
     expect(dialog().getByText('Category')).toBeTruthy();
     expect(sideways('Category')).toBe(narrow);
     expect(dialog().getByRole('radio', { name: 'Cancelled' })).toBeTruthy();
+  });
+});
+
+describe('the calendars and the order of the two ends', () => {
+  // The suite's trip runs from 12 to 18 March 2099.
+  const calendar = (field: string) => press(`Open calendar for ${field} date`);
+  const day = (name: RegExp) => screen.getByRole('button', { name });
+  const value = (label: string) => screen.getByLabelText(label).props.value;
+  const outside = () => screen.queryAllByText(/is outside the trip/);
+
+  it('opens an empty calendar at the trip, marks its days and fills nothing in', async () => {
+    await openNew();
+    await calendar('departure');
+    expect(screen.getByText('March 2099')).toBeTruthy();
+    expect(day(/12 March 2099, trip dates/)).toBeTruthy();
+    expect(day(/18 March 2099, trip dates/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /19 March 2099, trip dates/ })).toBeNull();
+    expect(screen.getByText('Trip dates: 12 Mar - 18 Mar 2099')).toBeTruthy();
+    expect(value('Departure date')).toBe('');
+  });
+
+  it('offers the end from the start on, and two days earlier between two zoned times', async () => {
+    await openNew();
+    await type('Departure date', '2099-05-10');
+    await calendar('arrival');
+    expect(screen.getByText('May 2099')).toBeTruthy();
+    expect(day(/ 9 May 2099, not available/).props.accessibilityState.disabled).toBe(true);
+    expect(day(/10 May 2099/).props.accessibilityState.disabled).toBe(false);
+    expect(screen.getByText(/Not before departure .* Add both times and time zones/)).toBeTruthy();
+    await type('Departure time', '10:00');
+    await type('Departure time zone', 'Asia/Tokyo');
+    expect(day(/ 9 May 2099, not available/)).toBeTruthy();
+    await type('Arrival time', '09:00');
+    await type('Arrival time zone', 'Pacific/Honolulu');
+    expect(day(/ 9 May 2099/).props.accessibilityState.disabled).toBe(false);
+    expect(day(/ 7 May 2099, not available/)).toBeTruthy();
+    expect(screen.queryByText(/Not before departure/)).toBeNull();
+    expect(value('Arrival date')).toBe('');
+  });
+
+  it('has the header action once there are bookings', async () => {
+    await open();
+    expect(button('New booking')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add your first booking' })).toBeNull();
+  });
+
+  it('warns about a date outside the trip and saves it all the same', async () => {
+    await openNew();
+    await type('Title', 'Early flight');
+    await type('Departure date', '2099-03-12');
+    expect(outside()).toHaveLength(0);
+    await type('Departure date', '2099-03-11');
+    expect(outside()).toHaveLength(1);
+    await inDialog('Create booking');
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing and opens at today while the trip is not known', async () => {
+    mocked(getTrip).mockRejectedValue(new ApiError('http', 500, 'x'));
+    // The trip's page cannot be shown then: the dialog is opened by its address.
+    await open('/trips/t1/bookings/new');
+    await type('Departure date', '2001-01-01');
+    expect(outside()).toHaveLength(0);
+    await type('Departure date', '');
+    await calendar('departure');
+    expect(screen.queryByText(/^Trip dates:/)).toBeNull();
+    expect(screen.queryByText('March 2099')).toBeNull();
+  });
+
+  it('refuses an end before the start as soon as it is typed, and does not send it', async () => {
+    await openNew();
+    await type('Title', 'Stay');
+    await choose('Accommodation');
+    await type('Check-in date', '2099-03-14');
+    await type('Check-out date', '2099-03-13');
+    expect(dialog().getByText('The end cannot be before the start.')).toBeTruthy();
+    await inDialog('Create booking');
+    expect(createMock).not.toHaveBeenCalled();
+    expect(value('Check-out date')).toBe('2099-03-13');
+    await type('Check-in date', '2099-03-12');
+    expect(dialog().queryByText('The end cannot be before the start.')).toBeNull();
+  });
+
+  it('saves other changes to a booking whose stored times the device would read differently', async () => {
+    server.state.bookings = [
+      booking('z', 'Stored', {
+        startDate: '2027-03-28',
+        startTime: '01:30',
+        startTimeZone: 'Europe/Lisbon',
+      }),
+    ];
+    await open('/trips/t1/bookings/z');
+    expect(dialog().queryByText(/does not exist/)).toBeNull();
+    await type('Title', 'Renamed');
+    await inDialog('Save');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock.mock.calls[0][2]).toEqual({ version: 0, title: 'Renamed' });
   });
 });

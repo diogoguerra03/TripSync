@@ -336,7 +336,9 @@ function Checklists({ tripId, userId, active, disabled }: Props & { userId: stri
       report('Order not saved', outcome, ORDER_UNCERTAIN);
     },
 
-    onVanish: () => void focusNode(newButton.current),
+    // The last list takes "New checklist" with it: Refresh is what stays then.
+    onVanish: () =>
+      void focusNode((lists?.length ?? 0) > 1 ? newButton.current : refreshButton.current),
   };
   // The cards are memoised: they get functions that never change and always run the latest ones.
   const latest = useRef(actionsNow);
@@ -403,7 +405,10 @@ function Checklists({ tripId, userId, active, disabled }: Props & { userId: stri
               disabled={disabled}
               onPress={refresh}
             />
-            <Button ref={newButton} label="New checklist" disabled={disabled} onPress={add} />
+            {/* With nothing yet, the empty state below holds the one way to add. */}
+            {lists.length > 0 ? (
+              <Button ref={newButton} label="New checklist" disabled={disabled} onPress={add} />
+            ) : null}
           </View>
         }
       />

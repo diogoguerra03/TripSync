@@ -1,9 +1,13 @@
+import { Link } from 'expo-router';
 import { useRef, useState } from 'react';
-import { type TextInputInstance } from 'react-native';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
+import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
+import { canUseOAuthRedirect } from '@/lib/supabase/oauthSupport';
+import { MIN_TOUCH, spacing } from '@/theme';
 
 import { AuthFooterLink } from './AuthFooterLink';
 import { AuthLayout } from './AuthLayout';
@@ -76,24 +80,34 @@ export function LoginScreen() {
         submitBehavior="submit"
         onSubmitEditing={() => passwordRef.current?.focus()}
       />
-      <TextField
-        ref={passwordRef}
-        label="Password"
-        value={password}
-        onChangeText={(v) => {
-          setPassword(v);
-          if (errors.password) setErrors((e) => ({ ...e, password: undefined }));
-        }}
-        error={errors.password}
-        editable={!busy}
-        passwordToggle
-        autoCapitalize="none"
-        autoComplete="current-password"
-        autoCorrect={false}
-        textContentType="password"
-        returnKeyType="go"
-        onSubmitEditing={() => void submit()}
-      />
+      <View style={styles.password}>
+        <TextField
+          ref={passwordRef}
+          label="Password"
+          value={password}
+          onChangeText={(v) => {
+            setPassword(v);
+            if (errors.password) setErrors((e) => ({ ...e, password: undefined }));
+          }}
+          error={errors.password}
+          editable={!busy}
+          passwordToggle
+          autoCapitalize="none"
+          autoComplete="current-password"
+          autoCorrect={false}
+          textContentType="password"
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
+        />
+        {/* Recovery needs the same browser support as Google sign-in (PKCE). */}
+        {canUseOAuthRedirect() ? (
+          <Link href="/forgot-password" accessibilityRole="link" style={styles.forgot}>
+            <Text variant="label" color="primary">
+              Forgot password?
+            </Text>
+          </Link>
+        ) : null}
+      </View>
       <Button
         label="Sign in"
         onPress={() => void submit()}
@@ -103,3 +117,9 @@ export function LoginScreen() {
     </AuthLayout>
   );
 }
+
+const styles = StyleSheet.create({
+  password: { gap: spacing.xs },
+  // Discreet, against the right edge; the padding keeps the target 44 high.
+  forgot: { alignSelf: 'flex-end', paddingVertical: (MIN_TOUCH - 20) / 2 },
+});

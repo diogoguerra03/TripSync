@@ -299,7 +299,8 @@ describe('the section', () => {
     await open();
     expect(screen.getByText('No checklists yet')).toBeTruthy();
     expect(queryBox('Hide completed items')).toBeNull();
-    // A way in where the lists would be, besides the header's own button.
+    // One way in, where the lists would be: the header has no button of its own then.
+    expect(screen.queryByRole('button', { name: 'New checklist' })).toBeNull();
     await press('Create your first checklist');
     expect(dialog().getByText('New checklist')).toBeTruthy();
     await inDialog('Cancel');
@@ -309,6 +310,7 @@ describe('the section', () => {
       checklist('d', 'Done one', [item('d1', 'Only', { completed: true })]),
     ];
     await press('Refresh checklists');
+    expect(screen.getByRole('button', { name: 'New checklist' })).toBeTruthy();
     expect(screen.getByText('No items yet')).toBeTruthy();
     expect(text('All 1 done')).toBeGreaterThan(0);
   });

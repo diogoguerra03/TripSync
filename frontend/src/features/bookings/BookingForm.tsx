@@ -16,19 +16,28 @@ import { Button } from '@/components/Button';
 import { ChipGroup } from '@/components/ChipGroup';
 import { useToast } from '@/components/feedback';
 import { FormActions } from '@/components/FormActions';
+import { Icon } from '@/components/Icon';
 import { ModalSheet } from '@/components/ModalSheet';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
+import { useAnnounce } from '@/components/useAnnounce';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { itineraryKeys } from '@/features/itinerary/itineraryCache';
 import { useActivities } from '@/features/itinerary/useActivities';
 import { normalizeTimeText, sanitizeTimeInput } from '@/features/itinerary/validation';
 import { deletedWhileEditing } from '@/features/realtime/messages';
 import { DateField, DatePickerPanel } from '@/features/trips/DateField';
-import { normalizeDateText } from '@/features/trips/dates';
+import {
+  compareParts,
+  formatIsoParts,
+  normalizeDateText,
+  parseIsoParts,
+} from '@/features/trips/dates';
+import { formatDateRange, formatShortDate } from '@/features/trips/format';
 import { useDiscardGuard } from '@/features/trips/useDiscardGuard';
+import { useTrip } from '@/features/trips/useTrip';
 import { codePointLength, normalizeDescription } from '@/features/trips/validation';
-import { spacing, useLayout } from '@/theme';
+import { colors, spacing, useLayout } from '@/theme';
 
 import { bookingKeys } from './bookingCache';
 import { canCopy, copyText } from './clipboard';
@@ -46,17 +55,24 @@ import { LinkPicker } from './LinkPicker';
 import {
   buildChanges,
   buildCreate,
+  earliestEnd,
   emptyValues,
+  END_BEFORE_START,
+  endsAreInstants,
   hasChanges,
   hasRoute,
+  isOutsideTrip,
   LINK_GONE_CODES,
+  liveScheduleErrors,
   mapServerErrors,
   rebase,
+  tripRange,
   validateValues,
   valuesOf,
   type BookingErrors,
   type BookingField,
   type BookingValues,
+  type TripRange,
 } from './logic';
 import { CREATE_UNCERTAIN, describeBookingError, PRIVACY_NOTICE, SAVE_UNCERTAIN } from './messages';
 import { useExpenseOptions } from './useBookings';
@@ -88,6 +104,16 @@ const SCREEN_ORDER: BookingField[] = [
   'notes',
 ];
 
+/**
+ * The field's own message goes; changing either end also takes away "the end is before the start",
+ * which `liveScheduleErrors` puts back while it is still so.
+ */
+function clearOnEdit(errors: BookingErrors, field: BookingField): BookingErrors {
+  const order = errors.endDate === END_BEFORE_START && /^(start|end)(Date|Time)/.test(field);
+  if (!errors[field] && !order) return errors;
+  return { ...errors, [field]: undefined, ...(order ? { endDate: undefined } : null) };
+}
+
 const same = (a: BookingValues, b: BookingValues) => JSON.stringify(a) === JSON.stringify(b);
 
 type Props = {
@@ -103,6 +129,21 @@ type Props = {
   count?: number;
   onLost: () => void;
 };
+
+/** A date that is not one of the trip's days: said, never refused. */
+function OutsideTrip({ noun, range }: { noun: string; range: TripRange }) {
+  const days = formatDateRange(formatIsoParts(range.start), formatIsoParts(range.end));
+  const message = `${noun} is outside the trip (${days}). You can still save.`;
+  useAnnounce(message);
+  return (
+    <View style={styles.outside}>
+      <Icon name="alert-circle-outline" size={18} color={colors.accentStrong} />
+      <Text variant="caption" color="accentStrong" style={styles.outsideText}>
+        {message}
+      </Text>
+    </View>
+  );
+}
 
 /** The dialog for a new booking and for editing one: the same fields, adapted to the category. */
 export function BookingForm({ mode, tripId, first, latest, gone = false, count, onLost }: Props) {
@@ -147,6 +188,9 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
     };
   }, []);
 
+  // Only to guide the calendars and the warning: the form never waits for it, nor fills from it.
+  const range = tripRange(useTrip(tripId, { enabled: focused }).trip);
+
   const queryClient = useQueryClient();
   const userId = useAuth().user?.id ?? null;
   const activities = useActivities(tripId, { enabled: focused && wantsLists.activity });
@@ -180,7 +224,7 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
 
   function edit(field: BookingField, value: string) {
     setValues((now) => ({ ...now, [field]: value }));
-    setErrors((now) => (now[field] ? { ...now, [field]: undefined } : now));
+    setErrors((now) => clearOnEdit(now, field));
   }
   const tidy = (field: 'startDate' | 'endDate' | 'startTime' | 'endTime') =>
     setValues((now) => ({
@@ -238,7 +282,7 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
 
   async function save() {
     if (running.current || gone || limit) return;
-    const found = validateValues(values);
+    const found = validateValues(values, editing ? base.values : undefined);
     if (Object.keys(found).length > 0) {
       setErrors(found);
       setNotice('Some details need fixing. Check the fields below.');
@@ -304,6 +348,9 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
     } else if (outcome.kind === 'failed') refused(outcome.error);
   }
 
+  // Shown as soon as the two ends are complete, not only on saving.
+  const live = liveScheduleErrors(values, editing ? base.values : undefined);
+
   const row = [styles.row, isWide && styles.rowWide];
   const cell = isWide ? styles.cell : undefined;
 
@@ -347,6 +394,23 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
     const date = `${side}Date` as const;
     const time = `${side}Time` as const;
     const zone = `${side}TimeZone` as const;
+    const startDay = parseIsoParts(values.startDate.trim());
+    // An empty calendar opens where the booking most likely is: by the other end, else the trip.
+    const openAt =
+      side === 'end'
+        ? (startDay ?? range?.start ?? null)
+        : (parseIsoParts(values.endDate.trim()) ?? range?.start ?? null);
+    const earliest = side === 'end' ? earliestEnd(values) : null;
+    const min = earliest && compareParts(earliest, MIN_PARTS) > 0 ? earliest : MIN_PARTS;
+    // Why days are off in the end calendar. Between two time zones earlier ones are offered.
+    const calendarNote =
+      side === 'end' && startDay && earliest && compareParts(earliest, startDay) === 0
+        ? `Not before ${nouns.start.toLowerCase()} (${formatShortDate(values.startDate.trim())}).${
+            route && !endsAreInstants(values)
+              ? ' Arriving on an earlier local date? Add both times and time zones first.'
+              : ''
+          }`
+        : null;
     return (
       <View style={styles.group}>
         <Text variant="label" accessibilityRole="header" aria-level={3}>
@@ -360,7 +424,7 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
               value={values[date]}
               onChange={(v) => edit(date, v)}
               onBlur={() => tidy(date)}
-              error={errors[date]}
+              error={errors[date] ?? live[date]}
               editable={!saving}
               calendarOpen={calendar === side}
               onToggleCalendar={() => {
@@ -376,7 +440,7 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
               value={values[time]}
               onChangeText={(v) => edit(time, sanitizeTimeInput(v))}
               onBlur={() => tidy(time)}
-              error={errors[time]}
+              error={errors[time] ?? live[time]}
               placeholder="HH:mm"
               keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'}
               autoComplete="off"
@@ -385,6 +449,9 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
             />
           </View>
         </View>
+        {range && isOutsideTrip(values[date], range) ? (
+          <OutsideTrip noun={noun} range={range} />
+        ) : null}
         <TextField
           ref={input(zone)}
           label={`${noun} time zone`}
@@ -402,9 +469,12 @@ export function BookingForm({ mode, tripId, first, latest, gone = false, count, 
           <DatePickerPanel
             label={`${noun.toLowerCase()} date`}
             value={values[date]}
-            min={MIN_PARTS}
+            min={min}
             max={MAX_PARTS}
-            openAt={null}
+            openAt={openAt}
+            focusOpenAt
+            highlight={range ? { ...range, label: 'Trip dates' } : null}
+            note={calendarNote}
             onSelect={(iso) => {
               edit(date, iso);
               closeCalendar(date);
@@ -611,4 +681,6 @@ const styles = StyleSheet.create({
   warning: { gap: spacing.sm },
   reference: { gap: spacing.sm },
   referenceField: { flexShrink: 1 },
+  outside: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  outsideText: { flex: 1, minWidth: 0 },
 });

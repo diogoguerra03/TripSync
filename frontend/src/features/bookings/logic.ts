@@ -15,7 +15,13 @@ import {
 } from '@/api/bookings';
 import type { FieldError } from '@/api/client';
 import { normalizeTimeText } from '@/features/itinerary/validation';
-import { daysBetween, parseIsoParts } from '@/features/trips/dates';
+import {
+  addDays,
+  compareParts,
+  daysBetween,
+  parseIsoParts,
+  type IsoParts,
+} from '@/features/trips/dates';
 import { formatShortDate } from '@/features/trips/format';
 import {
   codePointLength,
@@ -25,6 +31,8 @@ import {
   normalizeDescription,
   normalizeLine,
 } from '@/features/trips/validation';
+
+import { zonedInstant } from './zonedTime';
 
 /** Whether the category has an origin and a destination. */
 export const hasRoute = (category: BookingCategory) => ROUTE_CATEGORIES.includes(category);
@@ -268,13 +276,27 @@ const OPTIONAL_LINES: [BookingField, number][] = [
 export const ROUTE_NOT_USED =
   'Only flights, trains, buses and car rentals have this. Clear it to save.';
 
+export const END_BEFORE_START = 'The end cannot be before the start.';
+const NONEXISTENT_TIME =
+  'That time does not exist in this time zone (the clocks go forward). Choose a time just before or after.';
+const AMBIGUOUS_TIME =
+  'That time happens twice in this time zone (the clocks go back). Choose a time just before or after.';
+
 /**
  * Everything the server checks that can be checked here. It stays the authority: this only spares a
- * round trip, and where it cannot be sure (an arrival that reads earlier across zones, a time that
- * does not exist in a zone) it says nothing.
+ * round trip, and where it cannot be sure it says nothing.
+ *
+ * `saved`: the booking as the server accepted it. What depends on the device's time zone data is
+ * left to the server for what has not changed: an unchanged zone, a skipped or repeated time on an
+ * unchanged end, and the order while neither end has changed.
  */
-export function validateValues(raw: BookingValues): BookingErrors {
+export function validateValues(raw: BookingValues, saved?: BookingValues): BookingErrors {
   const v = normalizeValues(raw);
+  const was = saved ? normalizeValues(saved) : null;
+  const unchanged = (side: 'start' | 'end') =>
+    was !== null &&
+    ([`${side}Date`, `${side}Time`, `${side}TimeZone`] as const).every((f) => was[f] === v[f]);
+  const zones = !(unchanged('start') && unchanged('end'));
   const errors: BookingErrors = {};
   const title = titleProblem(v.title);
   if (title) errors.title = title;
@@ -316,19 +338,34 @@ export function validateValues(raw: BookingValues): BookingErrors {
       else if (!date) errors[timeKey] = 'A time needs a date.';
     }
     if (zone) {
-      const problem = zoneProblem(zone);
+      const problem = was?.[zoneKey] === zone ? null : zoneProblem(zone);
       if (problem) errors[zoneKey] = problem;
       else if (!time) errors[zoneKey] = 'A time zone needs a time.';
     }
   }
   if (v.endDate && !v.startDate && !errors.endDate) errors.endDate = 'An end needs a start date.';
 
+  const zoned = (side: 'start' | 'end') =>
+    Boolean(v[`${side}Date`] && v[`${side}Time`] && v[`${side}TimeZone`]);
+  const instants: Partial<Record<'start' | 'end', number>> = {};
+  for (const side of ['start', 'end'] as const) {
+    const sound = !errors[`${side}Date`] && !errors[`${side}Time`] && !errors[`${side}TimeZone`];
+    if (!zones || !sound || !zoned(side)) continue;
+    const found = zonedInstant(v[`${side}Date`], v[`${side}Time`], v[`${side}TimeZone`]);
+    if (found?.kind === 'instant') instants[side] = found.at;
+    else if (found && !unchanged(side)) {
+      errors[`${side}Time`] = found.kind === 'gap' ? NONEXISTENT_TIME : AMBIGUOUS_TIME;
+    }
+  }
+
   if (!errors.startDate && !errors.endDate && v.startDate && v.endDate) {
-    const zoned = (side: 'start' | 'end') =>
-      Boolean(v[`${side}Date`] && v[`${side}Time`] && v[`${side}TimeZone`]);
-    const bothZoned = zoned('start') && zoned('end');
-    // Across zones only the server can order two instants.
-    if (!bothZoned) {
+    if (zoned('start') && zoned('end')) {
+      // Two instants: an arrival may read earlier than the departure across zones.
+      const { start, end } = instants;
+      if (start !== undefined && end !== undefined && end < start) {
+        errors.endDate = END_BEFORE_START;
+      }
+    } else {
       const local =
         v.startTime &&
         v.endTime &&
@@ -338,10 +375,67 @@ export function validateValues(raw: BookingValues): BookingErrors {
         !errors.endTime;
       const start = local ? `${v.startDate}T${v.startTime}` : v.startDate;
       const end = local ? `${v.endDate}T${v.endTime}` : v.endDate;
-      if (end < start) errors.endDate = 'The end cannot be before the start.';
+      if (end < start) errors.endDate = END_BEFORE_START;
     }
   }
   return errors;
+}
+
+/**
+ * The chronology problems to show while the form is being filled in: the order of the two ends, and
+ * a time the clocks skip or repeat. Nothing while any date, time or zone is still half typed.
+ */
+export function liveScheduleErrors(v: BookingValues, saved?: BookingValues): BookingErrors {
+  for (const side of ['start', 'end'] as const) {
+    const date = v[`${side}Date`];
+    const time = v[`${side}Time`];
+    const zone = v[`${side}TimeZone`].trim();
+    if (date && dateProblem(date)) return {};
+    if (time && timeProblem(time)) return {};
+    if (zone && zone !== saved?.[`${side}TimeZone`].trim() && zoneProblem(zone)) return {};
+  }
+  const all = validateValues(v, saved);
+  const live: BookingErrors = {};
+  for (const field of ['startTime', 'endTime'] as const) {
+    if (all[field] === NONEXISTENT_TIME || all[field] === AMBIGUOUS_TIME) live[field] = all[field];
+  }
+  if (all.endDate === END_BEFORE_START) live.endDate = END_BEFORE_START;
+  return live;
+}
+
+// ---- the calendars
+
+export type TripRange = { start: IsoParts; end: IsoParts };
+
+/** The trip's days, or null while they are unknown or cannot be trusted. */
+export function tripRange(
+  trip: { startDate: string; endDate: string } | undefined,
+): TripRange | null {
+  const start = trip ? parseIsoParts(trip.startDate) : null;
+  const end = trip ? parseIsoParts(trip.endDate) : null;
+  return start && end && compareParts(start, end) <= 0 ? { start, end } : null;
+}
+
+/** A complete date that is not one of the trip's days. Allowed: only said. */
+export function isOutsideTrip(text: string, range: TripRange | null): boolean {
+  const date = parseIsoParts(text.trim());
+  if (!date || !range) return false;
+  return compareParts(date, range.start) < 0 || compareParts(date, range.end) > 0;
+}
+
+/** Both ends have a time and a zone: the server then orders instants, not the dates as they read. */
+export const endsAreInstants = (v: BookingValues) =>
+  [v.startTime, v.startTimeZone, v.endTime, v.endTimeZone].every((text) => text.trim() !== '');
+
+/**
+ * The first day the end calendar offers: the start's. Between instants in two zones the arrival may
+ * read earlier than the departure (across the date line), by two days at the very most.
+ */
+export function earliestEnd(v: BookingValues): IsoParts | null {
+  const start = parseIsoParts(v.startDate.trim());
+  if (!start) return null;
+  const twoZones = endsAreInstants(v) && v.startTimeZone.trim() !== v.endTimeZone.trim();
+  return twoZones ? addDays(start, -2) : start;
 }
 
 // ---- requests
@@ -440,11 +534,9 @@ const BY_CODE: Record<string, string> = {
   time_requires_date: 'A time needs a date.',
   time_zone_requires_time: 'A time zone needs a time.',
   end_requires_start: 'An end needs a start date.',
-  end_before_start: 'The end cannot be before the start.',
-  nonexistent_local_time:
-    'That time does not exist in this time zone (the clocks go forward). Choose a time just before or after.',
-  ambiguous_local_time:
-    'That time happens twice in this time zone (the clocks go back). Choose a time just before or after.',
+  end_before_start: END_BEFORE_START,
+  nonexistent_local_time: NONEXISTENT_TIME,
+  ambiguous_local_time: AMBIGUOUS_TIME,
   not_allowed_for_category: ROUTE_NOT_USED,
   activity_not_found: 'That activity is no longer on this trip. Choose another or remove the link.',
   expense_not_found: 'That expense is no longer on this trip. Choose another or remove the link.',

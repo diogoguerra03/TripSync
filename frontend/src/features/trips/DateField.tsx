@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type Ref } from 'react';
 import {
   Platform,
   Pressable,
@@ -25,7 +25,7 @@ import {
   weekdayOf,
   type IsoParts,
 } from './dates';
-import { formatLongDate, formatShortDate, MONTH_NAMES } from './format';
+import { formatDateRange, formatLongDate, formatShortDate, MONTH_NAMES } from './format';
 
 /**
  * What a date field accepts while the user types: digits and dashes, at most ten characters. This
@@ -145,6 +145,12 @@ type PanelProps = {
   max: IsoParts;
   /** Month shown when `value` is not a date (e.g. the start date's month for the end date). */
   openAt?: IsoParts | null;
+  /** Web: also put the focus on `openAt` (not on the month's first day) when nothing is selected. */
+  focusOpenAt?: boolean;
+  /** Days to mark, e.g. the trip's. Marking only: they restrict and select nothing. */
+  highlight?: { start: IsoParts; end: IsoParts; label: string } | null;
+  /** A short line under the days, e.g. why some cannot be chosen. */
+  note?: string | null;
   onSelect: (iso: string) => void;
   onClose: () => void;
 };
@@ -176,13 +182,25 @@ function monthAllowed(y: number, m: number, min: IsoParts, max: IsoParts): boole
  *
  * Keyboard (web): Tab reaches every day, arrow keys move by day and week, Escape closes. When the
  * panel opens, focus starts on the selected day, or on the first day that can be chosen when there
- * is none. Giving it back on close is the parent's part.
+ * is none, and the page scrolls only as far as needed to show the panel from its month downwards.
+ * Giving the focus back on close is the parent's part.
  *
  * Size: the arrows and rows are 44 high. Seven day columns cannot all be 44 wide on a narrow phone:
  * a cell is about 38 wide in a dialog at 320, and about 33 inside an activity card (still above the
  * 24 of WCAG 2.2 AA).
  */
-export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onClose }: PanelProps) {
+export function DatePickerPanel({
+  label,
+  value,
+  min,
+  max,
+  openAt,
+  focusOpenAt = false,
+  highlight,
+  note,
+  onSelect,
+  onClose,
+}: PanelProps) {
   // Unknown (0) until measured: drawn as on a wide screen.
   const [width, setWidth] = useState(0);
   const stacked = width > 0 && width < STACKED_HEADER_BELOW;
@@ -194,11 +212,15 @@ export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onCl
     const start = selected ?? openAt ?? today;
     return monthOf(clamp(start, min, max));
   });
-  const dayRefs = useRef(new Map<string, { focus?: () => void } | null>());
+  const dayRefs = useRef(
+    new Map<string, { focus?: (options?: { preventScroll: boolean }) => void } | null>(),
+  );
+  const panelRef = useRef<ComponentRef<typeof View>>(null);
   const pendingFocus = useRef<string | null>(null);
   const isWeb = Platform.OS === 'web';
 
-  const focusDay = (key: string) => dayRefs.current.get(key)?.focus?.();
+  const focusDay = (key: string, options?: { preventScroll: boolean }) =>
+    dayRefs.current.get(key)?.focus?.(options);
 
   // On opening, focus the selected day, else the first selectable one. Afterwards focus moves only
   // to a day that a key press moved to, once its month has rendered: changing month with the arrow
@@ -206,16 +228,33 @@ export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onCl
   useEffect(() => {
     if (!isWeb) return;
     let target = pendingFocus.current;
-    if (!opened.current) {
+    // On opening the scrolling is left to the effect below, which knows the panel's final size.
+    const opening = !opened.current;
+    if (opening) {
       opened.current = true;
       const usable =
         selected && compareParts(selected, min) >= 0 && compareParts(selected, max) <= 0;
-      target = formatIsoParts(usable ? selected : clamp({ ...view, d: 1 }, min, max));
+      const near = focusOpenAt && openAt?.y === view.y && openAt.m === view.m;
+      target = formatIsoParts(
+        usable ? selected : clamp(near ? openAt : { ...view, d: 1 }, min, max),
+      );
     }
     pendingFocus.current = null;
-    if (target) focusDay(target);
+    if (target) focusDay(target, opening ? { preventScroll: true } : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open and on month changes
   }, [view.y, view.m]);
+
+  // Web, once the panel is measured (a narrow one grows a line): "nearest" does not move a panel
+  // already in view, and brings the top of one taller than the space to the top, so the month and
+  // its arrows are never what is cut off. The focused day is then kept in view as well.
+  const measured = width > 0;
+  useEffect(() => {
+    if (!isWeb || !measured) return;
+    const panel = panelRef.current as unknown as Element | null;
+    panel?.scrollIntoView?.({ block: 'nearest' });
+    const active = panel?.ownerDocument?.activeElement;
+    if (active && panel?.contains(active)) active.scrollIntoView?.({ block: 'nearest' });
+  }, [isWeb, measured]);
 
   const shift = (months: number) => {
     const index = view.y * 12 + (view.m - 1) + months;
@@ -267,6 +306,7 @@ export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onCl
 
   return (
     <View
+      ref={panelRef}
       role="group"
       accessibilityLabel={`Calendar for ${label}`}
       aria-label={`Calendar for ${label}`}
@@ -321,10 +361,15 @@ export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onCl
           const disabled = compareParts(day, min) < 0 || compareParts(day, max) > 0;
           const isSelected = selected !== null && compareParts(day, selected) === 0;
           const isToday = compareParts(day, today) === 0;
+          const marked =
+            !!highlight &&
+            compareParts(day, highlight.start) >= 0 &&
+            compareParts(day, highlight.end) <= 0;
           const description = [
             formatLongDate(day),
             isSelected ? 'selected' : null,
             isToday ? 'today' : null,
+            marked ? highlight.label.toLowerCase() : null,
             disabled ? 'not available' : null,
           ]
             .filter(Boolean)
@@ -346,6 +391,7 @@ export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onCl
                 onKeyDown={(e) => onDayKey(e, day)}
                 style={({ pressed }) => [
                   styles.day,
+                  marked && !isSelected && styles.marked,
                   isToday && !isSelected && styles.today,
                   isSelected && styles.daySelected,
                   pressed && !disabled && !isSelected && styles.pressed,
@@ -364,6 +410,23 @@ export function DatePickerPanel({ label, value, min, max, openAt, onSelect, onCl
           );
         })}
       </View>
+
+      {highlight ? (
+        <View style={styles.legend}>
+          <View style={[styles.swatch, styles.marked]} aria-hidden />
+          <Text variant="caption" color="muted" style={styles.legendText}>
+            {`${highlight.label}: ${formatDateRange(
+              formatIsoParts(highlight.start),
+              formatIsoParts(highlight.end),
+            )}`}
+          </Text>
+        </View>
+      ) : null}
+      {note ? (
+        <Text variant="caption" color="muted" style={styles.note}>
+          {note}
+        </Text>
+      ) : null}
 
       <Pressable
         accessibilityRole="button"
@@ -420,7 +483,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     cursor: 'pointer',
   },
+  marked: { backgroundColor: colors.primarySoft },
   today: { borderColor: colors.primary },
+  legend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xs,
+  },
+  swatch: { width: 12, height: 12, borderRadius: radii.pill },
+  legendText: { flexShrink: 1 },
+  note: { textAlign: 'center', paddingHorizontal: spacing.xs },
   daySelected: { backgroundColor: colors.primary },
   dayDisabled: { cursor: 'auto' },
   dayTextDisabled: { opacity: 0.4 },

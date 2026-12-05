@@ -43,7 +43,11 @@ jest.mock('expo-router', () => {
       </>
     );
   };
-  return { Stack, SplashScreen: { hideAsync: jest.fn().mockResolvedValue(undefined) } };
+  return {
+    Stack,
+    SplashScreen: { hideAsync: jest.fn().mockResolvedValue(undefined) },
+    usePathname: () => '/',
+  };
 });
 
 const setStatus = (status: string) =>

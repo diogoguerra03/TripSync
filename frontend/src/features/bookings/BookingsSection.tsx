@@ -317,12 +317,15 @@ function Bookings({ tripId, active, disabled }: Props) {
               disabled={disabled}
               onPress={refresh}
             />
-            <Button
-              label="New booking"
-              variant={isWide ? 'primary' : 'secondary'}
-              disabled={disabled || full}
-              onPress={add}
-            />
+            {/* With nothing yet, the empty state below holds the one way to add. */}
+            {bookings.length > 0 ? (
+              <Button
+                label="New booking"
+                variant={isWide ? 'primary' : 'secondary'}
+                disabled={disabled || full}
+                onPress={add}
+              />
+            ) : null}
           </View>
         }
       />

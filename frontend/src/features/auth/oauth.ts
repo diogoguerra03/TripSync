@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
 import { messageForAuthError, NETWORK_MESSAGE } from './AuthProvider';
+import { callbackParam, type CallbackParams } from './callbackParams';
 
 /**
  * The way back from Google (sign-in and sign-up are one flow, Supabase OAuth with PKCE; it starts in
@@ -36,17 +37,12 @@ const STALE_CODES = new Set([
   'pkce_code_verifier_not_found',
 ]);
 
-type Params = Record<string, string | string[] | undefined>;
-
 export type CallbackRequest =
   { kind: 'code'; code: string } | { kind: 'failed'; failure: OAuthFailure } | { kind: 'empty' };
 
-const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
-
-/** Reads what came back: from the query, or from the fragment (`#` in the router's params). */
-export function readCallback(params: Params): CallbackRequest {
-  const fragment = new URLSearchParams(first(params['#'])?.replace(/^#/, '') ?? '');
-  const read = (name: string) => first(params[name]) || fragment.get(name) || undefined;
+/** Reads what came back. */
+export function readCallback(params: CallbackParams): CallbackRequest {
+  const read = callbackParam(params);
 
   const error = read('error');
   const errorCode = read('error_code');

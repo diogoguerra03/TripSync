@@ -15,29 +15,16 @@ import {
   type CallbackRequest,
   type OAuthFailure,
 } from './oauth';
+import { useCleanAddress } from './useCleanAddress';
 
 /** How long the exchange may take before the way back is offered. */
 export const CALLBACK_TIMEOUT_MS = 20_000;
-
-/** Takes the one-time code out of the address bar and this history entry. */
-function useCleanAddress() {
-  useEffect(() => {
-    // Only rendered where OAuth is offered, that is in a browser.
-    // After the router, which writes the address of the screen it has just mounted.
-    const timer = setTimeout(() => {
-      if (window.location.pathname === CALLBACK_PATH) {
-        window.history.replaceState(window.history.state, '', CALLBACK_PATH);
-      }
-    }, 0);
-    return () => clearTimeout(timer);
-  }, []);
-}
 
 function Exchange({ request }: { request: Exclude<CallbackRequest, { kind: 'empty' }> }) {
   const [failure, setFailure] = useState<OAuthFailure | null>(
     request.kind === 'failed' ? request.failure : null,
   );
-  useCleanAddress();
+  useCleanAddress(CALLBACK_PATH);
 
   useEffect(() => {
     if (request.kind !== 'code') return;
