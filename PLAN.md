@@ -931,7 +931,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 
 ---
 
-### Fase 11 — Rotas e transportes públicos (11.1 e 11.2 aprovadas, a 11.2 fechada para desenvolvimento; 11.3, 11.3B e 11.3C implementadas, à espera de aprovação; bloqueios de publicação em aberto, secção 15)
+### Fase 11 — Rotas e transportes públicos (11.1 e 11.2 aprovadas, a 11.2 fechada para desenvolvimento; 11.3 e 11.3B implementadas, à espera de aprovação; 11.3C aprovada e fechada para desenvolvimento; 11.4A aprovada e fechada: transportes públicos nativos adiados; 11.5 por fazer; bloqueios de publicação em aberto, secção 15)
 
 **11.1 (aprovada, só arquitetura):** a pé e de carro com a Geoapify; transportes públicos só como ligação externa até a 11.4 provar um fornecedor; modo de deslocação não guardado; cálculo só a pedido; quota diária repartida 1500 (pesquisa) / 1200 (rotas) / 300 (reserva). Fica fora: otimização do itinerário, trânsito em tempo real, navegação curva a curva e planeamento multimodal. Subfases: 11.2 backend; 11.3 interface e mapa (inclui as ligações externas, também de transportes); 11.4 viabilidade de transportes públicos e, só se um fornecedor passar, integração; 11.5 integração e QA.
 
@@ -983,8 +983,105 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Limitações:** dados de fusos do browser podem diferir dos do servidor em valores novos; um calendário aberto antes de a viagem carregar fica no mês atual; recarregar a página de nova password exige novo link; dois pedidos de recuperação sobrepostos podem deixar o verificador errado; o limite de emails do Supabase é respondido como sucesso.
 - **Fecho (sessões):** a mudança confirmada faz sign-out global do Supabase com o token da própria conta recuperada. É pedido diretamente (`auth.admin.signOut`), porque `auth.signOut()` dá sucesso em 401, 403 e 404 sem nada ter sido revogado. Cancelar, uma mudança recusada ou sem resposta clara não revogam nada. Sem confirmação o ecrã di-lo, com repetição quando é possível. Sair da página ou abrir outro link espera pela mudança em curso. **Os access JWT já emitidos continuam válidos até expirarem:** o backend valida assinatura, expiração, emissor e audiência, sem consultar a sessão.
 - **Fecho (revisão e validação):** a revisão independente encontrou o limite de 20 s do ecrã a poder expirar com a mudança ainda em curso (que podia depois ter sucesso sem sign-out global) e a perda do verificador de um link mais recente guardado durante uma troca ou atualização; corrigidos e revistos outra vez, sem defeitos impeditivos. Frontend 140 suites e 3584 testes, tipos e lint sem erros, exportação web feita; Chrome headless contra fakes locais: 68 verificações, sem mensagens na consola. O fecho de segurança foi aprovado para desenvolvimento, pendente a validação ao vivo.
-- **Fecho (calendário):** a posição ao abrir dependia do scroll do `focus()`: dias e "Close" escondidos no desktop e a 320 px, mês e setas cortados em janelas baixas. O painel partilhado passa a focar sem scroll e, já medido, usa `scrollIntoView` "nearest". Sem mudança de aspeto. Frontend 140 suites e 3585 testes, tipos e lint sem erros, exportação web feita; Chrome headless com sete tamanhos. Limite: em ecrãs muito baixos, manter o dia focado visível pode deixar o mês fora de vista. À espera de aprovação final.
-- **Por verificar:** recuperação num projeto Supabase real (nenhum email enviado), leitores de ecrã, Firefox, Safari, telemóveis e nativo.
+- **Fecho (calendário):** a posição ao abrir dependia do scroll do `focus()`: dias e "Close" escondidos no desktop e a 320 px, mês e setas cortados em janelas baixas. O painel partilhado passa a focar sem scroll e, já medido, usa `scrollIntoView` "nearest". Sem mudança de aspeto. Frontend 140 suites e 3585 testes, tipos e lint sem erros, exportação web feita; Chrome headless com sete tamanhos. Limite: em ecrãs muito baixos, manter o dia focado visível pode deixar o mês fora de vista. Aprovada depois disso (ver abaixo).
+- **Aprovação:** a 11.3C foi aprovada e fechada para desenvolvimento (2026-12-05). O utilizador confirmou manualmente que o fluxo de recuperação funciona ao vivo; não foi registada a verificação de cenários individuais.
+- **Por verificar:** os cenários ao vivo não confirmados um a um (ponto 39), leitores de ecrã, Firefox, Safari, telemóveis e nativo.
+
+**11.4A — Viabilidade de um fornecedor de transportes públicos** (só investigação, 2026-12-05; sem código, dependências, migrações, instalações, contas, compras, pedidos a APIs de rotas, commits nem ramos). Relatório fora do repositório: `D:\tmp\tripsync-phase-11.4A-report.md`.
+
+- **Estado:** aprovada e fechada (2026-12-05). **A integração nativa de transportes públicos fica adiada.** Nenhuma integração nem validação local do MOTIS aprovada.
+- **Requisitos do produto:** manter a elegibilidade comercial, dar prioridade à cobertura internacional (só Portugal não serve) e evitar custos mensais obrigatórios nesta fase.
+- **Decisão:** manter o menu de ligações para o Google Maps (transportes públicos) e o cálculo a pé e de carro como estão. HERE, Amazon Location Service e MOTIS ficam como candidatos futuros. A integração e QA (11.5) continua pendente. A recomendação anterior (piloto MOTIS em Portugal) fica retirada.
+- **HERE (direta):** preços, patamar gratuito, limite de gastos, uso comercial e uso junto do nosso mapa por verificar (páginas recusaram o acesso). A atribuição das operadoras é obrigatória.
+- **Amazon Location Service** (não visto antes): tem transportes desde junho de 2026 e cobertura internacional. Os termos (82.5.b) proíbem sobrepor rotas da HERE a mapas de terceiros e os dados de transportes parecem ser da HERE, sem o dizerem. 10 000 cálculos gratuitos por mês só durante 3 meses; sem limite rígido de gastos encontrado. Na lista de cobertura, Carris e CP são estimativas, não há linhas para a cidade de Madrid nem para o Japão.
+- **Google Routes:** os termos do EEE permitem passos de rota numa vista sem mapa e sem ligações a mapas; não cabe nas linhas compactas ao lado do mapa. Não recomendado.
+- **Reabrir quando:** permissão escrita (uso comercial e apresentação junto do mapa), preço e controlo de gastos aceites, qualidade em Lisboa aceite e prioridade acima do trabalho seguinte da Fase 12. As perguntas a enviar estão na secção 10 do relatório.
+- **Estimativas:** API alojada 12 a 18 dias úteis; MOTIS 25 a 40 dias e manutenção por região; adiar, nenhum.
+
+---
+
+### Fase 12 — Planeamento inteligente de viagens (12.1 aprovada; 12.2A, 12.2B e 12.2B.1 fechadas para desenvolvimento; 12.2C implementada com os últimos refinamentos visuais (2026-12-06), à espera de aprovação final; 12.3A e 12.3B aprovadas para desenvolvimento, validação real não autorizada; nenhuma funcionalidade usa IA)
+
+**12.1 — Arquitetura e definição do produto** (2026-12-05; só investigação; sem código, dependências, migrações, instalações, contas, faturação, chamadas a APIs de IA, commits nem ramos; o `.env` não foi lido). Relatório fora do repositório: `D:\tmp\tripsync-phase-12.1-report.md`.
+
+**Aprovada (2026-12-05), com estas decisões:**
+
+- Primeiro as funcionalidades determinísticas.
+- MVP de IA: sugestões fundamentadas, só acrescentos, sem hora, para 1 a 3 dias. Sem texto livre, assistente de conversa nem recomendações de preços por verificar.
+- Fundamentação com Geoapify (obter e depois escolher) aprovada em princípio; a mudança de quotas precisa de aprovação na 12.3.
+- Gemini 3.5 Flash-Lite preferido, 3.8 Flash como alternativa; sem avaliar o Hydrogen por agora.
+- REST direto com a configuração `GOOGLE_GEMINI_API_KEY` existente, aprovado em princípio.
+- V17 aceite como conceito; a migração precisa de aprovação própria.
+- IA desligada por omissão e indisponível em publicações até se resolverem a elegibilidade e a faturação do fornecedor.
+- Para já, sem restrição global de 18 anos.
+- A validação com a API real precisa de aprovação própria.
+- A 12.2 divide-se em **12.2A** (backend de avisos), **12.2B** (backend de ordenação do dia) e **12.2C** (interface).
+
+
+- **Primeiro sem IA:** conflitos de horários, avisos sobre o itinerário e ordenação das atividades sem hora (estimativa em linha reta). As atividades com hora nunca são movidas.
+- **Depois, uma funcionalidade com IA:** sugestões de atividades para um a três dias. Só acrescenta, sem hora marcada; sem texto livre, conversa ou estimativas de preços.
+- **Fundamentação:** o backend obtém locais reais (Geoapify Places, por confirmar) e o modelo só escolhe entre eles; nomes, moradas e coordenadas vêm do fornecedor.
+- **Controlo do utilizador:** a proposta não é guardada no servidor nem escreve nada. Aplicar é uma operação atómica e idempotente, com verificação de que os dias não mudaram (409 se mudaram). Exige a migração V17.
+- **Privacidade:** ao modelo vão destino, dias, interesses, ritmo, períodos ocupados e locais públicos. Nunca membros, emails, títulos, notas, reservas ou despesas.
+- **Fornecedor:** Gemini por REST direto (sem SDK), com a variável `GOOGLE_GEMINI_API_KEY` só no backend; modelo inicial `gemini-3.5-flash-lite`, comparado com `gemini-3.8-flash`. Desligado por omissão.
+- **Custo e elegibilidade:** €0 cobre o desenvolvimento com dados sintéticos. Disponibilizar a utilizadores do EEE, Suíça ou Reino Unido exige serviços pagos (ver secção 15, pontos 41 a 46).
+- **Subfases:** 12.2A, 12.2B e 12.2C avisos e ordenação (sem IA); 12.3 base de IA, locais candidatos e avaliação (decisão de avançar ou não; chamadas reais só com aprovação, no máximo 60); 12.4 sugestões com pré-visualização e aplicação; 12.5 viagens mais longas; 12.6 integração e QA. Assistente de conversa e recomendações com preços: depois, com nova aprovação. Cada subfase precisa de aprovação.
+
+**12.2A — Backend de avisos determinísticos** (aprovada e fechada para desenvolvimento, 2026-12-05; sem frontend, dependências, migrações, commits nem ramos). Relatório: `D:\tmp\tripsync-phase-12.2A-report.md`.
+
+- **Contrato** (`GET /api/v1/trips/{tripId}/insights`, só membros; README, secção "Insights"): códigos estáveis, gravidade `WARNING` ou `INFO`, ids e detalhes estruturados, sem texto; no máximo 200, mantendo uma parte de cada código.
+- **Regras:** orçamento ultrapassado, atividades fora das datas, reserva cancelada com atividade planeada, datas de reserva em desacordo, sobreposições (também depois da meia-noite); e, como informação, noites sem alojamento, dias vazios, atividades sem localização e distâncias acima de 30 km em linha reta.
+- **Consistência:** uma só leitura em `REPEATABLE READ` só de leitura, com número fixo de consultas; nada é escrito, anunciado ou pedido a fornecedores. O fim de uma atividade passou a ter uma única definição, partilhada com os avisos de rotas.
+- **Validação:** backend 3304 testes offline (base 3249) e 4278 com PostgreSQL 18 (base 4211), 0 falhas e 0 ignorados, numa base temporária; `verify` com o jar (não arrancado).
+- **Revisão independente:** sem defeitos de autorização, privacidade ou desempenho; quatro lacunas de testes e vários casos de domínio corrigidos. Quatro quebras deliberadas são agora apanhadas. As correções não tiveram segunda revisão.
+- **Limites:** horas locais sem fusos; sem tempos de viagem; uma atividade que passa da meia-noite não preenche o dia seguinte; dados em volume máximo medidos só em contagem de consultas e tamanho da resposta, não em tempo. Nenhum bloqueio de publicação novo.
+
+**12.2B — Ordenação do dia no backend** (aprovada e fechada para desenvolvimento, 2026-12-05, incluindo algoritmo, limiares de 300 m e 10 %, atividades fixas e supressão por transporte ou localização em falta). Relatório: `D:\tmp\tripsync-phase-12.2B-report.md`.
+
+- **Contrato** (`POST /api/v1/trips/{tripId}/day-order-suggestions`, só membros; README, secção "Day-order suggestions"): ordem proposta para as atividades sem hora, distâncias **em linha reta**, poupança, exclusões e um instantâneo (id e versão de todas as atividades do dia).
+- **Regras:** só se movem as planeadas sem hora; concluídas e canceladas mantêm o lugar. O percurso começa na última atividade com hora. Sem sugestão se algum ponto do percurso não tiver coordenadas ou for de transporte. Poupança mínima: 300 m e 10 %.
+- **Algoritmo:** exato até 12 atividades; acima, heurística limitada (vizinho mais próximo, 2-opt e Or-opt).
+- **Medido:** cerca de 1 ms no exato com 12; no máximo observado cerca de 70 ms em dias de 13 a 500 atividades (um PC, só o algoritmo).
+- **Aplicar:** feito na 12.2B.1 (abaixo).
+- **Validação:** backend 3351 testes offline (base 3304) e 4351 com PostgreSQL 18 (base 4278), 0 falhas e 0 ignorados, numa base temporária.
+- **Revisão independente:** sem defeitos críticos nem erros na pesquisa. Corrigido um caso de poupança enganadora (transporte com hora como ponto de partida) e as lacunas de testes; as correções não tiveram segunda revisão.
+- **Limites:** a linha reta não é o percurso real; sem horários de abertura nem durações. Nenhum bloqueio de publicação novo.
+
+**12.2B.1 — Aplicação segura e proteção do backend** (aprovada e fechada para desenvolvimento, 2026-12-05; sem frontend, dependências, migrações, commits nem ramos). Relatório: `D:\tmp\tripsync-phase-12.2B.1-report.md`.
+
+- **Aplicar** (`POST /api/v1/trips/{tripId}/day-order-applications` com `date`, `activityIds` e `snapshot`; README, "Applying a suggestion"): sob o bloqueio da viagem, compara o instantâneo ordenado (id e versão) e só depois escreve posições. `APPLIED`, `ALREADY_IN_PLACE`, 409 `itinerary_changed` ou 400.
+- **Regras repetidas no servidor:** concluídas e canceladas não mudam de lugar; dias não otimizáveis e ordens que poupem menos de 300 m ou 10 % são recusados.
+- **Repetições:** `ALREADY_IN_PLACE` é decidido antes de comparar o instantâneo; não prova que a sugestão continue válida.
+- **Limites das sugestões** (`tripsync.day-order.*`): 30 por utilizador por minuto e 4 pesquisas em simultâneo; 429 `day_order_throttled` + `Retry-After`. Em memória, por instância (abrangido pelo ponto 6 da secção 15).
+- **Validação:** backend 3390 testes offline (antes 3351) e 4434 com PostgreSQL 18 (antes 4351), 0 falhas e 0 ignorados, numa base temporária.
+- **Revisão independente:** sem defeitos críticos nem graves. Corrigidos uma lacuna de testes, a recusa de ids repetidos na escrita partilhada e um comentário; estas últimas correções não tiveram nova revisão.
+- **Limites:** a aplicação não tem limite de pedidos; um utilizador pode ocupar os 4 lugares de pesquisa; o `PUT /activities/order` continua sem proteção contra dados desatualizados. Nenhum bloqueio de publicação novo.
+
+**12.2C — Avisos e ordenação do dia na interface** (implementada 2026-12-05, refinada 2026-12-06, **à espera de aprovação final**; só frontend; sem dependências, migrações, commits nem ramos). Relatório: `D:\tmp\tripsync-phase-12.2C-report.md`; capturas em `D:\tmp\tripsync-phase-12.2C-screenshots\`.
+
+- **Avisos:** uma só secção compacta, fechada por omissão e ausente quando não há nada; fechada mostra só os totais («3 warnings · 3 suggestions», com «Showing X of Y» se a lista foi cortada) e o detalhe por dia fica dentro; dia selecionado, viagem inteira e outros dias separados; avisos e sugestões distinguidos por ícone e palavra; não repete a sobreposição já mostrada nas rotas.
+- **Ordenar o dia:** «Optimize day» junto a «No set time»; nada é pedido sem carregar em «Suggest order»; a poupança absoluta («About 8.5 km shorter») é o destaque, com percentagem e distâncias como apoio e a nota de distância em linha reta; comparação lado a lado ou empilhada; aplica só por `day-order-applications`, com o instantâneo tal como veio; mudanças (em tempo real ou 409) retiram a proposta.
+- **Validação:** frontend 144 suites e 3684 testes (antes 140 e 3585), `typecheck`, `lint` e exportação Web estática; 89 verificações num Chrome contra servidores falsos, a 320, 390, 768 e 1366 px. Sem chamadas externas; o mapa foi substituído por um estilo local.
+- **Revisão independente:** sem defeitos críticos; dois graves (anúncio errado depois de aplicar e saída do diálogo a meio) e quatro menores, todos corrigidos e verificados outra vez; as correções não tiveram segunda revisão.
+- **Limites:** não testada em Android ou iOS, nem com leitor de ecrã; não verificada contra o backend real. Nenhum bloqueio de publicação novo.
+
+**12.3A — Base do Gemini no backend** (implementada 2026-12-05, **aprovada para desenvolvimento em 2026-12-06; validação real não autorizada**; sem endpoint, propostas guardadas, SDK, dependências, migrações, commits nem ramos). Relatório: `D:\tmp\tripsync-phase-12.3A-report.md`.
+
+- **Feito:** interface de fornecedor (visível só no pacote), Gemini por REST direto (Interactions, `store: false`, JSON verificado no servidor, sem repetições), fornecedor «não configurado», limites de pedidos, tokens e concorrência com reserva e acerto, registos só com resultado e contagens. Desligada por omissão: exige `TRIPSYNC_AI_ENABLED=true` e `GOOGLE_GEMINI_API_KEY`.
+- **Limites por omissão:** 2/min e 5/dia por utilizador, 50/dia no total, 300 000 tokens/dia, 4 096 tokens de saída, 1 em simultâneo por utilizador e 2 no total, prazo de 45 s. Em memória, por instância: não são um teto de despesa.
+- **Validação:** backend 3577 testes offline (antes 3390) e 4621 com PostgreSQL 18 (antes 4434), 0 falhas e 0 ignorados, numa base temporária. **Nenhum pedido ao Gemini**; só respostas simuladas.
+- **Revisão independente:** sem defeitos críticos nem graves; quatro menores e alguns pormenores corrigidos; as correções não tiveram segunda revisão.
+- **Por fazer antes de uma funcionalidade a usar (12.4):** chamar sem transação aberta, responder 429/502/503, eliminar escolhas repetidas e tratar a lista de candidatos vazia.
+
+**12.3B — Locais candidatos** (implementada 2026-12-06, **aprovada para desenvolvimento em 2026-12-06; validação real não autorizada**; sem endpoint, IA real, propostas guardadas, frontend, dependências, migrações, commits nem ramos). Relatório: `D:	mp	ripsync-phase-12.3B-report.md`; validação real preparada (não executada): `docs/live-validation-12.3B.md`.
+- **Quotas Geoapify por dia** (configuráveis, validadas em conjunto no arranque): pesquisa 1300 + rotas 1100 + planeamento 300 + reserva 300 = 3000. Pior caso de uma geração: 1 geocodificação + até 5 pedidos Places (3/5/4/5/6 créditos para 1 a 5 interesses); 300/6 = 50 gerações por dia; 30 créditos por utilizador. Limites em memória e por instância, **não são um teto de gastos**.
+- **Pipeline** (`planning/CandidateService`, sem transação aberta durante pedidos externos): membro da viagem (404 uniforme) → reserva do pior caso → destino restrito ao país da viagem, com deteção de ambiguidade (cache 24 h) → um pedido Places por interesse (raio 8 km, `GeoapifyGate`, prazo de 20 s) → filtros, deduplicação, ranking determinístico e equilíbrio entre interesses → referências `p1…` e seleção base. Créditos acertados no fim ao custo real (uma resposta pode exceder a reserva: registado).
+- **Atribuição**: só a de cada resultado (`datasource.attribution`). Sem ela o resultado é rejeitado; nada é inventado. A documentação da Places API não garante o campo: a validação real tem de o confirmar (se não vier, todos os resultados são rejeitados: decisão do utilizador).
+- **Sem alegações de popularidade**; pesos editoriais das categorias documentados em `CandidateRules`.
+- **Testes**: `TestProviderGuard` impede que os testes usem credenciais reais ou ativem fornecedores. Harnesses de validação real (Geoapify 40 créditos, Gemini 5 pedidos sintéticos) em modo de simulação por omissão e **não executados**.
+- Limitações abertas: o nome da cidade da viagem tem de coincidir com o nome inglês do fornecedor; localidades que não sejam `city` dão «não encontrado»; o formato do filtro JSON do POST Places não está verificado; os bloqueios de termos e armazenamento mantêm-se. **A 12.3C só avança com aprovação.**
+
+**Ferramenta de desenvolvimento — dados de demonstração locais** (implementada 2026-12-06, antes da 12.3C; **ainda não executada na base de dados real do utilizador, à espera de aprovação da conta e da base**; sem endpoints, arranque automático, migrações, dependências, chamadas externas, commits nem ramos). `make seed-check | seed-approve | seed | seed-remove | seed-reset` (`scripts/seed/`, README «Local demo data»). Quatro viagens sintéticas para a conta local escolhida: Lisboa (QA determinístico), Edimburgo (completa, sem avisos), Roma (parcial, para IA e deteção de duplicados), Porto (vazia). Ids derivados (prefixo `5eed`), por isso idempotente e removível só nas linhas próprias; barreira à prova de falhas (loopback, servidor não réplica nem Supabase, marcador de aprovação na base, esquema migrado, uma só conta); uma transação por comando. Relatório: `D:	mp	ripsync-dev-seed-report.md`. Nenhum bloqueio de lançamento foi alterado.
 
 ---
 
@@ -1292,9 +1389,16 @@ Lista única e priorizada, verificada contra o código na 5.9. As secções por 
 
 35. **Rotas — termos do fornecedor (bloqueio de publicação):** os termos da Geoapify nada dizem sobre guardar ou reter rotas; incluir a cache de 24 h na confirmação escrita do ponto 10, com as limitações do plano gratuito para uso comercial. A atribuição (`Powered by Geoapify`, `© OpenStreetMap contributors`) é mostrada pela interface desde a 11.3. A política de privacidade tem de referir que coordenadas de atividades são enviadas à Geoapify.
 36. **Rotas — limites conhecidos (11.2):** quotas e cache em memória, por instância; sem trânsito em tempo real nem fusos horários nos avisos; cobertura e qualidade só verificadas em seis percursos urbanos curtos; o custo dos pedidos falhados e "sem rota" não está documentado (contam como um crédito estimado); a classificação de "sem rota" depende do texto do 400 do fornecedor. Um pedido pode ocupar uma thread até cerca de 17 s (mais do que os 15 s por omissão do frontend). Junto a um limite, com o ritmo congestionado, um crédito reservado por um pedido que ainda espera pode fazer outro receber `DAILY_LIMIT` ou `USER_LIMIT` com uma espera longa, mesmo que depois seja devolvido; um erro local antes do envio (`CLIENT_SETUP`) continua contado. As entradas expiradas da cache nunca são servidas, mas ficam em memória até à escrita seguinte. Percursos muito longos não foram testados: podem passar os 2 MiB (`PROVIDER_ERROR`), e a geometria simplificada pode desviar mais de 1 km.
-37. **Transportes públicos sem fornecedor:** nem `transit` nem `approximated_transit` da Geoapify servem como horários. A 11.4 tem de provar um fornecedor antes de qualquer integração.
+37. **Transportes públicos sem fornecedor:** nem `transit` nem `approximated_transit` da Geoapify servem como horários. A 11.4 tem de provar um fornecedor antes de qualquer integração. A 11.4A não encontrou nenhum com condições verificadas; a integração nativa foi adiada (aprovado, 2026-12-05). Fica a ligação para o Google Maps; HERE, Amazon Location Service e MOTIS são candidatos futuros.
 38. **Entrada com Google por validar ao vivo (11.3B):** o utilizador confirmou manualmente que a entrada funciona; os outros cenários ao vivo não foram verificados. Antes de publicar: configurar os URLs de produção, verificar o ecrã de consentimento da Google (estado de publicação, domínio, política de privacidade e termos), confirmar a ligação de identidades com uma conta de email já confirmada e testar Firefox e Safari. A política de privacidade tem de referir a Google como fornecedor de identidade.
-39. **Recuperação de password por validar ao vivo (11.3C):** nunca foi enviado um email real. Antes de publicar: acrescentar `/reset-password` (desenvolvimento e produção) às Redirect URLs, confirmar que o modelo do email mantém `{{ .ConfirmationURL }}`, configurar SMTP próprio (o incluído só envia à equipa do projeto), verificar o efeito de verificadores de links nos emails e as definições de alteração de password do projeto. Confirmar ao vivo o sign-out global depois da mudança (outro dispositivo deixa de renovar a sessão; contas de email e Google) e o tempo de expiração dos JWT: até expirarem, o backend continua a aceitar os já emitidos.
+39. **Recuperação de password — confirmações antes de publicar (11.3C):** o utilizador confirmou manualmente que o fluxo funciona ao vivo; os cenários individuais não foram registados como verificados. Antes de publicar: acrescentar `/reset-password` (desenvolvimento e produção) às Redirect URLs, confirmar que o modelo do email mantém `{{ .ConfirmationURL }}`, configurar SMTP próprio (o incluído só envia à equipa do projeto), verificar o efeito de verificadores de links nos emails e as definições de alteração de password do projeto. Confirmar ao vivo o sign-out global depois da mudança (outro dispositivo deixa de renovar a sessão; contas de email e Google) e o tempo de expiração dos JWT: até expirarem, o backend continua a aceitar os já emitidos.
+40. **Transportes públicos — condições de publicação (11.4A; só se forem integrados):** termos escritos que permitam uso comercial e a apresentação junto do mapa (incluindo, se for o caso, o desenho das linhas); atribuição das fontes e operadoras; política de privacidade atualizada; controlo de gastos. Com MOTIS alojado por nós: licença de cada feed, atualização automática com alarme de expiração e alojamento validado.
+41. **IA — serviços pagos obrigatórios (12.1):** os termos da Gemini API só permitem serviços pagos quando a aplicação é disponibilizada a utilizadores do EEE, Suíça ou Reino Unido. Antes disso: aprovar a faturação, configurar controlo de gastos e aceitar os termos de tratamento de dados; confirmar também a cláusula de uso profissional e não de consumo. Até lá a IA fica desligada em qualquer publicação.
+42. **IA — idade mínima (12.1):** a Gemini API não pode ser usada numa aplicação dirigida a menores de 18 anos ou provavelmente acedida por eles. O TripSync não tem regra nem verificação de idade.
+43. **IA — privacidade e transparência (12.1):** a política de privacidade e os termos têm de cobrir o fornecedor de IA (dados enviados, retenção, localização) e a interface tem de identificar o que é sugestão. Os deveres de transparência do AI Act não foram analisados.
+44. **IA — quotas persistentes (12.1):** os limites de pedidos e de tokens propostos são em memória, por instância; não são um limite de gastos. Persistir antes de uso público pago.
+45. **Geoapify Places (12.1):** confirmar atribuição, armazenamento e uso comercial desta API, ainda não usada (alarga o ponto 10).
+46. **IA — qualidade por validar (12.1):** a cobertura dos locais candidatos e a qualidade das sugestões só se conhecem depois da avaliação ao vivo da 12.3.
 
 ### Melhorias de produto
 
@@ -1355,8 +1459,8 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | 8 | Checklists colaborativas (fechada para desenvolvimento; ver Fase 8 na secção 6) |
 | 9 | Reservas e marcações (fechada para desenvolvimento; ver Fase 9 na secção 6 e bloqueios na secção 15) |
 | 10 | Colaboração em tempo real (fechada para desenvolvimento; ver Fase 10 na secção 6 e bloqueios na secção 15) |
-| 11 | Rotas e transportes públicos (11.3, 11.3B e 11.3C à espera de aprovação; ver Fase 11 na secção 6) |
-| 12 | Planeamento inteligente de viagens |
+| 11 | Rotas e transportes públicos (11.3 e 11.3B à espera de aprovação; transportes nativos adiados; 11.5 pendente; ver Fase 11 na secção 6) |
+| 12 | Planeamento inteligente de viagens (até 12.2B.1 fechadas; 12.2C à espera de aprovação final; 12.3A e 12.3B aprovadas para desenvolvimento, sem validação real; ver Fase 12 na secção 6) |
 | 13 | Produção e lançamento |
 
-**Rotas e transportes públicos:** o backend a pé e de carro (11.2) e a interface com mapa e ligações externas (11.3) existem. Faltam os transportes públicos (11.4) e a integração e QA (11.5); linhas, paragens e horários não estão disponíveis.
+**Rotas e transportes públicos:** o backend a pé e de carro (11.2) e a interface com mapa e ligações externas (11.3) existem. Os transportes públicos nativos (11.4) estão adiados, com HERE, Amazon Location Service e MOTIS como candidatos futuros; falta a integração e QA (11.5); linhas, paragens e horários não estão disponíveis.

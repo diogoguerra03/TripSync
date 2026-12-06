@@ -268,7 +268,7 @@ routing backend; later phases are **proposed and not implemented**:
 | 9     | Bookings and reservations |
 | 10    | Real-time collaboration   |
 | 11    | Routing and public transport (11.3 UI awaiting approval)  |
-| 12    | Smart travel planning     |
+| 12    | Smart travel planning (to 12.2B.1 closed; 12.2C awaiting final approval; 12.3A and 12.3B approved for development, live validation not authorized) |
 | 13    | Production and launch     |
 
 ## Expenses (Phase 7)
@@ -921,6 +921,196 @@ without moving the camera; native has the rows and menus, no map.
   `RouteBar.tsx`, `TravelRow.tsx`) and `frontend/src/features/maps/routeLayers.ts`.
 
 Not verified: iOS and Android devices, other browsers, screen readers, and the live provider through the app.
+
+## Insights (Phase 12.2A)
+
+Things worth a look in a trip, computed from what is stored when asked. The Itinerary tab shows them (Phase 12.2C,
+below). No AI, no external calls, nothing written or announced.
+
+`GET /api/v1/trips/{tripId}/insights` (any member; the usual 404 for everyone else; read-only):
+
+```json
+{
+  "insights": [
+    {
+      "code": "OVERLAPPING_ACTIVITIES",
+      "severity": "WARNING",
+      "date": "2027-05-02",
+      "dates": [],
+      "activityIds": ["<earlier>", "<the one starting before it ends>"],
+      "bookingIds": [],
+      "details": { "firstEndsAt": "2027-05-02T02:00:00", "secondStartsAt": "2027-05-02T01:00:00", "overlapMinutes": 60 }
+    }
+  ],
+  "total": 1,
+  "truncated": false
+}
+```
+
+`WARNING` means the stored data contradicts itself or the budget; `INFO` may well be intended. The response carries no
+titles or other text: the client words each code.
+
+| Code | Severity | Reported when | `details` |
+| --- | --- | --- | --- |
+| `BUDGET_EXCEEDED` | WARNING | Live expenses exceed the budget (equal is not over; as the finance summary) | `currency`, `budgetMinor`, `spentMinor`, `overByMinor` |
+| `ACTIVITY_OUTSIDE_TRIP_DATES` | WARNING | A planned activity is dated outside the trip (one per day) | none |
+| `CANCELLED_BOOKING_FOR_PLANNED_ACTIVITY` | WARNING | A planned activity has a cancelled booking and no other live one | none |
+| `BOOKING_DATE_MISMATCH` | WARNING | A planned activity's days do not meet its booking's start-to-end dates | `activityDate`, `bookingStartDate`, `bookingEndDate` |
+| `OVERLAPPING_ACTIVITIES` | WARNING | An activity starts before an earlier one ends, across midnight too | `firstEndsAt`, `secondStartsAt`, `overlapMinutes` |
+| `NIGHTS_WITHOUT_ACCOMMODATION` | INFO | Trip nights with no stay (`dates`) | none |
+| `EMPTY_DAYS` | INFO | Trip days with nothing on them (`dates`) | none |
+| `ACTIVITIES_WITHOUT_LOCATION` | INFO | Planned activities on a trip day with no map position (one per day) | none |
+| `LONG_DISTANCE_BETWEEN_ACTIVITIES` | INFO | Consecutive activities more than 30 km apart in a straight line | `distanceMeters`, `thresholdMeters`, `basis` |
+
+Rules:
+
+- Cancelled activities and bookings are ignored (except to report a cancelled booking). An insight about activities
+  needs at least one `PLANNED` one. Past days are treated like any other; no clock is read.
+- **Overlaps:** an end before the start is the next day; only an activity with an end can be overlapped; touching is
+  not overlapping. Each activity is reported against at most one earlier one, a planned one if possible. Unlike the
+  route warnings, which follow itinerary order, two activities starting together are reported whichever comes first.
+- **Booking dates:** only calendar dates are compared, never booking times or zones with activity times. A flight,
+  train, bus, stay or car rental without an end date only disagrees with an activity entirely before its start.
+- **Nights:** only when the trip has an accommodation booking and every live one has both dates. A night on a booked
+  flight, train or bus counts as covered.
+- **Empty days:** only once at least one trip day has an activity. A day on which another booking (not a stay or car
+  rental) starts or ends is not empty; an `ACTIVITY` or `OTHER` booking also fills the days between.
+- **Distance:** paired as routing pairs them (an activity without a location breaks the chain); not reported next to a
+  `TRANSPORT` activity. It is not a travel time.
+- Order: codes as in the table, then by day. At most 200 insights; `total` counts them all and `truncated` says that
+  some were left out. A cut list keeps a share of every code.
+
+Known limits: wall-clock times without time zones or clock changes (as the route warnings); travel time between
+activities is not part of this (see Routes); an activity running past midnight does not fill the next day; a transport
+booked only as an activity does not cover a night.
+
+## Day-order suggestions (Phases 12.2B and 12.2B.1)
+
+A shorter order for the activities **without a time** of one day, in **straight-line** distance (not walking or driving
+distance). The Itinerary tab offers it as **Optimize day** (Phase 12.2C, below). No external calls, no credits.
+Suggesting writes nothing.
+
+`POST /api/v1/trips/{tripId}/day-order-suggestions` with `{"date": "2027-05-02", "startActivityId": null}` (any member;
+the usual 404 for everyone else; at most 1 KiB; unknown or repeated fields are a 400):
+
+```json
+{
+  "date": "2027-05-02",
+  "status": "SUGGESTED",
+  "reason": null,
+  "blockingActivityIds": [],
+  "anchorActivityId": "<last timed activity, or null>",
+  "method": "EXACT",
+  "currentIds": ["a", "b", "c"],
+  "proposedIds": ["c", "a", "b"],
+  "currentMeters": 14141,
+  "proposedMeters": 7861,
+  "savedMeters": 6280,
+  "savedPercent": 44.4,
+  "distanceBasis": "STRAIGHT_LINE",
+  "excluded": [{ "activityId": "<id>", "reason": "TIMED" }],
+  "snapshot": [{ "activityId": "<id>", "version": 3 }]
+}
+```
+
+| `status` | `reason` |
+| --- | --- |
+| `SUGGESTED` | null |
+| `NO_IMPROVEMENT` | `NO_SHORTER_ORDER`, or `SAVING_TOO_SMALL` (under 300 m or under 10 %) |
+| `NOT_APPLICABLE` | `NOTHING_TO_REORDER` (fewer than two movable), `TRANSPORT_ACTIVITY` or `MISSING_LOCATION` (see `blockingActivityIds`) |
+
+- **Moves:** planned activities without a time. Completed and cancelled ones keep their exact place in the list; timed
+  activities are untouched; nothing changes day.
+- **Measured path:** from the last timed activity (cancelled aside), if any, through the activities without a time in
+  order, completed included and cancelled not. Earlier legs between timed activities cannot change and are not counted.
+- **No suggestion** if any point of that path has no coordinates or is a `TRANSPORT` activity.
+- `startActivityId` must be a planned activity without a time of that day (else 400). It takes the first movable place.
+  A worse order is never offered, so a start that can only lengthen the day gives `NO_IMPROVEMENT`.
+- `currentIds` and `proposedIds` are all the day's activities without a time, as the order route takes them. Without a
+  suggestion they are equal. Distances are null when `NOT_APPLICABLE`.
+- `excluded` reasons: `TIMED`, `CANCELLED`, `COMPLETED`, `TRANSPORT`, `NO_LOCATION`.
+- **Search:** exact up to 12 movable activities (`method: EXACT`), else a bounded heuristic (nearest neighbour, 2-opt,
+  Or-opt) that is not guaranteed to be the best.
+
+**Limits** (`tripsync.day-order.*`): 30 suggestions per user per minute and 4 searches at once for everyone; beyond
+either, `429` with `code: day_order_throttled` and `Retry-After` (seconds). Held in memory, **per instance**: a restart
+forgets them and N instances allow N times as much.
+
+### Applying a suggestion
+
+`POST /api/v1/trips/{tripId}/day-order-applications` (any member; the usual 404 otherwise; at most 64 KiB of compact
+JSON; all three fields required, no others):
+
+```json
+{
+  "date": "2027-05-02",
+  "activityIds": ["c", "a", "b"],
+  "snapshot": [{ "activityId": "<id>", "version": 3 }]
+}
+```
+
+Send the suggestion's `date`, its `proposedIds` as `activityIds`, and its `snapshot` unchanged.
+
+| Answer | Meaning |
+| --- | --- |
+| `200 {"outcome": "APPLIED"}` | The snapshot was current and the order is now written |
+| `200 {"outcome": "ALREADY_IN_PLACE"}` | The day is already in that order; nothing written |
+| `409` `itinerary_changed` | The day is no longer the one in the snapshot; ask for a new suggestion |
+| `400` | Malformed request, or an order this route does not accept (below) |
+
+- Under the trip lock the snapshot must equal the day's activities, in itinerary order, with their versions. Any edit,
+  creation, deletion, move to or from the day or manual reorder changes it, even an edit that cannot affect distances
+  (a title).
+- The order must be exactly the day's activities without a time, with completed and cancelled ones in place, on a day
+  that can be optimized, and at least 300 m and 10 % shorter. It need not be the very order suggested.
+- Only positions change; versions do not. One `itinerary` live event follows a committed write; none otherwise.
+- **Retrying** the same request is safe. `ALREADY_IN_PLACE` is decided **before** the snapshot is compared, so it only
+  says the day is in that order: not that this request wrote it, nor that the suggestion still holds.
+- To undo or to reorder freely, use `PUT /activities/order`, which checks only the ids. Do not use it to apply a
+  suggestion.
+
+## Insights and day order in the app (Phase 12.2C, awaiting final approval)
+
+**Insights** are one row above the selected day, closed at first and absent when there is nothing to say. Closed, it shows
+only the totals ("3 warnings · 3 suggestions", and "Showing X of Y" when the server cut the list, because the counts
+then cover only what was listed). Opened, it lists the day's own and the trip-wide ones, with their counts; other days
+are a button each. Warnings and suggestions differ by icon and by word, not only by colour. An overlap
+that a travel row already warns about is not repeated. They are read when the itinerary is looked at, when its
+activities change and after live `trip`, `finance` and `bookings` events. If they cannot be read, one line says so and
+planning is unaffected. Suggestions are never cached outside the dialog that asked.
+
+**Optimize day** sits beside "No set time" when a day has at least two planned activities without a time. The dialog
+(`/trips/{id}/activities/optimize?day=…`) asks nothing until **Suggest order** is pressed, optionally with a first
+activity. It compares the two orders (side by side where there is room), leads with the absolute saving (percentage and both distances beside it) and says it is a straight-line estimate, and writes only
+on **Apply order**, only through `day-order-applications`, with the snapshot as received. A change of the day (a live
+update or a 409) withdraws the proposal; nothing is asked or applied again by itself. A `429` is counted down from
+`Retry-After`. Without an answer to an apply, the itinerary is read again and the same request can be sent again. While
+an apply is on its way the dialog cannot be closed or left with Back.
+
+## AI foundation (Phase 12.3A, approved for development; live validation not authorized)
+
+**No feature uses AI yet:** there is no endpoint, nothing is proposed or stored, and the app is unchanged. The backend
+has a provider interface, a Gemini REST implementation (Interactions API, `store: false`, JSON checked against its
+shape, no retry) and limits around it. It has only been tested against mocks; it has never called Google.
+
+It is **off by default** and needs both `TRIPSYNC_AI_ENABLED=true` and `GOOGLE_GEMINI_API_KEY` (backend only). Settings
+and defaults are `tripsync.ai.*` in `application.yml` (model `gemini-3.5-flash-lite`). The request, token and
+concurrency limits are in memory and per instance: **they are not a spending cap**. Do not enable it for users:
+see the release blockers in `PLAN.md`.
+
+## Candidate places (Phase 12.3B, approved for development; live validation not authorized)
+
+Backend only: no endpoint, no frontend, nothing stored, no AI call. `CandidateService` finds places for a trip's
+destination from six interests (landmarks, museums, food, nature, shopping, nightlife) within 8 km: the city is
+resolved inside the trip's country (ambiguous names are refused), Geoapify Places is queried once per interest, and
+results are filtered, de-duplicated against the trip's non-cancelled activities, ranked by fixed editorial weights plus
+proximity (no popularity claim) and balanced across interests. A place without its own provider attribution is
+rejected. It is **off by default** (`TRIPSYNC_CANDIDATES_ENABLED=true` plus `GEOAPIFY_API_KEY`).
+
+Daily Geoapify credits (all configurable, checked together at startup): search 1300, routing 1100, planning 300,
+reserve 300. A generation costs at most 6 credits; each user may spend 30 a day. These counters are in memory and per
+instance: **they are not a spending cap**; set budget alerts with the providers. Tests never use real credentials
+(`TestProviderGuard`). Live validation programs exist but need explicit approval: see `docs/live-validation-12.3B.md`.
 
 ## Makefile shortcuts
 
