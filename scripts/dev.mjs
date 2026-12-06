@@ -24,6 +24,8 @@ const HELP = `TripSync - available commands
   make test                      Run frontend (Jest) and backend (Maven) tests
   make lint                      Run frontend lint and TypeScript checks
   make build                     Build the backend jar and export the frontend for Web
+  make seed-check | seed-approve | seed | seed-remove | seed-reset
+                                 Local demo data (see README; needs SEED_DB, SEED_DB_USER, SEED_USER_EMAIL)
 `;
 
 function die(message, code = 1) {

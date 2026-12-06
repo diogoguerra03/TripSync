@@ -28,3 +28,20 @@ lint:
 
 build:
 	@$(DEV) build
+
+# Local demo data (scripts/seed). Every target needs SEED_DB, SEED_DB_USER and SEED_USER_EMAIL; see README.
+.PHONY: seed-check seed-approve seed seed-remove seed-reset
+seed-check:
+	@$(NODE) scripts/seed/seed.mjs check
+
+seed-approve:
+	@$(NODE) scripts/seed/seed.mjs approve
+
+seed:
+	@$(NODE) scripts/seed/seed.mjs seed
+
+seed-remove:
+	@$(NODE) scripts/seed/seed.mjs remove
+
+seed-reset:
+	@$(NODE) scripts/seed/seed.mjs reset
