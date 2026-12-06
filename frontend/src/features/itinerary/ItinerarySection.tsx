@@ -26,6 +26,9 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { isDrawable, type MapEntry } from '@/features/maps/markers';
 import { mapSupported } from '@/features/maps/TripMap';
 import { PlaceAttribution, savedCredits } from '@/features/places/PlaceAttribution';
+import { InsightsPanel } from '@/features/planning/InsightsPanel';
+import { pairOf } from '@/features/planning/insightText';
+import { useInsights } from '@/features/planning/useInsights';
 import { formatIsoParts, parseIsoParts, todayParts } from '@/features/trips/dates';
 import { formatShortDate } from '@/features/trips/format';
 import { spacing, useLayout } from '@/theme';
@@ -37,6 +40,7 @@ import {
   editActivityHref,
   isTripPath,
   newActivityHref,
+  optimizeDayHref,
   parseView,
   type ItineraryView,
 } from './hrefs';
@@ -140,6 +144,7 @@ export function ItinerarySection({
   const params = inSection ? address : left;
   const result = useActivities(tripId, { enabled: active });
   const writes = useActivityWrites(tripId);
+  const insights = useInsights(tripId, { enabled: active, activities: result.activities });
   const [notice, setNotice] = useState<Notice | null>(null);
   const dayPanel = useId();
   // This trip, its dialogs included: not another screen or tab of the app.
@@ -622,6 +627,17 @@ export function ItinerarySection({
     <SectionHeader title={title} detail={countLabel(count)} action={action} />
   );
 
+  // What a travel row on screen already warns about is not said again among the insights.
+  const shownOverlaps = new Set(
+    routes.state.shown
+      ? routes.view.legs
+          .filter((l) => l.leg?.warning?.type === 'OVERLAP')
+          .map((l) => pairOf(l.from.id, l.to.id))
+      : [],
+  );
+  // Only where there is something to put in another order.
+  const canOptimize = day !== null && day.untimed.filter((a) => a.status === 'PLANNED').length > 1;
+
   const pinned = result.activities.flatMap((a) => (a.place ? [a.place.attribution] : []));
 
   return (
@@ -704,6 +720,19 @@ export function ItinerarySection({
         <View style={[styles.stack, split && styles.listColumn]}>
           {dayPicker}
           <View style={mapOnly ? styles.hidden : styles.stack}>
+            <InsightsPanel
+              // Closed again for another account or trip.
+              key={owner}
+              tripId={tripId}
+              result={insights}
+              activities={result.activities}
+              selected={selected}
+              days={days}
+              shownOverlaps={shownOverlaps}
+              active={active}
+              onOpenActivity={edit}
+              onSelectDay={(date) => router.setParams({ day: date })}
+            />
             {day && selected ? (
               <Card
                 padding="dense"
@@ -734,9 +763,20 @@ export function ItinerarySection({
                 {day.timed.length > 0 ? list('Timed activities', day.timed) : null}
                 {day.untimed.length > 0 ? (
                   <>
-                    <Text variant="label" color="muted">
-                      No set time
-                    </Text>
+                    <View style={styles.groupHead}>
+                      <Text variant="label" color="muted">
+                        No set time
+                      </Text>
+                      {canOptimize && selected ? (
+                        <Button
+                          label="Optimize day"
+                          accessibilityLabel="Optimize the order of this day"
+                          variant="ghost"
+                          onPress={() => router.push(optimizeDayHref(tripId, selected, view))}
+                          disabled={disabled || ordering}
+                        />
+                      ) : null}
+                    </View>
                     {list('Activities without a time', day.untimed)}
                   </>
                 ) : null}
@@ -839,4 +879,14 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   panel: { gap: spacing.md },
   list: { gap: spacing.sm },
+  // The heading of the activities that can be reordered, with what reorders them.
+  groupHead: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: spacing.sm,
+    // The button is as tall as a touch target: it takes no extra room around the heading.
+    marginVertical: -spacing.xs,
+  },
 });

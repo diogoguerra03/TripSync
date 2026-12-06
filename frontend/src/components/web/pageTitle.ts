@@ -37,6 +37,7 @@ function pageName(pathname: string, section?: string): string | null {
   if (rest.startsWith('/expenses/edit/')) return 'Edit expense';
   if (rest.startsWith('/expenses/')) return 'Expense';
   if (rest === '/activities/new') return 'Add activity';
+  if (rest === '/activities/optimize') return 'Optimize day';
   if (rest.startsWith('/activities/')) return 'Edit activity';
   if (rest !== '' && rest !== '/') return null;
   if (section === 'expenses') return 'Expenses';

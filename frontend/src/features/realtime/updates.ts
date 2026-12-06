@@ -6,6 +6,7 @@ import { checklistKeys, checklistWriteKeys } from '@/features/checklists/checkli
 import { financeKeys } from '@/features/expenses/financeCache';
 import { itineraryKeys, itineraryWriteKeys } from '@/features/itinerary/itineraryCache';
 import { memberKeys } from '@/features/members/memberKeys';
+import { insightKeys } from '@/features/planning/planningCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
 import { isHeld, onRelease } from './localWrites';
@@ -34,6 +35,7 @@ export function targetsOf(
         read(tripKeys.detail(userId, tripId)),
         // My Trips is under this page: it reads again when it is looked at.
         { queryKey: tripKeys.list(userId), exact: true, refetch: 'none' },
+        read(insightKeys.trip(userId, tripId)),
       ];
     case 'members': {
       // The invitation lists are the owner's. Whoever is no longer the owner must not ask.
@@ -53,11 +55,13 @@ export function targetsOf(
       return [
         read(financeKeys.trip(userId, tripId)),
         read(bookingKeys.expenseOptions(userId, tripId)),
+        read(insightKeys.trip(userId, tripId)),
       ];
     case 'bookings':
       return [
         read(bookingKeys.trip(userId, tripId)),
         read(bookingKeys.expenseOptions(userId, tripId)),
+        read(insightKeys.trip(userId, tripId)),
       ];
     case 'checklists':
       return [read(checklistKeys.trip(userId, tripId))];

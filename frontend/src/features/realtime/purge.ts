@@ -7,6 +7,7 @@ import { financeKeys } from '@/features/expenses/financeCache';
 import { itineraryKeys, itineraryWriteKeys } from '@/features/itinerary/itineraryCache';
 import { routeKeys } from '@/features/itinerary/routeCache';
 import { memberKeys } from '@/features/members/memberKeys';
+import { insightKeys } from '@/features/planning/planningCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
 import { memberWriteKey, tripWriteKey } from './writeKeys';
@@ -22,6 +23,7 @@ function contentKeys(userId: string, tripId: string): QueryKey[] {
     memberKeys.list(userId, tripId),
     itineraryKeys.trip(userId, tripId),
     routeKeys.trip(userId, tripId),
+    insightKeys.trip(userId, tripId),
     financeKeys.trip(userId, tripId),
     financeKeys.prepare(userId, tripId),
     bookingKeys.trip(userId, tripId),

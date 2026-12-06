@@ -58,6 +58,14 @@ function TripPages() {
         }}
       />
       <Stack.Screen
+        name="activities/optimize"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+      <Stack.Screen
         name="activities/[activityId]"
         options={{
           presentation: 'transparentModal',

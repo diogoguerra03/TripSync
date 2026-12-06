@@ -11,6 +11,7 @@ import {
   type CreateActivityInput,
 } from '@/api/activities';
 import { ApiError } from '@/api/client';
+import { applyDayOrder, type ApplyInput } from '@/api/dayOrder';
 import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
@@ -63,6 +64,20 @@ export type ReorderOutcome =
   | { kind: 'uncertain'; refreshed: boolean; applied?: boolean }
   | Common;
 
+/**
+ * Applying a suggested order. `inPlace`: the day is already in that order, which says nothing about
+ * who put it there or whether it is still the shorter one.
+ */
+export type ApplyOrderOutcome =
+  | { kind: 'applied' }
+  | { kind: 'inPlace' }
+  /** 409 `itinerary_changed`: the day is not the one the suggestion was made from. */
+  | { kind: 'conflict'; refreshed: boolean }
+  /** 400: the server does not accept this order (any more). Nothing was applied. */
+  | { kind: 'rejected'; refreshed: boolean }
+  | { kind: 'uncertain'; refreshed: boolean; applied?: boolean }
+  | Common;
+
 type Read = { kind: 'ok'; items: ActivityDto[] } | { kind: 'gone' } | { kind: 'failed' };
 
 const isHttp = (error: unknown, status: number): error is ApiError =>
@@ -74,7 +89,7 @@ const isTripGone = (error: unknown) => isHttp(error, 404) && !isActivityMissing(
 const isConflict = (error: unknown) => isHttp(error, 409) && error.code === 'activity_changed';
 
 /**
- * Create, edit, delete and reorder of a trip's activities. No optimistic updates and no automatic retries:
+ * Create, edit, delete, reorder and apply of a trip's activities. No optimistic updates and no automatic retries:
  * the cache changes only after the server says so. One write per target (the activity, or "new") at
  * a time, tracked in the mutation cache so a rebuilt screen cannot send a second one. Every write
  * carries the user it was started for; an answer for another account is `ignored`.
@@ -298,8 +313,41 @@ export function useActivityWrites(tripId: string) {
     [confirmed, queryClient, reconcile, refused, run, tripId],
   );
 
+  /**
+   * Applies a suggested order, only through the route that compares the snapshot. It is the same
+   * target as a manual reorder, so only one of the two is ever on its way.
+   */
+  const applySuggestion = useCallback(
+    (input: ApplyInput) =>
+      run<ApplyOrderOutcome>('order', async (owner) => {
+        try {
+          const outcome = await applyDayOrder(tripId, input, owner);
+          if (outcome === 'APPLIED') {
+            await confirmed(owner, () => applyOrder(queryClient, owner, tripId, input.activityIds));
+            return { kind: 'applied' };
+          }
+          const read = await reconcile(owner);
+          return read.gone ? { kind: 'unavailable' } : { kind: 'inPlace' };
+        } catch (error) {
+          const conflict = isHttp(error, 409) && error.code === 'itinerary_changed';
+          const rejected = isHttp(error, 400);
+          if (conflict || rejected || isUncertainOutcome(error)) {
+            const read = await reconcile(owner);
+            if (read.gone) return { kind: 'unavailable' };
+            const refreshed = read.items !== undefined;
+            if (conflict) return { kind: 'conflict', refreshed };
+            if (rejected) return { kind: 'rejected', refreshed };
+            const applied = read.items && isOrderedAs(read.items, input.date, input.activityIds);
+            return { kind: 'uncertain', refreshed, applied };
+          }
+          return refused(owner, error);
+        }
+      }),
+    [confirmed, queryClient, reconcile, refused, run, tripId],
+  );
+
   /** The ids of the activities (and "new", "order") with a write in flight. */
   const busy = useMemo(() => new Set(running), [running]);
 
-  return { create, update, remove, reorder, readAgain, busy };
+  return { create, update, remove, reorder, applySuggestion, readAgain, busy };
 }

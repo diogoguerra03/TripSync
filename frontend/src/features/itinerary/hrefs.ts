@@ -43,6 +43,10 @@ export const editActivityHref = (
 ) =>
   `${trip(tripId)}/activities/${encodeURIComponent(activityId)}${query(dayParam(day), viewParam(view))}` as const;
 
+/** The dialog that suggests a shorter order for a day. */
+export const optimizeDayHref = (tripId: string, day: string, view: ItineraryView = 'list') =>
+  `${trip(tripId)}/activities/optimize${query(dayParam(day), viewParam(view))}` as const;
+
 /** The address is this trip: its page or one of the dialogs over it. */
 export function isTripPath(pathname: string, tripId: string) {
   const here = `/trips/${tripId}`;

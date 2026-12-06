@@ -24,7 +24,7 @@ import {
 } from './routeLogic';
 
 /** The whole seconds left of a wait, kept current while there are any. */
-function useSecondsLeft(retry: RouteWait | null): number {
+export function useSecondsLeft(retry: RouteWait | null): number {
   const [now, setNow] = useState(() => Date.now());
   // A clock last read before the wait began says nothing about it.
   const left = retry ? Math.max(0, Math.ceil((retry.until - Math.max(now, retry.from)) / 1000)) : 0;

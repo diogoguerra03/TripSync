@@ -6,6 +6,7 @@ import { dropChecklists } from '@/features/checklists/checklistCache';
 import { dropFinance } from '@/features/expenses/financeCache';
 import { dropItinerary } from '@/features/itinerary/itineraryCache';
 import { dropRoutes } from '@/features/itinerary/routeCache';
+import { dropInsights } from '@/features/planning/planningCache';
 
 import { tripKeys } from './useTrips';
 
@@ -34,6 +35,7 @@ export function dropFromList(client: QueryClient, owner: string | null, id: stri
   );
   dropItinerary(client, owner, id);
   dropRoutes(client, owner, id);
+  dropInsights(client, owner, id);
   dropFinance(client, owner, id);
   dropChecklists(client, owner, id);
   dropBookings(client, owner, id);
