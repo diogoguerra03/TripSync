@@ -51,7 +51,7 @@ class PlaceSearchConfigTest {
         assertThat(p.perUserPerDay()).isEqualTo(200);
         assertThat(p.globalPerSecond()).isEqualTo(4);
         assertThat(p.globalConcurrent()).isEqualTo(4);
-        assertThat(p.dailyBudget()).isEqualTo(1500);
+        assertThat(p.dailyBudget()).isEqualTo(1300);
         assertThat(p.toString()).contains("apiKey=<unset>");
     }
 

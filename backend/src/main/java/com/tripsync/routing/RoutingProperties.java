@@ -21,7 +21,7 @@ public record RoutingProperties(
         perUserRequestsPerMinute = perUserRequestsPerMinute == null ? 20 : perUserRequestsPerMinute;
         perUserCreditsPerMinute = perUserCreditsPerMinute == null ? 40 : perUserCreditsPerMinute;
         perUserCreditsPerDay = perUserCreditsPerDay == null ? 200 : perUserCreditsPerDay;
-        dailyBudget = dailyBudget == null ? 1200 : dailyBudget;
+        dailyBudget = dailyBudget == null ? 1100 : dailyBudget;
         planDailyCredits = planDailyCredits == null ? 3000 : planDailyCredits;
         reserveCredits = reserveCredits == null ? 300 : reserveCredits;
         concurrentRequests = concurrentRequests == null ? 8 : concurrentRequests;
@@ -36,8 +36,16 @@ public record RoutingProperties(
         return !apiKey.isEmpty() && !apiKey.contains("replace_me");
     }
 
-    /** @param searchDailyBudget what place search may spend of the same key in a day */
+    /** As {@link #validate(int, int)} for a key that planning does not spend. */
     void validate(int searchDailyBudget) {
+        validate(searchDailyBudget, 0);
+    }
+
+    /**
+     * @param searchDailyBudget what place search may spend of the same key in a day
+     * @param planningDailyBudget what candidate retrieval may spend of it
+     */
+    void validate(int searchDailyBudget, int planningDailyBudget) {
         duration(connectTimeout, 100, 10_000, "connect-timeout");
         duration(requestTimeout, 100, 10_000, "request-timeout");
         duration(requestDeadline, 1_000, 30_000, "request-deadline");
@@ -54,9 +62,10 @@ public record RoutingProperties(
         range(cacheMaxPoints, GeoapifyRoutes.MAX_POINTS, 5_000_000, "cache-max-points");
         range(maxWalkMeters, 1, 200_000, "max-walk-meters");
         range(maxDriveMeters, 1, 20_000_000, "max-drive-meters");
-        if ((long) searchDailyBudget + dailyBudget + reserveCredits > planDailyCredits) {
+        if ((long) searchDailyBudget + dailyBudget + planningDailyBudget + reserveCredits > planDailyCredits) {
             throw new IllegalStateException("tripsync.places.daily-budget + tripsync.routing.daily-budget + "
-                    + "tripsync.routing.reserve-credits must not exceed tripsync.routing.plan-daily-credits");
+                    + "tripsync.candidates.daily-budget + tripsync.routing.reserve-credits must not exceed "
+                    + "tripsync.routing.plan-daily-credits");
         }
     }
 

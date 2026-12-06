@@ -52,6 +52,14 @@ public interface TripRepository extends Repository<Trip, UUID> {
             """)
     Optional<TripDates> findDatesAccessible(@Param("id") UUID id, @Param("userId") UUID userId);
 
+    /** The destination of a trip of this user; empty for a non-member and for a missing trip alike. */
+    @Query("""
+            select new com.tripsync.trip.TripDestination(t.destinationCity, t.destinationCountry)
+            from Trip t join TripMember m on m.tripId = t.id
+            where t.id = :id and m.userId = :userId
+            """)
+    Optional<TripDestination> findDestinationAccessible(@Param("id") UUID id, @Param("userId") UUID userId);
+
     /** The destination country of a trip of this user; empty for a non-member and for a missing trip alike. */
     @Query("""
             select t.destinationCountry

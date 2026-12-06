@@ -27,12 +27,21 @@ class RoutingConfigTest {
     }
 
     @Test
-    void startupFailsWhenTheTwoBudgetsAndTheReserveExceedThePlan() {
+    void startupFailsWhenTheThreeBudgetsAndTheReserveExceedThePlan() {
+        context.run(c -> assertThat(c).hasNotFailed()); // 1300 + 1100 + 300 + 300 = 3000
         context.withPropertyValues("tripsync.places.daily-budget=2500")
                 .run(c -> assertThat(c).hasFailed());
-        context.withPropertyValues("tripsync.routing.daily-budget=1201")
+        context.withPropertyValues("tripsync.places.daily-budget=1301")
                 .run(c -> assertThat(c).hasFailed());
-        context.withPropertyValues("tripsync.places.daily-budget=1500")
+        context.withPropertyValues("tripsync.routing.daily-budget=1101")
+                .run(c -> assertThat(c).hasFailed());
+        context.withPropertyValues("tripsync.candidates.daily-budget=301")
+                .run(c -> assertThat(c).getFailure().rootCause().hasMessageContaining("tripsync.candidates.daily-budget")
+                        .hasMessageContaining("tripsync.places.daily-budget")
+                        .hasMessageContaining("tripsync.routing.reserve-credits"));
+        context.withPropertyValues("tripsync.routing.reserve-credits=0",
+                "tripsync.candidates.daily-budget=600").run(c -> assertThat(c).hasNotFailed());
+        context.withPropertyValues("tripsync.places.daily-budget=1000", "tripsync.candidates.daily-budget=600")
                 .run(c -> assertThat(c).hasNotFailed());
     }
 
@@ -43,8 +52,9 @@ class RoutingConfigTest {
         PropertySource<?> source = yaml.get(0);
 
         assertThat(source.getProperty("tripsync.routing.api-key")).hasToString("${tripsync.places.api-key:}");
-        assertThat(source.getProperty("tripsync.places.daily-budget")).hasToString("1500");
-        assertThat(source.getProperty("tripsync.routing.daily-budget")).hasToString("1200");
+        assertThat(source.getProperty("tripsync.places.daily-budget")).hasToString("1300");
+        assertThat(source.getProperty("tripsync.routing.daily-budget")).hasToString("1100");
+        assertThat(source.getProperty("tripsync.candidates.daily-budget")).hasToString("300");
         assertThat(source.getProperty("tripsync.routing.reserve-credits")).hasToString("300");
         assertThat(source.getProperty("tripsync.routing.cache-ttl")).hasToString("24h");
     }

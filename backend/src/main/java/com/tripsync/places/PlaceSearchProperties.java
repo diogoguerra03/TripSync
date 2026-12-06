@@ -29,7 +29,7 @@ public record PlaceSearchProperties(
         perUserPerDay = perUserPerDay == null ? 200 : perUserPerDay;
         globalPerSecond = globalPerSecond == null ? 4 : globalPerSecond;
         globalConcurrent = globalConcurrent == null ? 4 : globalConcurrent;
-        dailyBudget = dailyBudget == null ? 1500 : dailyBudget;
+        dailyBudget = dailyBudget == null ? 1300 : dailyBudget;
     }
 
     /** False for a blank value and for the placeholder of .env.example, which would only spend requests on 401s. */

@@ -1,5 +1,6 @@
 package com.tripsync.routing;
 
+import com.tripsync.itinerary.ActivityTimes;
 import com.tripsync.itinerary.ItineraryStops.Stop;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -30,13 +31,8 @@ record ScheduleWarning(Type type, long availableSeconds, Long requiredSeconds) {
         if (from.startTime() == null || to.startTime() == null) {
             return null;
         }
-        LocalDateTime free = ANY_DAY.atTime(from.startTime());
-        if (from.endTime() != null) {
-            free = ANY_DAY.atTime(from.endTime());
-            if (from.endTime().isBefore(from.startTime())) {
-                free = free.plusDays(1); // an end before the start is the following day
-            }
-        }
+        LocalDateTime free = from.endTime() == null ? ANY_DAY.atTime(from.startTime())
+                : ActivityTimes.end(ANY_DAY, from.startTime(), from.endTime());
         long available = Duration.between(free, ANY_DAY.atTime(to.startTime())).toSeconds();
         if (from.endTime() != null && available < 0) {
             return new ScheduleWarning(Type.OVERLAP, available, null);

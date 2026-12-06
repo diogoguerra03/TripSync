@@ -3,11 +3,11 @@ package com.tripsync.routing;
 /**
  * A position rounded to five decimals (about a metre), which is what is compared, cached and sent to the provider.
  */
-record Point(long latitudeE5, long longitudeE5) {
+public record Point(long latitudeE5, long longitudeE5) {
 
     private static final double EARTH_RADIUS_METERS = 6_371_000;
 
-    static Point of(double latitude, double longitude) {
+    public static Point of(double latitude, double longitude) {
         return new Point(Math.round(latitude * 100_000), Math.round(longitude * 100_000));
     }
 
@@ -20,7 +20,7 @@ record Point(long latitudeE5, long longitudeE5) {
     }
 
     /** Great-circle distance. */
-    double metersTo(Point other) {
+    public double metersTo(Point other) {
         double lat = Math.toRadians(other.latitude() - latitude());
         double lon = Math.toRadians(other.longitude() - longitude());
         double a = Math.pow(Math.sin(lat / 2), 2) + Math.cos(Math.toRadians(latitude()))

@@ -1,0 +1,2 @@
+# Applied to every SpringApplication of the tests: no provider key and no provider switch can come from the machine.
+org.springframework.context.ApplicationContextInitializer=com.tripsync.testsupport.TestProviderGuard

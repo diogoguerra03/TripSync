@@ -19,7 +19,7 @@ import org.springframework.web.ErrorResponseException;
  * (see {@link TripRepository}: trip row first, then everything else), and it is the same row that removal,
  * leaving, ownership transfer, date changes and deletion take, so a write of a member never commits after that
  * member was removed. This relies on READ COMMITTED (the application default), where each statement after the
- * lock sees what was committed while waiting: a caller must not raise the isolation level of its transaction, nor
+ * lock sees what was committed while waiting: a writing caller must not raise the isolation level of its transaction, nor
  * make it read-only.
  *
  * <p>A refusal is a runtime exception: inside {@link #lockAsMember} it marks the caller's transaction
@@ -72,6 +72,26 @@ public class TripParticipation {
      */
     public String destinationCountryForMember(UUID userId, UUID tripId) {
         return trips.findDestinationCountryAccessible(tripId, userId).orElseThrow(TripNotFoundException::new);
+    }
+
+    /**
+     * The trip's destination (city and country) as one membership-bound statement, like
+     * {@link #destinationCountryForMember}.
+     *
+     * @throws TripNotFoundException the user is not a member (or the trip does not exist)
+     */
+    public TripDestination destinationForMember(UUID userId, UUID tripId) {
+        return trips.findDestinationAccessible(tripId, userId).orElseThrow(TripNotFoundException::new);
+    }
+
+    /**
+     * The trip's dates as one membership-bound statement, for reads. No lock: as of the caller's transaction
+     * snapshot, or of now.
+     *
+     * @throws TripNotFoundException the user is not a member (or the trip does not exist)
+     */
+    public TripDates datesForMember(UUID userId, UUID tripId) {
+        return trips.findDatesAccessible(tripId, userId).orElseThrow(TripNotFoundException::new);
     }
 
     /**

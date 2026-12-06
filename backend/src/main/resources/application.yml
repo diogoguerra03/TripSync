@@ -70,7 +70,7 @@ tripsync:
     per-user-per-day: 200    # allowed 1..100000
     global-per-second: 4     # allowed 1..100 (the provider's free plan allows 5); SHARED with routing
     global-concurrent: 4     # allowed 1..100; SHARED with routing
-    daily-budget: 1500       # allowed 1..100000; search's share of the key's daily credits (see tripsync.routing)
+    daily-budget: 1300       # allowed 1..100000; search's share of the key's daily credits (see tripsync.routing)
 
   routing:
     # Geoapify walking and driving routes (backend only), with the same key as place search. Blank disables routing
@@ -83,15 +83,36 @@ tripsync:
     per-user-requests-per-minute: 20  # route requests, cached or not; allowed 1..300
     per-user-credits-per-minute: 40   # allowed 1..1000
     per-user-credits-per-day: 200     # allowed 1..100000
-    daily-budget: 1200           # routing's share of the key's daily credits; allowed 1..100000
+    daily-budget: 1100           # routing's share of the key's daily credits; allowed 1..100000
     plan-daily-credits: 3000     # what the provider's plan gives a day (free plan)
-    reserve-credits: 300         # left unallocated; startup fails if search + routing + reserve exceed the plan
+    reserve-credits: 300         # left unallocated; startup fails if search + routing + candidates + reserve exceed the plan
     concurrent-requests: 8       # route requests being calculated at once; allowed 1..100
     cache-ttl: 24h               # allowed 1s..24h
     cache-max-entries: 2000      # allowed 1..100000
     cache-max-points: 400000     # route points kept in memory; allowed 500..5000000
     max-walk-meters: 30000       # straight-line distance beyond which no walking route is asked for
     max-drive-meters: 1500000    # the same for driving
+
+  candidates:
+    # Real places for AI trip suggestions (Geoapify Places, backend only; no endpoint uses it yet). OFF unless enabled AND
+    # a key is set (by default the key of place search, env GEOAPIFY_API_KEY). The provider URLs are fixed in code.
+    # Credits are the provider's: a geocoding request is 1, a Places request 1 per 20 places asked for. Worst case of one
+    # generation: 1 + 5 requests = 6 credits. Limits are in memory and PER INSTANCE and are NOT a spending cap.
+    enabled: ${TRIPSYNC_CANDIDATES_ENABLED:false}
+    api-key: ${tripsync.places.api-key:}
+    connect-timeout: 2s          # allowed 100ms..10s
+    request-timeout: 5s          # one provider request, body included; allowed 100ms..10s, at most generation-deadline
+    generation-deadline: 20s     # all requests of one generation; allowed 1s..60s
+    max-response-bytes: 262144   # allowed 1024..1048576
+    radius-meters: 8000          # around the destination's centre; allowed 500..50000
+    max-per-interest: 40         # places asked for per interest; allowed 20..100 (1 or 2 interests: 40; 3 to 5: 20)
+    places-budget: 80            # places asked for in all, shared by the chosen interests; allowed 20..200
+    max-candidates: 60           # the most a model will see; allowed 10..200
+    daily-budget: 300            # planning's share of the key's daily credits; allowed 1..100000, at least 6
+    per-user-credits-per-day: 30 # any 24 hours; allowed 1..daily-budget, at least 6
+    concurrent-generations: 2    # allowed 1..20; one per user
+    destination-cache-ttl: 24h   # allowed 1s..24h; in memory only
+    destination-cache-entries: 500   # allowed 1..10000
 
   unsplash:
     # Trip cover photographs (backend only; env UNSPLASH_ACCESS_KEY, the Access Key; no Secret Key or OAuth). Blank, or
@@ -109,6 +130,35 @@ tripsync:
     per-user-per-hour: 20    # allowed 2..5000
     per-user-per-minute: 8   # allowed 2..300
     concurrent: 2            # operations talking to the provider at once; allowed 1..20
+
+  ai:
+    # AI provider foundation (Gemini, backend only; env GOOGLE_GEMINI_API_KEY). OFF unless enabled AND a key is set;
+    # no endpoint uses it yet. The provider URL is fixed in code. The limits are in memory and PER INSTANCE: they
+    # reset on restart, N instances allow N times as much, and they are NOT a spending cap.
+    enabled: ${TRIPSYNC_AI_ENABLED:false}
+    api-key: ${GOOGLE_GEMINI_API_KEY:}
+    model: gemini-3.5-flash-lite
+    thinking-level: minimal     # minimal, low, medium, high; blank omits it
+    connect-timeout: 2s         # allowed 100ms..10s
+    request-timeout: 45s        # overall deadline, response body included; allowed 100ms..60s
+    max-request-bytes: 32768    # allowed 1024..131072
+    max-response-bytes: 131072  # allowed 1024..1048576
+    max-output-tokens: 4096     # thinking tokens included; allowed 64..16384
+    per-user-per-minute: 2      # allowed 1..60
+    per-user-per-day: 5         # any 24 hours; allowed 1..1000
+    global-per-minute: 10       # allowed 1..600
+    global-per-day: 50          # allowed 1..10000
+    per-user-concurrent: 1      # allowed 1..10
+    global-concurrent: 2        # allowed 1..50
+    per-user-tokens-per-day: 100000  # at least max-request-bytes + max-output-tokens
+    global-tokens-per-day: 300000    # at least the per-user one
+
+  day-order:
+    # Limits on POST .../day-order-suggestions, which is CPU-bound. In memory and PER INSTANCE: they reset on restart
+    # and N instances allow N times as much. Violations answer 429 day_order_throttled + Retry-After.
+    per-user-per-minute: 30  # allowed 1..300
+    concurrent: 4            # searches at once, for all users; allowed 1..100
+    max-tracked-users: 10000 # allowed 100..100000 (LRU); per-user x tracked <= 1000000
 
   username:
     # Local throttle of username operations (claim/change and invitation by username, one shared budget), per application instance.

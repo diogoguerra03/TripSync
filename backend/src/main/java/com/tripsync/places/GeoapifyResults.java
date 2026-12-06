@@ -94,7 +94,7 @@ final class GeoapifyResults {
     }
 
     /** The credit of the data this one result comes from (OpenStreetMap, GeoNames...), or null: then no result. */
-    private static String attribution(JsonNode datasource) {
+    static String attribution(JsonNode datasource) {
         if (datasource == null || !datasource.isObject()) {
             return null;
         }
@@ -114,7 +114,7 @@ final class GeoapifyResults {
         return exact(result.get("place_id"), Place.MAX_PLACE_ID);
     }
 
-    private static String exact(JsonNode value, int max) {
+    static String exact(JsonNode value, int max) {
         return value != null && value.isString() ? exact(value.asString(), max) : null;
     }
 

@@ -22,7 +22,11 @@ import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripOwnership;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.itinerary.ActivityService;
+import com.tripsync.itinerary.ItineraryOrdering;
 import com.tripsync.itinerary.ItineraryStops;
+import com.tripsync.booking.BookingSchedule;
+import com.tripsync.expense.TripSpending;
+import com.tripsync.planning.InsightService;
 import com.tripsync.trip.TripMemberService;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
@@ -42,6 +46,8 @@ import org.springframework.test.web.servlet.MockMvc;
         // Stands for a developer's real key, present or not: src/test/resources/config must win over it.
         "GEOAPIFY_API_KEY=sentinel-not-a-key",
         "UNSPLASH_ACCESS_KEY=sentinel-not-a-key",
+        "GOOGLE_GEMINI_API_KEY=sentinel-not-a-key",
+        "TRIPSYNC_AI_ENABLED=true",
         "spring.autoconfigure.exclude="
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration,"
@@ -90,6 +96,9 @@ class ApplicationContextSecurityTest {
     private ItineraryStops itineraryStops; // needs ActivityRepository (JPA)
 
     @MockitoBean
+    private ItineraryOrdering itineraryOrdering; // needs ActivityRepository and a transaction manager (JPA)
+
+    @MockitoBean
     private BookingService bookingService; // needs BookingRepository (JPA)
 
     @MockitoBean
@@ -115,6 +124,15 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private TripFinances tripFinances; // needs TripRepository (JPA)
+
+    @MockitoBean
+    private BookingSchedule bookingSchedule; // needs BookingRepository (JPA)
+
+    @MockitoBean
+    private TripSpending tripSpending; // needs ExpenseRepository (JPA)
+
+    @MockitoBean
+    private InsightService insightService; // needs a transaction manager (JPA)
 
     @MockitoBean
     private InvitationService invitationService;
@@ -172,6 +190,24 @@ class ApplicationContextSecurityTest {
         // A boolean on purpose: a failure must not print what it found.
         assertThat(key == null || key.isEmpty()).as("no provider key is visible to tests").isTrue();
         assertThat(context.getBean("coverProvider").getClass().getSimpleName()).isEqualTo("NotConfiguredCoverProvider");
+    }
+
+    /** Off in tests even when the environment or the local .env switches AI on and has a key. */
+    @Test
+    void theApplicationStartsWithoutAnAiProviderWhateverTheLocalEnvFileSays() {
+        String key = environment.getProperty("tripsync.ai.api-key");
+        assertThat(key == null || key.isEmpty()).as("no provider key is visible to tests").isTrue();
+        assertThat(environment.getProperty("tripsync.ai.enabled")).isEqualTo("false");
+        assertThat(context.getBean("aiProvider").getClass().getSimpleName()).isEqualTo("NotConfiguredAiProvider");
+    }
+
+    /** The foundation adds nothing that can be called from outside. */
+    @Test
+    void noEndpointBelongsToTheAiPackage() {
+        var mappings = context.getBean("requestMappingHandlerMapping",
+                org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+        assertThat(mappings.getHandlerMethods()).isNotEmpty().allSatisfy((mapping, method) ->
+                assertThat(method.getBeanType().getPackageName()).isNotEqualTo("com.tripsync.ai"));
     }
 
     @Test

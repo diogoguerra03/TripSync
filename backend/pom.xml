@@ -124,6 +124,20 @@
 					<systemPropertyVariables>
 						<jdk.httpclient.redirects.retrylimit>1</jdk.httpclient.redirects.retrylimit>
 					</systemPropertyVariables>
+					<!-- A second layer under TestProviderGuard: the test JVM never sees a developer's provider keys or
+					     switches, whatever the shell has. (Tests also build providers with dummy keys only.) -->
+					<environmentVariables>
+						<GOOGLE_GEMINI_API_KEY></GOOGLE_GEMINI_API_KEY>
+						<GEOAPIFY_API_KEY></GEOAPIFY_API_KEY>
+						<UNSPLASH_ACCESS_KEY></UNSPLASH_ACCESS_KEY>
+						<TRIPSYNC_AI_ENABLED>false</TRIPSYNC_AI_ENABLED>
+						<TRIPSYNC_AI_API_KEY></TRIPSYNC_AI_API_KEY>
+						<TRIPSYNC_PLACES_API_KEY></TRIPSYNC_PLACES_API_KEY>
+						<TRIPSYNC_ROUTING_API_KEY></TRIPSYNC_ROUTING_API_KEY>
+						<TRIPSYNC_CANDIDATES_ENABLED>false</TRIPSYNC_CANDIDATES_ENABLED>
+						<TRIPSYNC_CANDIDATES_API_KEY></TRIPSYNC_CANDIDATES_API_KEY>
+						<TRIPSYNC_UNSPLASH_ACCESS_KEY></TRIPSYNC_UNSPLASH_ACCESS_KEY>
+					</environmentVariables>
 				</configuration>
 			</plugin>
 		</plugins>

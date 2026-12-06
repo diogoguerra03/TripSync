@@ -16,8 +16,10 @@ public class RoutingConfig {
 
     @Bean
     RoutingProvider routingProvider(RoutingProperties properties,
-            @Value("${tripsync.places.daily-budget:1500}") int searchDailyBudget) {
-        properties.validate(searchDailyBudget);
+            @Value("${tripsync.places.daily-budget:1300}") int searchDailyBudget,
+            @Value("${tripsync.candidates.daily-budget:300}") int planningDailyBudget) {
+        // The one place where the whole split of the key's daily credits is checked, whether or not anything is on.
+        properties.validate(searchDailyBudget, planningDailyBudget);
         if (!properties.hasKey()) {
             log.warn("GEOAPIFY_API_KEY is not set: routing answers 503 until it is.");
             return new NotConfiguredRoutingProvider();

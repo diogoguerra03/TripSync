@@ -158,14 +158,16 @@ class RoutingLimitsTest {
     @Test
     void theDefaultsFitThePlanAndBudgetsBeyondItAreRefused() {
         RoutingProperties defaults = RoutingTestSupport.properties();
-        defaults.validate(1500);
-        assertThat(defaults.dailyBudget()).isEqualTo(1200);
+        defaults.validate(1300, 300);
+        defaults.validate(1300); // planning not counted: the older form
+        assertThat(defaults.dailyBudget()).isEqualTo(1100);
         assertThat(defaults.reserveCredits()).isEqualTo(300);
         assertThat(defaults.toString()).doesNotContain(RoutingTestSupport.FAKE_KEY);
-        assertThatThrownBy(() -> defaults.validate(1501)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> cacheOf(10, 1000, Duration.ofHours(25)).validate(1500))
+        assertThatThrownBy(() -> defaults.validate(1301, 300)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> defaults.validate(1300, 301)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> cacheOf(10, 1000, Duration.ofHours(25)).validate(1300, 300))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("cache-ttl");
-        assertThatThrownBy(() -> cacheOf(10, 499, Duration.ofHours(1)).validate(1500))
+        assertThatThrownBy(() -> cacheOf(10, 499, Duration.ofHours(1)).validate(1300, 300))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("cache-max-points");
     }
 }

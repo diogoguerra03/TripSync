@@ -84,6 +84,11 @@ interface ExpenseRepository extends Repository<Expense, UUID> {
         long getAmountMinor();
     }
 
+    /** The trip's spending: its live expenses, all in the trip's currency (V12). Settlements are not part of it. */
+    @Query(value = "SELECT CAST(coalesce(sum(amount_minor), 0) AS bigint) FROM expenses "
+            + "WHERE trip_id = :tripId AND deleted_at IS NULL", nativeQuery = true)
+    long liveTotal(@Param("tripId") UUID tripId);
+
     /** Spending by category over the live expenses. */
     @Query(value = "SELECT category AS \"category\", CAST(sum(amount_minor) AS bigint) AS \"amountMinor\" "
             + "FROM expenses WHERE trip_id = :tripId AND deleted_at IS NULL GROUP BY category", nativeQuery = true)

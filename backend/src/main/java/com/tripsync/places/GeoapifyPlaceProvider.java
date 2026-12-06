@@ -1,5 +1,6 @@
 package com.tripsync.places;
 
+import com.tripsync.common.BoundedBody;
 import static com.tripsync.places.PlaceProviderException.Category.CLIENT_SETUP;
 import static com.tripsync.places.PlaceProviderException.Category.INTERRUPTED;
 import static com.tripsync.places.PlaceProviderException.Category.KEY_REJECTED;
@@ -12,23 +13,18 @@ import static com.tripsync.places.PlaceProviderException.Category.REQUEST_REJECT
 import static com.tripsync.places.PlaceProviderException.Category.SERVER_ERROR;
 import static com.tripsync.places.PlaceProviderException.Category.TIMEOUT;
 
-import java.io.ByteArrayOutputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.http.HttpResponse.BodySubscriber;
 import java.net.http.HttpTimeoutException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Flow;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -156,70 +152,5 @@ final class GeoapifyPlaceProvider implements PlaceProvider {
         String type = response.headers().firstValue("Content-Type").orElse("");
         int semicolon = type.indexOf(';');
         return "application/json".equalsIgnoreCase((semicolon < 0 ? type : type.substring(0, semicolon)).strip());
-    }
-
-    /**
-     * Collects at most {@code limit + 1} bytes and cancels the stream as soon as the limit is exceeded, so an
-     * oversized or endless body is never buffered. The caller detects overflow via length &gt; limit. (The same
-     * idea as the one private to the Supabase verification.)
-     */
-    private static final class BoundedBody implements BodySubscriber<byte[]> {
-
-        private final int limit;
-        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-        private Flow.Subscription subscription;
-        private boolean done;
-
-        BoundedBody(int limit) {
-            this.limit = limit;
-        }
-
-        @Override
-        public void onSubscribe(Flow.Subscription subscription) {
-            this.subscription = subscription;
-            subscription.request(1);
-        }
-
-        @Override
-        public void onNext(List<ByteBuffer> items) {
-            if (done) {
-                return;
-            }
-            for (ByteBuffer item : items) {
-                int take = Math.min(item.remaining(), limit + 1 - buffer.size());
-                byte[] chunk = new byte[take];
-                item.get(chunk);
-                buffer.write(chunk, 0, take);
-                if (buffer.size() > limit) {
-                    done = true;
-                    subscription.cancel();
-                    result.complete(buffer.toByteArray());
-                    return;
-                }
-            }
-            subscription.request(1);
-        }
-
-        @Override
-        public void onError(Throwable error) {
-            if (!done) {
-                done = true;
-                result.completeExceptionally(error);
-            }
-        }
-
-        @Override
-        public void onComplete() {
-            if (!done) {
-                done = true;
-                result.complete(buffer.toByteArray());
-            }
-        }
-
-        @Override
-        public CompletionStage<byte[]> getBody() {
-            return result;
-        }
     }
 }

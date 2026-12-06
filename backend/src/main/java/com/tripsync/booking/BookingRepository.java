@@ -48,6 +48,15 @@ interface BookingRepository extends Repository<Booking, UUID> {
     List<Booking> findByTrip(@Param("tripId") UUID tripId, @Param("category") String category,
             @Param("status") String status);
 
+    /** Only what {@link BookingSchedule} shows: no reference, link, note, name or place is read. */
+    @Query("""
+            select new com.tripsync.booking.BookingDates(b.id, b.category, b.status, b.startDate, b.endDate,
+                b.activityId)
+            from Booking b where b.tripId = :tripId
+            order by b.startDate asc nulls last, b.createdAt, b.id
+            """)
+    List<BookingDates> findDates(@Param("tripId") UUID tripId);
+
     @Query("select count(b) from Booking b where b.tripId = :tripId")
     long countByTrip(@Param("tripId") UUID tripId);
 

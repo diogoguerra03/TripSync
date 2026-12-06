@@ -6,7 +6,6 @@ import com.tripsync.trip.TripDates;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
 import java.time.LocalDate;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -147,20 +146,7 @@ public class ActivityService {
             participation.lockAsMember(caller, tripId);
             List<UUID> current = request.date() == null ? activities.findUnscheduledIds(tripId)
                     : activities.findUntimedIdsOn(tripId, request.date());
-            List<UUID> wanted = request.activityIds();
-            // Neither list repeats an id, so equal sizes and containment mean the same set.
-            if (current.size() != wanted.size() || !new HashSet<>(current).containsAll(wanted)) {
-                throw ActivityConflictException.itineraryChanged();
-            }
-            if (current.equals(wanted)) {
-                return;
-            }
-            for (int position = 0; position < wanted.size(); position++) {
-                if (activities.setPosition(tripId, wanted.get(position), position) != 1) {
-                    throw ActivityConflictException.itineraryChanged(); // cannot happen under the lock
-                }
-            }
-            changes.changed(tripId, TripArea.ITINERARY);
+            ItineraryOrdering.write(activities, changes, tripId, current, request.activityIds());
         });
     }
 

@@ -1,0 +1,92 @@
+package com.tripsync.places;
+
+import java.time.Duration;
+import java.util.List;
+
+/**
+ * Where candidate places come from: a destination search and a search by category around a point. One real
+ * implementation, {@link GeoapifyCandidateProvider}. Each method is ONE request to the provider, never retried, and
+ * its caller holds no database transaction.
+ *
+ * <p>What it returns is what the provider said and passed the checks of the parser; it is not yet ranked, filtered by
+ * the trip or checked for duplicates (see {@code com.tripsync.planning.CandidateRules}).
+ */
+public interface CandidateProvider {
+
+    /** The most places one Places request can be asked for. The provider charges one credit for each 20. */
+    int PLACES_PER_CREDIT = 20;
+
+    /** False when there is nothing to call: the caller then spends no quota. */
+    boolean available();
+
+    /**
+     * One geocoding search of a city, restricted to a country. One credit.
+     *
+     * @param city as the trip has it; only this and the country leave the application
+     * @param countryCode two letters
+     * @param timeout the longest the whole exchange may take
+     * @return at most five matches, possibly none
+     * @throws CandidateProviderException no usable answer
+     */
+    List<DestinationMatch> findDestination(String city, String countryCode, Duration timeout);
+
+    /**
+     * One Places request: places of any of the categories within a radius of a point, nearest first. One credit for
+     * every {@value #PLACES_PER_CREDIT} places asked for.
+     *
+     * @param categories documented category keys of the provider
+     * @param limit 1 to 500
+     * @throws CandidateProviderException no usable answer
+     */
+    PlacesAnswer findPlaces(List<String> categories, double latitude, double longitude, int radiusMeters, int limit,
+            Duration timeout);
+
+    /** A place of an answer, as the provider gave it. {@code placeId} and every category may be absent. */
+    record FoundPlace(String name, double latitude, double longitude, String placeId, String attribution,
+            List<String> categories) {
+
+        public FoundPlace {
+            categories = List.copyOf(categories);
+        }
+
+        /** Names and positions of places are not for logs. */
+        @Override
+        public String toString() {
+            return "FoundPlace[redacted]";
+        }
+    }
+
+    /**
+     * What a Places request returned. {@code returned} is how many places the provider sent, which is what it charges
+     * for; {@code places} are the ones that could be used (a place that cannot be shown safely and credited is left
+     * out, the others are kept).
+     */
+    record PlacesAnswer(List<FoundPlace> places, int returned) {
+
+        public PlacesAnswer {
+            places = List.copyOf(places);
+        }
+
+        @Override
+        public String toString() {
+            return "PlacesAnswer[returned=" + returned + ", usable=" + places.size() + "]";
+        }
+    }
+
+    /**
+     * A city of a destination search. {@code names} are the names the match is known by (as cleaned lines);
+     * {@code confidence} is the provider's, 0 to 1, or null.
+     */
+    record DestinationMatch(List<String> names, String countryCode, String resultType, double latitude,
+            double longitude, Double confidence) {
+
+        public DestinationMatch {
+            names = List.copyOf(names);
+        }
+
+        @Override
+        public String toString() {
+            return "DestinationMatch[redacted]";
+        }
+    }
+}
