@@ -8,18 +8,12 @@ import {
   useState,
   type ComponentRef,
 } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
-import {
-  BOOKING_CATEGORIES,
-  BOOKING_STATUSES,
-  MAX_BOOKINGS,
-  type BookingStatus,
-} from '@/api/bookings';
+import { MAX_BOOKINGS, type BookingStatus } from '@/api/bookings';
 import { TRIP_UNAVAILABLE_MESSAGE } from '@/api/describeError';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
-import { ChipGroup } from '@/components/ChipGroup';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
 import { ToastInternalContext } from '@/components/feedback/toastContext';
@@ -30,21 +24,16 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { focusNode, restoreFocus } from '@/features/checklists/vanishingFocus';
-import { colors, spacing, useLayout } from '@/theme';
+import { colors, MAX_CONTENT_WIDTH, spacing, useLayout } from '@/theme';
 
 import { BookingCard, type BookingActions } from './BookingCard';
+import { BookingFilters } from './BookingFilters';
 import { targets } from './bookingCache';
 import { copyText } from './clipboard';
 import { openExternal } from './externalLink';
 import { editBookingHref, newBookingHref } from './hrefs';
-import { CATEGORY_ICON, CATEGORY_LABEL, STATUS_LABEL } from './labels';
-import {
-  categoryCounts,
-  filterBookings,
-  groupBookings,
-  type CategoryFilter,
-  type StatusFilter,
-} from './logic';
+import { STATUS_LABEL } from './labels';
+import { filterBookings, groupBookings, type CategoryFilter, type StatusFilter } from './logic';
 import {
   DELETE_UNCERTAIN,
   describeBookingError,
@@ -54,8 +43,10 @@ import {
 import { useBookings } from './useBookings';
 import { useBookingWrites, type Outcome } from './useBookingWrites';
 
-/** The width of the section itself from which the cards are shown in two columns. */
-export const TWO_COLUMNS_MIN_WIDTH = 640;
+/** The width of the section itself from which a card is laid out across rather than stacked. */
+export const ACROSS_MIN_WIDTH = 640;
+/** Wide web pages keep room for a scrollbar: the first guess at the width is never wider. */
+const SCROLLBAR_ALLOWANCE = 17;
 
 type Props = {
   tripId: string;
@@ -91,31 +82,9 @@ const ACTION_NAMES: (keyof BookingActions)[] = [
 
 const NOTHING_BUSY: ReadonlySet<string> = new Set();
 
-const CATEGORY_OPTIONS = (counts: Record<CategoryFilter, number>) => [
-  {
-    value: 'ALL' as CategoryFilter,
-    label: `All (${counts.ALL})`,
-    accessibilityLabel: `All categories, ${counts.ALL} bookings`,
-  },
-  ...BOOKING_CATEGORIES.map((category) => ({
-    value: category as CategoryFilter,
-    label: `${CATEGORY_LABEL[category]} (${counts[category] ?? 0})`,
-    accessibilityLabel: `${CATEGORY_LABEL[category]}, ${counts[category] ?? 0} bookings`,
-    icon: CATEGORY_ICON[category],
-  })),
-];
-
-const STATUS_OPTIONS = [
-  { value: 'ALL' as StatusFilter, label: 'All', accessibilityLabel: 'All statuses' },
-  ...BOOKING_STATUSES.map((status) => ({
-    value: status as StatusFilter,
-    label: STATUS_LABEL[status],
-  })),
-];
-
 function Bookings({ tripId, active, disabled }: Props) {
   const toast = useToast();
-  const { isWide } = useLayout();
+  const { isWide, isReady, windowWidth, padding } = useLayout();
   const { confirm } = useAlert();
   const say = useContext(ToastInternalContext)?.announce;
   const result = useBookings(tripId, { enabled: active });
@@ -148,6 +117,25 @@ function Bookings({ tripId, active, disabled }: Props) {
   }, [active]);
 
   const announce = (message: string) => safely(() => say?.('polite', message));
+
+  const narrowed = category !== 'ALL' || status !== 'ALL';
+  // With no booking left there is nothing to narrow: the next one starts with every filter open.
+  if (bookings && bookings.length === 0 && narrowed) {
+    setCategory('ALL');
+    setStatus('ALL');
+  }
+  // One booking has nothing to narrow: the filters come with the second.
+  const filtersShown = Boolean(bookings && (bookings.length > 1 || narrowed));
+  // Web: the filters can go while the focus is in them or in their menu (the last but one booking
+  // deleted, or a filter cleared with one left). The focus then goes to Refresh, which stays.
+  const hadFilters = useRef(filtersShown);
+  useEffect(() => {
+    const went = hadFilters.current && !filtersShown;
+    hadFilters.current = filtersShown;
+    if (!went) return;
+    const timer = setTimeout(() => restoreFocus(refreshButton.current), 300);
+    return () => clearTimeout(timer);
+  }, [filtersShown]);
 
   /** A problem stays on the page, and is also a toast: what was acted on may be far from the top. */
   function problem(title: string, message: string) {
@@ -284,9 +272,11 @@ function Bookings({ tripId, active, disabled }: Props) {
 
   const shown = filterBookings(bookings, category, status);
   const groups = groupBookings(shown);
-  const counts = categoryCounts(bookings, status);
-  const columns = width >= TWO_COLUMNS_MIN_WIDTH ? 2 : 1;
-  const cardWidth = columns === 2 ? (width - spacing.md) / 2 : undefined;
+  // Until the section has been measured, its width is guessed from the window: a card laid out
+  // across from the start does not reflow the page when the measure arrives.
+  const sectionWidth =
+    width > 0 ? width : isReady ? estimateWidth(windowWidth, padding, isWide) : 0;
+  const across = sectionWidth >= ACROSS_MIN_WIDTH;
   const full = bookings.length >= MAX_BOOKINGS;
   const add = () => {
     inDialog.current = true;
@@ -303,9 +293,11 @@ function Bookings({ tripId, active, disabled }: Props) {
       <SectionHeader
         title="Bookings"
         detail={
-          bookings.length > 0
-            ? `${bookings.length} ${bookings.length === 1 ? 'booking' : 'bookings'}`
-            : null
+          bookings.length === 0
+            ? null
+            : narrowed
+              ? `${shown.length} of ${bookings.length} ${bookings.length === 1 ? 'booking' : 'bookings'}`
+              : `${bookings.length} ${bookings.length === 1 ? 'booking' : 'bookings'}`
         }
         action={
           <View style={styles.headerActions}>
@@ -350,31 +342,18 @@ function Bookings({ tripId, active, disabled }: Props) {
         />
       ) : (
         <>
-          {/* On a phone the filters take two rows: the chips themselves say what they are. */}
-          <View style={isWide ? styles.filters : styles.filtersCompact}>
-            <View style={styles.filter}>
-              {isWide ? <Text variant="label">Category</Text> : null}
-              <ChipGroup
-                label="Filter by category"
-                kind="choice"
-                options={CATEGORY_OPTIONS(counts)}
-                value={category}
-                onChange={setCategory}
-                scroll={!isWide}
-              />
-            </View>
-            <View style={styles.filter}>
-              {isWide ? <Text variant="label">Status</Text> : null}
-              <ChipGroup
-                label="Filter by status"
-                kind={isWide ? 'choice' : 'segmented'}
-                fill={!isWide}
-                options={STATUS_OPTIONS}
-                value={status}
-                onChange={setStatus}
-              />
-            </View>
-          </View>
+          {filtersShown ? (
+            <BookingFilters
+              bookings={bookings}
+              category={category}
+              status={status}
+              onCategory={setCategory}
+              onStatus={setStatus}
+              showClear={shown.length > 0}
+              active={active}
+              disabled={disabled}
+            />
+          ) : null}
           {shown.length === 0 ? (
             <EmptyState
               title="No bookings match these filters"
@@ -404,25 +383,20 @@ function Bookings({ tripId, active, disabled }: Props) {
                 <Text variant="heading" accessibilityRole="header" aria-level={3}>
                   {group.label}
                 </Text>
-                <View style={styles.grid}>
-                  {group.bookings.map((booking) => (
-                    <View
-                      key={booking.id}
-                      style={cardWidth === undefined ? styles.full : { width: cardWidth }}
-                    >
-                      <BookingCard
-                        {...actions}
-                        booking={booking}
-                        menu={menu === targets.booking(booking.id) ? menu : null}
-                        onMenu={setMenu}
-                        writing={
-                          writes.busy.has(targets.booking(booking.id)) ? writes.busy : NOTHING_BUSY
-                        }
-                        disabled={disabled}
-                      />
-                    </View>
-                  ))}
-                </View>
+                {group.bookings.map((booking) => (
+                  <BookingCard
+                    key={booking.id}
+                    {...actions}
+                    booking={booking}
+                    menu={menu === targets.booking(booking.id) ? menu : null}
+                    onMenu={setMenu}
+                    writing={
+                      writes.busy.has(targets.booking(booking.id)) ? writes.busy : NOTHING_BUSY
+                    }
+                    disabled={disabled}
+                    horizontal={across}
+                  />
+                ))}
               </View>
             ))
           )}
@@ -435,10 +409,10 @@ function Bookings({ tripId, active, disabled }: Props) {
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  filters: { gap: spacing.md },
-  filtersCompact: { gap: spacing.xs },
-  filter: { gap: spacing.sm },
   group: { gap: spacing.sm },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.md },
-  full: { width: '100%' },
 });
+
+function estimateWidth(windowWidth: number, padding: number, isWide: boolean) {
+  const scrollbar = Platform.OS === 'web' && isWide ? SCROLLBAR_ALLOWANCE : 0;
+  return Math.max(0, Math.min(windowWidth - 2 * padding - scrollbar, MAX_CONTENT_WIDTH));
+}

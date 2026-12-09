@@ -1,7 +1,24 @@
-import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
+import {
+  Platform,
+  Pressable,
+  Text as RNText,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useNavInset } from '@/components/navigation/navInset';
 import { Text } from '@/components/Text';
 import {
   colors,
@@ -9,6 +26,7 @@ import {
   FORM_MAX_WIDTH,
   MAX_CONTENT_WIDTH,
   MIN_TOUCH,
+  radii,
   spacing,
   typography,
   useLayout,
@@ -35,6 +53,11 @@ type ScreenProps = {
    * and long content in place: nothing on it moves sideways.
    */
   stableScrollbar?: boolean;
+  /**
+   * Phones: the header is one row of a control's height, the title on one line (a tap shows all of
+   * it) with the subtitle under it in small type. Wide screens keep the full header.
+   */
+  compactHeader?: boolean;
 };
 
 /** Scrollable page with a header and a centered, max-width content column. */
@@ -47,9 +70,14 @@ export function Screen({
   width,
   dense = false,
   stableScrollbar = false,
+  compactHeader = false,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const { isWide, padding } = useLayout();
+  // Room for the floating navigation bar of phones, so the end of the page can always be
+  // scrolled above it (0 where there is no such bar).
+  const navInset = useNavInset();
+  const compact = compactHeader && !isWide;
 
   return (
     <ScrollView
@@ -57,35 +85,134 @@ export function Screen({
       contentContainerStyle={[
         styles.content,
         {
-          // The sidebar (wide) already covers the left inset.
-          paddingLeft: padding + (isWide ? 0 : insets.left),
+          paddingLeft: padding + insets.left,
           paddingRight: padding + insets.right,
           paddingTop: dense
             ? Math.max(insets.top + spacing.xs, spacing.sm)
             : Math.max(insets.top, spacing.lg) + spacing.sm,
-          // On mobile the bottom tab bar already handles the bottom inset.
-          paddingBottom: isWide ? spacing.xxl + insets.bottom : spacing.xl,
+          // On phones a floating bar may cover the bottom of the window: its room is kept free.
+          paddingBottom: isWide
+            ? spacing.xxl + insets.bottom
+            : spacing.xl + Math.max(navInset, insets.bottom),
         },
       ]}
     >
       <View role="main" style={[styles.column, dense && styles.dense, width && styles[width]]}>
-        <View style={[styles.header, dense && styles.headerDense]}>
-          {leading}
-          <View style={[styles.headerText, dense && styles.headerTextDense]}>
-            <Text variant="title" accessibilityRole="header">
-              {title}
-            </Text>
-            {subtitle ? (
-              <Text variant="body" color="muted">
-                {subtitle}
-              </Text>
-            ) : null}
+        {compact ? (
+          <View style={styles.compactHeader}>
+            {leading}
+            <CompactTitle title={title} subtitle={subtitle} />
+            {action}
           </View>
-          {action}
-        </View>
+        ) : (
+          <View style={[styles.header, dense && styles.headerDense]}>
+            {leading}
+            <View style={[styles.headerText, dense && styles.headerTextDense]}>
+              <Text variant="title" accessibilityRole="header">
+                {title}
+              </Text>
+              {subtitle ? (
+                <Text variant="body" color="muted">
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            {action}
+          </View>
+        )}
         {children}
       </View>
     </ScrollView>
+  );
+}
+
+/**
+ * The title of a compact header: one line, ending in an ellipsis when it is longer, and the subtitle
+ * under it. A tap (or a click) on it shows the whole title and subtitle, and another one folds them
+ * again. The complete title is always the heading's text, so assistive technology reads all of it.
+ *
+ * Web: while something is actually cut off (or unfolded), the heading holds a disclosure button
+ * (`aria-expanded`), the whole title block, so it is at least 44 px high and is reached with Tab and
+ * worked with Enter or Space; it draws the app's focus ring. When nothing is cut off there is no
+ * button, so no tab stop that would do nothing. Native: the heading stays a plain header (a button
+ * inside it would hide its header role from VoiceOver and TalkBack) and a tap unfolds it as before.
+ */
+function CompactTitle({ title, subtitle }: { title: string; subtitle?: string }) {
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const titleRef = useRef<ComponentRef<typeof RNText>>(null);
+  const subtitleRef = useRef<ComponentRef<typeof RNText>>(null);
+  const subtitleId = useId();
+  const toggle = () => setOpen((value) => !value);
+
+  // Web only: whether a line is cut off now (measured while folded; unfolded, nothing is).
+  const measure = useCallback(() => {
+    if (Platform.OS !== 'web' || open) return;
+    const isCut = (node: unknown) => {
+      const element = node as HTMLElement | null;
+      return !!element && element.scrollWidth > element.clientWidth + 1;
+    };
+    setCut(isCut(titleRef.current) || isCut(subtitleRef.current));
+  }, [open]);
+  // A new title or subtitle, or folding again, without a change of size.
+  useEffect(measure, [measure, title, subtitle]);
+
+  const offer = Platform.OS === 'web' && (cut || open);
+  const lines = open ? undefined : 1;
+  const titleText = (
+    <Text ref={titleRef} variant="heading" numberOfLines={lines} style={styles.compactTitle}>
+      {title}
+    </Text>
+  );
+  const subtitleText = subtitle ? (
+    <Text ref={subtitleRef} id={subtitleId} variant="caption" color="muted" numberOfLines={lines}>
+      {subtitle}
+    </Text>
+  ) : null;
+
+  if (offer) {
+    return (
+      <View
+        accessibilityRole="header"
+        style={styles.compactText}
+        onLayout={measure}
+        testID="screen-compact-title"
+      >
+        <Pressable
+          role="button"
+          aria-label={title}
+          aria-expanded={open}
+          aria-describedby={subtitle ? subtitleId : undefined}
+          onPress={toggle}
+          style={styles.compactButton}
+        >
+          {titleText}
+          {subtitleText}
+        </Pressable>
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessible={false}
+      focusable={false}
+      tabIndex={-1}
+      onPress={toggle}
+      onLayout={measure}
+      style={styles.compactText}
+      testID="screen-compact-title"
+    >
+      <Text
+        ref={titleRef}
+        variant="heading"
+        accessibilityRole="header"
+        numberOfLines={lines}
+        style={styles.compactTitle}
+      >
+        {title}
+      </Text>
+      {subtitleText}
+    </Pressable>
   );
 }
 
@@ -99,6 +226,7 @@ const styles = StyleSheet.create({
   form: { maxWidth: FORM_MAX_WIDTH },
   compact: { maxWidth: COMPACT_MAX_WIDTH },
   workspace: { maxWidth: WORKSPACE_MAX_WIDTH },
+  // The usual column, centred inside a wider one.
   dense: { gap: spacing.md },
   header: {
     flexDirection: 'row',
@@ -107,6 +235,26 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   headerText: { flex: 1, minWidth: 0, gap: spacing.xs },
+  // One row of a control's height: the controls at its ends keep their 44 px targets, and their
+  // icons (not their targets) line up with the edges of the content.
+  compactHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: MIN_TOUCH,
+    gap: spacing.xs,
+    marginHorizontal: -spacing.sm,
+  },
+  compactText: { flex: 1, minWidth: 0, justifyContent: 'center', cursor: 'auto' },
+  compactTitle: { lineHeight: 22 },
+  // The whole title block is the button: at least a touch target high, and the ring drawn around
+  // the text, not the row.
+  compactButton: {
+    minHeight: MIN_TOUCH,
+    justifyContent: 'center',
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.xs,
+    marginHorizontal: -spacing.xs,
+  },
   // The controls beside a dense header stay with the title's first line, however long it is, and
   // their icons (not their touch targets) line up with the edges of the content.
   headerDense: { alignItems: 'flex-start', gap: spacing.xs, marginHorizontal: -spacing.sm },

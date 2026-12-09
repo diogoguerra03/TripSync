@@ -1,7 +1,8 @@
 import { useImperativeHandle, useRef, type ComponentRef, type Ref } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, type View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, type View } from 'react-native';
 
 import { Text } from '@/components/Text';
+import { usePressFeedback } from '@/components/usePressFeedback';
 import { useWebBusy } from '@/components/useWebBusy';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
@@ -31,6 +32,12 @@ type ButtonProps = {
   accessibilityHint?: string;
   /** Overrides the spoken name when the visible label alone is ambiguous (e.g. rows of a list). */
   accessibilityLabel?: string;
+  /**
+   * `compact` is lighter to look at (a 32 px high shape) for a row of actions inside a card. The
+   * pressable around it is still at least 44 x 44: only what is drawn is smaller, so the target
+   * is as easy to hit and the rows around it are not any tighter.
+   */
+  size?: 'default' | 'compact';
 };
 
 export function Button({
@@ -45,6 +52,7 @@ export function Button({
   expanded,
   accessibilityHint,
   accessibilityLabel,
+  size = 'default',
 }: ButtonProps) {
   const primary = variant === 'primary';
   const ghost = variant === 'ghost';
@@ -57,6 +65,8 @@ export function Button({
   const node = useRef<ComponentRef<typeof View>>(null);
   useImperativeHandle(ref, () => node.current as ComponentRef<typeof View>, []);
   useWebBusy(node, loading || inactive, blocked);
+  const feedback = usePressFeedback(!off);
+  const compact = size === 'compact';
   return (
     <Pressable
       ref={node}
@@ -68,18 +78,28 @@ export function Button({
       aria-expanded={expanded}
       disabled={blocked || undefined}
       onPress={off ? undefined : onPress}
-      style={({ pressed }) => [
-        styles.base,
-        primary ? styles.primary : ghost ? styles.ghost : styles.secondary,
-        danger && styles.danger,
-        pressed &&
-          !off &&
-          (primary ? (danger ? styles.dangerPressed : styles.primaryPressed) : styles.softPressed),
-        off && (ghost ? styles.ghostOff : styles.off),
-      ]}
+      onPressIn={feedback.onPressIn}
+      onPressOut={feedback.onPressOut}
+      style={[styles.target, off && styles.targetOff]}
     >
       {({ pressed }) => (
-        <>
+        <Animated.View
+          style={[
+            styles.base,
+            compact && styles.compact,
+            primary ? styles.primary : ghost ? styles.ghost : styles.secondary,
+            danger && styles.danger,
+            pressed &&
+              !off &&
+              (primary
+                ? danger
+                  ? styles.dangerPressed
+                  : styles.primaryPressed
+                : styles.softPressed),
+            off && (ghost ? styles.ghostOff : styles.off),
+            feedback.style,
+          ]}
+        >
           {loading ? (
             <ActivityIndicator color={colors.muted} style={styles.spinner} aria-hidden />
           ) : null}
@@ -99,13 +119,26 @@ export function Button({
           >
             {label}
           </Text>
-        </>
+        </Animated.View>
       )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  // The touch target: always at least 44 px high, whatever is drawn inside it.
+  target: {
+    minHeight: MIN_TOUCH,
+    minWidth: MIN_TOUCH,
+    justifyContent: 'center',
+    borderRadius: radii.md,
+    cursor: 'pointer',
+  },
+  targetOff: { cursor: 'auto' },
+  // No `flexGrow`: the target is a column, so it would grow the drawn shape in HEIGHT. Yoga (native) can
+  // measure a content-sized column with the room left as an upper bound and give it all to a
+  // growing child (the button filled the screen on a phone); the web does not. The width is
+  // the default cross-axis stretch, the height is `minHeight` plus what the label needs.
   base: {
     minHeight: MIN_TOUCH,
     paddingHorizontal: spacing.lg,
@@ -114,8 +147,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
-    cursor: 'pointer',
   },
+  compact: { alignSelf: 'center', minHeight: 32, paddingHorizontal: spacing.md },
   spinner: { marginRight: spacing.sm },
   primary: { backgroundColor: colors.primary },
   primaryPressed: { backgroundColor: colors.primaryPressed },
@@ -128,7 +161,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
     borderColor: colors.border,
-    cursor: 'auto',
   },
-  ghostOff: { cursor: 'auto' },
+  ghostOff: {},
 });

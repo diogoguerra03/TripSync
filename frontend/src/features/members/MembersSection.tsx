@@ -5,6 +5,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import type { InvitationDto, InvitationFilter, MemberDto } from '@/api/collaboration';
 import { Avatar } from '@/components/Avatar';
 import { Badge } from '@/components/Badge';
+import { StatusChip } from '@/components/StatusChip';
 import { Banner } from '@/components/Banner';
 import { ChipGroup } from '@/components/ChipGroup';
 import { Button } from '@/components/Button';
@@ -21,9 +22,10 @@ import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
 import { inviteHref } from './hrefs';
 import { initialsOf } from './initials';
-import { INVITATION_STATUS_LABEL } from './invitationStatus';
+import { INVITATION_STATUS_LABEL, invitationTone } from './invitationStatus';
 import { formatInviteeIdentity } from './inviteeIdentity';
 import { memberName } from './memberName';
+import { EMAIL_DELIVERY_AVAILABLE } from './delivery';
 import {
   CHECK_AGAIN_ACCESSIBILITY_LABEL,
   CHECK_AGAIN_LABEL,
@@ -162,15 +164,9 @@ function MembersPanel({
             />
           ))}
         </View>
-        {items.length <= 1 ? (
-          <EmptyState
-            compact
-            title={
-              canManage
-                ? "It's just you so far. Invite someone to plan this trip together."
-                : "You're the only one here for now."
-            }
-          />
+        {/* An owner sees the Invite button in the header: no sentence repeats it. */}
+        {items.length <= 1 && !canManage ? (
+          <EmptyState compact title="You're the only one here for now." />
         ) : null}
       </>
     );
@@ -293,7 +289,6 @@ function MemberRow({
   onActionsLost: () => void;
 }) {
   const name = memberName(member);
-  const owner = member.role === 'OWNER';
   return (
     <View style={[styles.row, !first && styles.separated]} accessibilityRole="listitem">
       <Avatar initials={initialsOf(member.displayName)} />
@@ -301,14 +296,16 @@ function MemberRow({
         <Text variant="label" numberOfLines={1}>
           {name}
         </Text>
-        <View style={styles.meta}>
-          <Badge label={owner ? 'Owner' : 'Member'} tone={owner ? 'accent' : 'neutral'} />
-          {you ? (
-            <Text variant="caption" color="muted">
-              You
-            </Text>
-          ) : null}
-        </View>
+        {member.role !== 'MEMBER' || you ? (
+          <View style={styles.meta}>
+            <StatusChip status={member.role} defaultStatus="MEMBER" label="Owner" tone="brand" />
+            {you ? (
+              <Text variant="caption" color="muted">
+                You
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
       {manageable || pending ? (
         <RowMenu
@@ -405,7 +402,6 @@ function InvitationsPanel({
           <EmptyState
             compact
             title={filter === 'PENDING' ? 'No pending invitations' : 'No invitations yet'}
-            description="Invite someone by email or username to plan this trip together."
           />
         ) : (
           <View accessibilityRole="list">
@@ -485,7 +481,7 @@ function InvitationRow({
 
   // Only an email invitation can be resent (the server refuses the others). Revoke is for both.
   const options: MenuOption[] = [
-    ...(byEmail
+    ...(byEmail && EMAIL_DELIVERY_AVAILABLE
       ? [
           {
             key: 'resend',
@@ -516,14 +512,14 @@ function InvitationRow({
         <Text variant="label" selectable>
           {invitee}
         </Text>
-        <Badge label={INVITATION_STATUS_LABEL[status]} tone={open ? 'accent' : 'neutral'} />
+        <Badge label={INVITATION_STATUS_LABEL[status]} tone={invitationTone(status)} />
         {created ? <Text variant="caption" color="muted">{`Created ${created}`}</Text> : null}
         {expires && (open || status === 'EXPIRED') ? (
           <Text variant="caption" color="muted">
             {`${open ? 'Expires' : 'Expired'} ${expires}`}
           </Text>
         ) : null}
-        {lastSend && resentSince ? (
+        {lastSend && resentSince && EMAIL_DELIVERY_AVAILABLE ? (
           <Text variant="caption" color="muted">{`Last send recorded ${lastSend}`}</Text>
         ) : null}
       </View>

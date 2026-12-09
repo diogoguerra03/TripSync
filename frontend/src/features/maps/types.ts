@@ -25,4 +25,6 @@ export type TripMapProps = {
    * exists; the camera is remembered.
    */
   visible: boolean;
+  /** What to say when there is nothing to draw, if more is known than "no locations". */
+  emptyMessage?: string;
 };

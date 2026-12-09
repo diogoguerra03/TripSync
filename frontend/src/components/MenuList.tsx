@@ -1,4 +1,11 @@
-import { useEffect, useRef, type ComponentProps, type ComponentRef, type RefObject } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  type ComponentProps,
+  type ComponentRef,
+  type RefObject,
+} from 'react';
 import { Platform, Pressable, StyleSheet, View, type KeyDownEvent, type Role } from 'react-native';
 
 import { Icon } from '@/components/Icon';
@@ -18,6 +25,13 @@ export type MenuOption = {
   danger?: boolean;
   /** Choosing it opens a dialog or a screen: that waits until the menu is gone. */
   opensSurface?: boolean;
+  /**
+   * A small title shown above this option, starting a group of them (e.g. "Status"). Only seen:
+   * each option's own name already says what it is about.
+   */
+  heading?: string;
+  /** A line above this option, setting it apart from those before (e.g. Delete). */
+  divider?: boolean;
   onSelect: () => void;
 };
 
@@ -31,6 +45,8 @@ type MenuListProps = {
   anchor?: RefObject<unknown>;
   /** Which edges of the menu and its anchor line up. */
   align?: Align;
+  /** The option focused when it opens (web): the checked one (a choice) or the first (actions). */
+  initialFocus?: 'checked' | 'first';
   onClose: () => void;
 };
 
@@ -58,6 +74,7 @@ export function MenuList({
   trigger,
   anchor = trigger,
   align = 'start',
+  initialFocus = 'checked',
   onClose,
 }: MenuListProps) {
   const isWeb = Platform.OS === 'web';
@@ -70,7 +87,7 @@ export function MenuList({
 
   useEffect(() => {
     if (!isWeb) return;
-    const current = options.findIndex((option) => option.checked);
+    const current = initialFocus === 'first' ? 0 : options.findIndex((option) => option.checked);
     const first = items.current[Math.max(current, 0)];
     focus(first);
     // Once the menu has been placed (until then it is off screen).
@@ -139,7 +156,11 @@ export function MenuList({
   }
 
   // The height of the items, the padding and the borders, until the menu says its own.
-  const estimatedHeight = options.length * MIN_TOUCH + spacing.xs * 2 + 2;
+  const estimatedHeight =
+    options.length * MIN_TOUCH +
+    options.filter((option) => option.heading).length * 28 +
+    spacing.xs * 2 +
+    2;
 
   return (
     <AnchoredOverlay
@@ -164,38 +185,57 @@ export function MenuList({
           {options.map((option, index) => {
             const choice = option.checked !== undefined;
             return (
-              <Pressable
-                key={option.key}
-                ref={(node) => {
-                  items.current[index] = node;
-                }}
-                // Native has no `menuitemradio`: there a choice is announced as a radio.
-                role={(choice ? (isWeb ? 'menuitemradio' : 'radio') : 'menuitem') as Role}
-                accessibilityLabel={option.accessibilityLabel ?? option.label}
-                accessibilityState={choice ? { checked: option.checked } : undefined}
-                aria-checked={option.checked}
-                onPress={() => choose(option, dismiss)}
-                {...(isWeb
-                  ? { onKeyDown: (event: KeyDownEvent) => onKey(event, index, dismiss) }
-                  : {})}
-                style={({ pressed }) => [
-                  styles.item,
-                  option.checked && styles.checked,
-                  pressed && styles.pressed,
-                ]}
-              >
-                {option.icon ? (
-                  <Icon
-                    name={option.icon}
-                    size={18}
-                    color={option.danger ? colors.error : colors.primary}
-                  />
+              <Fragment key={option.key}>
+                {option.divider && !option.heading ? <View style={styles.divider} /> : null}
+                {option.heading ? (
+                  <View
+                    aria-hidden
+                    importantForAccessibility="no-hide-descendants"
+                    style={styles.heading}
+                  >
+                    <Text variant="caption" color="muted">
+                      {option.heading}
+                    </Text>
+                  </View>
                 ) : null}
-                <Text variant="label" color={option.danger ? 'error' : 'text'} style={styles.label}>
-                  {option.label}
-                </Text>
-                {option.checked ? <Icon name="checkmark" size={18} color={colors.primary} /> : null}
-              </Pressable>
+                <Pressable
+                  ref={(node) => {
+                    items.current[index] = node;
+                  }}
+                  // Native has no `menuitemradio`: there a choice is announced as a radio.
+                  role={(choice ? (isWeb ? 'menuitemradio' : 'radio') : 'menuitem') as Role}
+                  accessibilityLabel={option.accessibilityLabel ?? option.label}
+                  accessibilityState={choice ? { checked: option.checked } : undefined}
+                  aria-checked={option.checked}
+                  onPress={() => choose(option, dismiss)}
+                  {...(isWeb
+                    ? { onKeyDown: (event: KeyDownEvent) => onKey(event, index, dismiss) }
+                    : {})}
+                  style={({ pressed }) => [
+                    styles.item,
+                    option.checked && styles.checked,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  {option.icon ? (
+                    <Icon
+                      name={option.icon}
+                      size={18}
+                      color={option.danger ? colors.error : colors.primary}
+                    />
+                  ) : null}
+                  <Text
+                    variant="label"
+                    color={option.danger ? 'error' : 'text'}
+                    style={styles.label}
+                  >
+                    {option.label}
+                  </Text>
+                  {option.checked ? (
+                    <Icon name="checkmark" size={18} color={colors.primary} />
+                  ) : null}
+                </Pressable>
+              </Fragment>
             );
           })}
         </View>
@@ -206,6 +246,18 @@ export function MenuList({
 
 const styles = StyleSheet.create({
   menu: { paddingVertical: spacing.xs },
+  divider: {
+    marginVertical: spacing.xs,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  heading: {
+    marginTop: spacing.xs,
+    paddingTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   checked: { backgroundColor: colors.surfaceMuted },
   item: {
     minHeight: MIN_TOUCH,

@@ -1,8 +1,8 @@
 import { Image, StyleSheet, View } from 'react-native';
 
-import { Icon } from '@/components/Icon';
+import { BrandMark } from '@/components/BrandMark';
 import { Text } from '@/components/Text';
-import { radii, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 const WIDE_PHOTO = require('../../../assets/images/auth/auth-wide.jpg');
 const MOBILE_PHOTO = require('../../../assets/images/auth/auth-mobile.jpg');
@@ -13,25 +13,6 @@ const SUPPORTING = 'Shared itineraries and one map for the whole group.';
 /** Deep teal (a darkened colors.primary) used for the legibility overlay on the photo. */
 const SCRIM = '4, 40, 48';
 const WHITE = '#FFFFFF';
-
-/** Wordmark: compass badge plus the product name. Readable text, decorative icon. */
-export function BrandMark({ size = 'md' }: { size?: 'md' | 'lg' }) {
-  const large = size === 'lg';
-  return (
-    <View style={styles.brand}>
-      <View style={[styles.badge, large && styles.badgeLarge]}>
-        <Icon name="compass" size={large ? 26 : 20} color={WHITE} />
-      </View>
-      <Text
-        variant={large ? 'title' : 'heading'}
-        accessibilityRole="text"
-        style={[styles.brandText, styles.shadow]}
-      >
-        TripSync
-      </Text>
-    </View>
-  );
-}
 
 /**
  * Decorative photo, hidden from assistive tech: nothing is conveyed by the image alone. An `alt`
@@ -118,7 +99,7 @@ export function AuthHeroPanel({
           },
         ]}
       >
-        <BrandMark size="lg" />
+        <BrandMark size="lg" surface="onPhoto" />
         <Text
           variant="display"
           accessibilityRole="text"
@@ -147,7 +128,7 @@ export function AuthHeroHeader({
       <Photo wide={false} />
       <Scrim stops={HEADER_SCRIM_STOPS} />
       <View style={[styles.headerContent, { paddingTop: topInset + spacing.md }]}>
-        <BrandMark />
+        <BrandMark surface="onPhoto" />
         {showTagline ? (
           <Text
             variant="heading"
@@ -164,19 +145,6 @@ export function AuthHeroHeader({
 
 const styles = StyleSheet.create({
   photo: { width: '100%', height: '100%', objectFit: 'cover' },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  badge: {
-    width: 34,
-    height: 34,
-    borderRadius: radii.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeLarge: { width: 44, height: 44 },
-  brandText: { color: WHITE },
   shadow: {
     textShadowColor: `rgba(${SCRIM}, 0.5)`,
     textShadowOffset: { width: 0, height: 1 },

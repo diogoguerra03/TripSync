@@ -26,7 +26,7 @@ import { inviteHref } from './hrefs';
 import {
   describeInvitationError,
   INVITE_CHECKING_MESSAGE,
-  INVITE_CREATED_MESSAGE,
+  inviteCreatedMessage,
   INVITE_DISCARD_DESCRIPTION,
   INVITE_DISCARD_TITLE,
   INVITE_NOT_CREATED_MESSAGE,
@@ -119,7 +119,8 @@ function InviteForm({ id }: { id: string }) {
     if (guard.navigation.isFocused()) backToDetails(id);
     else if (guard.navigation.canGoBack()) guard.navigation.goBack();
     try {
-      toast.success(INVITE_CREATED_MESSAGE, { id: `invite-created:${id}` });
+      const by = submitted.current?.username !== undefined ? 'username' : 'email';
+      toast.success(inviteCreatedMessage(by), { id: `invite-created:${id}` });
     } catch {
       // A toast is a courtesy.
     }

@@ -588,7 +588,7 @@ A validação manual da aplicação e a aprovação da direção visual foram fe
 **6.6 — Espaço de trabalho itinerário e mapa (implementada; aprovada visualmente em 2026-11-28)**
 
 - **Cabeçalho e navegação partilhados:** seta para "My Trips" ao lado do título (substitui a linha de breadcrumb), destino por baixo e menu da viagem à direita, com menos espaço vertical. O cabeçalho e os separadores usam a mesma largura fluida (até 1920 px) em Overview, Itinerary e Members e não mudam de posição ao trocar de secção. O destino aparece nas três (em Overview repete-se no resumo, aceite). Na Web, o espaço da barra de deslize fica sempre reservado.
-- **Larguras:** Overview e Members mantêm o máximo de 1120 px, centrados; o itinerário com mapa ocupa a largura fluida. No nativo, o itinerário mantém os 1120 px.
+- **Larguras:** Overview e Members mantêm o máximo de 1120 px, centrados; o itinerário com mapa ocupa a largura fluida (desde a UX.6.1, um espaço de trabalho de 1440 px partilhado com o cabeçalho e os separadores). No nativo, o itinerário mantém os 1120 px.
 - **Barra do itinerário:** na vista dividida, a contagem total e "Reload itinerary" ficam à direita na linha dos separadores, sem os deslocar; no estreito da Web, partilham a linha com "List"/"Map"; no nativo têm linha própria.
 - **Desktop:** quando a própria secção mede pelo menos **900 px**, itinerário à esquerda (40%, entre 360 e 600 px) e mapa à direita (o resto). Com a barra lateral e o espaço da barra de deslize reservado (15 px no Chrome de teste), isso é uma janela a partir de ~1211 px; onde a barra de deslize não ocupa espaço, ~1196 px. A tira de dias encabeça a coluna do itinerário. O mapa fica `sticky`; a altura segue a janela (360 a 960 px) e o painel, se for mais alto do que a janela, desliza por si.
 - **Estreito (Web):** "List" (omissão) ou "Map". Em Map: tira de dias, âmbito, mapa (280 a 520 px), resumo da seleção, "Activities on the map" e "Show all places"; o itinerário completo não se repete. Mudar para Map desliza a página até lá.
@@ -1073,7 +1073,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Revisão independente:** sem defeitos críticos nem graves; quatro menores e alguns pormenores corrigidos; as correções não tiveram segunda revisão.
 - **Por fazer antes de uma funcionalidade a usar (12.4):** chamar sem transação aberta, responder 429/502/503, eliminar escolhas repetidas e tratar a lista de candidatos vazia.
 
-**12.3B — Locais candidatos** (implementada 2026-12-06, **aprovada para desenvolvimento em 2026-12-06; validação real não autorizada**; sem endpoint, IA real, propostas guardadas, frontend, dependências, migrações, commits nem ramos). Relatório: `D:	mp	ripsync-phase-12.3B-report.md`; validação real preparada (não executada): `docs/live-validation-12.3B.md`.
+**12.3B — Locais candidatos** (implementada 2026-12-06, **aprovada para desenvolvimento em 2026-12-06; validação real não autorizada**; sem endpoint, IA real, propostas guardadas, frontend, dependências, migrações, commits nem ramos). Relatório: `D:\tmp\tripsync-phase-12.3B-report.md`; validação real preparada (não executada): `docs/live-validation-12.3B.md`.
 - **Quotas Geoapify por dia** (configuráveis, validadas em conjunto no arranque): pesquisa 1300 + rotas 1100 + planeamento 300 + reserva 300 = 3000. Pior caso de uma geração: 1 geocodificação + até 5 pedidos Places (3/5/4/5/6 créditos para 1 a 5 interesses); 300/6 = 50 gerações por dia; 30 créditos por utilizador. Limites em memória e por instância, **não são um teto de gastos**.
 - **Pipeline** (`planning/CandidateService`, sem transação aberta durante pedidos externos): membro da viagem (404 uniforme) → reserva do pior caso → destino restrito ao país da viagem, com deteção de ambiguidade (cache 24 h) → um pedido Places por interesse (raio 8 km, `GeoapifyGate`, prazo de 20 s) → filtros, deduplicação, ranking determinístico e equilíbrio entre interesses → referências `p1…` e seleção base. Créditos acertados no fim ao custo real (uma resposta pode exceder a reserva: registado).
 - **Atribuição**: só a de cada resultado (`datasource.attribution`). Sem ela o resultado é rejeitado; nada é inventado. A documentação da Places API não garante o campo: a validação real tem de o confirmar (se não vier, todos os resultados são rejeitados: decisão do utilizador).
@@ -1081,7 +1081,7 @@ Contratos, comportamento e medições no README, secção "Expenses".
 - **Testes**: `TestProviderGuard` impede que os testes usem credenciais reais ou ativem fornecedores. Harnesses de validação real (Geoapify 40 créditos, Gemini 5 pedidos sintéticos) em modo de simulação por omissão e **não executados**.
 - Limitações abertas: o nome da cidade da viagem tem de coincidir com o nome inglês do fornecedor; localidades que não sejam `city` dão «não encontrado»; o formato do filtro JSON do POST Places não está verificado; os bloqueios de termos e armazenamento mantêm-se. **A 12.3C só avança com aprovação.**
 
-**Ferramenta de desenvolvimento — dados de demonstração locais** (implementada 2026-12-06, antes da 12.3C; **ainda não executada na base de dados real do utilizador, à espera de aprovação da conta e da base**; sem endpoints, arranque automático, migrações, dependências, chamadas externas, commits nem ramos). `make seed-check | seed-approve | seed | seed-remove | seed-reset` (`scripts/seed/`, README «Local demo data»). Quatro viagens sintéticas para a conta local escolhida: Lisboa (QA determinístico), Edimburgo (completa, sem avisos), Roma (parcial, para IA e deteção de duplicados), Porto (vazia). Ids derivados (prefixo `5eed`), por isso idempotente e removível só nas linhas próprias; barreira à prova de falhas (loopback, servidor não réplica nem Supabase, marcador de aprovação na base, esquema migrado, uma só conta); uma transação por comando. Relatório: `D:	mp	ripsync-dev-seed-report.md`. Nenhum bloqueio de lançamento foi alterado.
+**Ferramenta de desenvolvimento — dados de demonstração locais** (implementada 2026-12-06, antes da 12.3C; **ainda não executada na base de dados real do utilizador, à espera de aprovação da conta e da base**; sem endpoints, arranque automático, migrações, dependências, chamadas externas, commits nem ramos). `make seed-check | seed-approve | seed | seed-remove | seed-reset` (`scripts/seed/`, README «Local demo data»). Quatro viagens sintéticas para a conta local escolhida: Lisboa (QA determinístico), Edimburgo (completa, sem avisos), Roma (parcial, para IA e deteção de duplicados), Porto (vazia). Ids derivados (prefixo `5eed`), por isso idempotente e removível só nas linhas próprias; barreira à prova de falhas (loopback, servidor não réplica nem Supabase, marcador de aprovação na base, esquema migrado, uma só conta); uma transação por comando. Relatório: `D:\tmp\tripsync-dev-seed-report.md`. Nenhum bloqueio de lançamento foi alterado.
 
 ---
 
@@ -1461,6 +1461,255 @@ As fases seguintes são **provisórias, não estão implementadas** e precisam d
 | 10 | Colaboração em tempo real (fechada para desenvolvimento; ver Fase 10 na secção 6 e bloqueios na secção 15) |
 | 11 | Rotas e transportes públicos (11.3 e 11.3B à espera de aprovação; transportes nativos adiados; 11.5 pendente; ver Fase 11 na secção 6) |
 | 12 | Planeamento inteligente de viagens (até 12.2B.1 fechadas; 12.2C à espera de aprovação final; 12.3A e 12.3B aprovadas para desenvolvimento, sem validação real; ver Fase 12 na secção 6) |
+| UX | Refinamento de UX, design system e movimento (UX.1 a UX.5 fechadas; UX.6 e UX.6.1 fechadas para desenvolvimento; UX.7, UX.8 e UX.8.1 aprovadas para desenvolvimento em 2026-12-09, não para produção; a 12.3C em pausa; ver «Fase UX» no fim desta secção) |
 | 13 | Produção e lançamento |
 
 **Rotas e transportes públicos:** o backend a pé e de carro (11.2) e a interface com mapa e ligações externas (11.3) existem. Os transportes públicos nativos (11.4) estão adiados, com HERE, Amazon Location Service e MOTIS como candidatos futuros; falta a integração e QA (11.5); linhas, paragens e horários não estão disponíveis.
+
+
+### Fase UX — Refinamento de UX, design system e movimento (UX.1 aprovada em 2026-12-06; UX.2 fechada (aprovação visual do utilizador; verificação final concluída); UX.3 fechada (aprovação visual e técnica do utilizador); UX.4 fechada (aprovação visual e técnica do utilizador, incluindo os refinamentos finais dos cartões no telemóvel); UX.5 fechada em 2026-12-07 (navegação, layouts centrados e atalhos da Visão geral aprovados; correção final dos separadores verificada na UX.6); UX.6 e UX.6.1 fechadas para desenvolvimento em 2026-12-07 (relatório técnico e revisão visual aprovados); UX.7, UX.8 e UX.8.1 implementadas numa fila autónoma em 2026-12-07 e na QA em Android físico de 2026-12-09, e aprovadas para desenvolvimento em 2026-12-09 (não estão prontas para produção); a Fase UX fica fechada para desenvolvimento e a Fase 12.3C continua em pausa)
+
+Esta secção **não altera nenhum marco nem bloqueio de lançamento** existente (secção 15 e fases anteriores). Regista só a ordem de trabalho acordada. A 12.3C não foi cancelada nem alterada: apenas está em pausa por decisão do utilizador.
+
+**UX.1 — Auditoria do frontend e do design system** (2026-12-06; só exploração; sem código da aplicação, dependências, backend, migrações, chamadas a APIs externas, alterações à base de dados, staging nem commits). Relatório fora do repositório: `D:\tmp\tripsync-ux-audit-report.md` (parte 1: auditoria; parte 2: decisões finais, sistema de movimento, âmbito da UX.2). Capturas: `D:\tmp\tripsync-ux-audit-screenshots\` (138 imagens, 320 a 1920 px, com dados sintéticos e uma API simulada; mapas em branco e fotos substituídas). Protótipos de navegação (HTML, fora da aplicação): `D:\tmp\tripsync-nav-prototypes\`.
+
+**Decisões aprovadas:**
+
+- **Navegação (opção A, modificada):** no telemóvel, nos ecrãs de topo, barra flutuante com «As minhas viagens» e «Perfil» (ícone e texto sempre visíveis, indicador deslizante animado; sem Perfil só com avatar). Dentro de uma viagem, a barra global dá lugar a navegação contextual: Visão geral, Itinerário, Reservas, Despesas e «Mais» (Checklists e Membros, sujeito a revisão de descobribilidade); sem separadores horizontais; regresso evidente às viagens; o título completo mantém-se nos nomes acessíveis e na Visão geral. No computador e no tablet, barra de topo compacta em vez da barra lateral de 248 px, com «Perfil» sempre com texto e avatar e as secções da viagem totalmente visíveis. **Protótipos antes de implementar a UX.5.**
+- **Visual:** manter o teal `#0E7C86`; marcadores de capa de baixa saturação (teal, cinzento-azulado e verde-sálvia) com um glifo discreto de rota/local em vez da inicial; nunca obter fotos automaticamente; secções «Ativas agora», «Próximas» e «Passadas», sem grupos vazios nem emblemas redundantes; marca unificada no logótipo da bússola; âmbar reservado a avisos reais; menos bordas, sombras e cartões aninhados.
+- **Atribuições de fornecedores (mapas, localizações, rotas, Unsplash):** sem alterações ao texto, à visibilidade nem à posição neste ciclo, sem nova aprovação.
+- **Movimento:** requisito de produto. Tokens partilhados de duração e curva (150–300 ms), indicadores deslizantes, transições direcionais entre ecrãs e secções, folhas e diálogos animados, expansão suave de Insights e divulgações, resposta ao toque dos botões, transições de checklists, reordenação animada e deslizar entre dias (opcional, nunca a única via). Respeitar «reduzir movimento» na web e no nativo; sem animação na hidratação; sem atrasar feedback; preservar histórico do browser, ligações diretas, teclado, foco, alvos reais de 44 px e conflitos de gestos com mapas e scroll. Sem novas dependências previstas (`Animated` do React Native, transições CSS e opções do Expo Router; Reanimated e Gesture Handler **não** são dependências).
+- **Regras de segurança do produto:** o modo simplificado das despesas de uma só pessoa nunca esconde saldos, liquidações nem obrigações históricas (só se aplica com um único participante, sem liquidações e sem partilhas de ex-membros); controlos compactos mantêm uma área interativa real de pelo menos 44 × 44 px (não só `hitSlop`); as ações das checklists continuam visíveis e acessíveis; mudar o estado de uma atividade nunca fica mais difícil do que hoje; o texto dos convites só muda depois de verificado (verificado: os convites por email e por nome de utilizador aparecem no cartão de convites pendentes do convidado; **não é enviado nenhum email**; «Reenviar» só regista um envio e não prolonga a validade).
+
+**Roadmap (cada subfase é revista e aprovada em separado; nenhuma foi iniciada):**
+
+| Subfase | Âmbito (UX e movimento) |
+| --- | --- |
+| UX.2 | Fundações: tokens semânticos de estado, `Badge`, emblemas só para estados não predefinidos, tokens de movimento e «reduzir movimento», resposta ao toque, variante compacta de controlos, `BrandMark`, estado da API só quando offline, migração do âmbar. Sem alterações de navegação ou de layout. |
+| UX.3 | Conteúdo adaptável: despesas (viagem individual, com as salvaguardas acima), checklist única, ações das checklists, estados vazios e convites, Perfil, dia só com atividades canceladas; transições de checklists e primeira divulgação animada. |
+| UX.4 | As minhas viagens e Visão geral: secções por estado, marcadores de capa, títulos, resumo compacto; preparação das transições entre ecrãs. **Fechada (aprovação visual e técnica); ver abaixo.** |
+| UX.5 | Navegação (opção A): barras flutuante e contextual, barra de topo, cabeçalho de uma linha; indicadores deslizantes, transições de secção e direcionais; começa por um estudo técnico e pela revisão dos protótipos. **Fechada em 2026-12-07** (com os refinamentos finais de acessibilidade, as correções da UX.5.1 e a correção final dos separadores; ver abaixo). |
+| UX.6 | Itinerário e mapa: cartões mais leves com alternância de conclusão, barra de rotas (pedido explícito preservado), mapa móvel em altura total, Insights animados, reordenação animada e deslizar entre dias (opcionais). **Critério obrigatório: CLS do Itinerário ≤ 0,1 (ver UX.5).** **Fechada para desenvolvimento em 2026-12-07 (com a UX.6.1); ver abaixo.** |
+| UX.7 | Reservas: filtros numa linha, cartões horizontais, detalhe progressivo, transições de filtros e divulgação. **Reserva registada na UX.6 (ver abaixo).** **Implementada e verificada tecnicamente em 2026-12-07; aprovada para desenvolvimento em 2026-12-09 (não para produção; ver «UX.7 e UX.8» e «UX.8.1» abaixo).** |
+| UX.8 | Polimento e QA: consistência e desempenho do movimento em dispositivos, acessibilidade (teclado, leitores de ecrã, movimento reduzido, 320 px, texto a 200 %), escala de pontos de rutura, script de regressão visual. **Inclui a reserva adiada da UX.3 e da UX.4, e a reserva registada na UX.6 (ver abaixo).** **Implementada e verificada tecnicamente em 2026-12-07; aprovada para desenvolvimento em 2026-12-09 (não para produção; ver «UX.7 e UX.8» e «UX.8.1» abaixo).** |
+
+**Âmbito detalhado e critérios de aceitação mensuráveis da UX.2** (AC-1 a AC-14): relatório, secção 17. Nenhum bloqueio de lançamento foi alterado.
+
+**UX.2 — Fundações do design system (implementada e fechada em 2026-12-06: aprovação visual do utilizador, alteração do `AlertDialog` para 120 ms aceite; sem commits):** tokens semânticos (`warning*`, pares `status*`; `accentSoft/accentStrong` removidos), tokens de movimento (`theme/motion.ts`, `useMotion`, `prefers-reduced-motion` na web e no nativo; sem animação na hidratação), `Badge` com tons neutral/brand/success/warning e `StatusChip` (sem emblema para o estado predefinido), resposta ao toque (escala 0,97; alvo exterior fixo de 44 px), variantes compactas de `Button` e `IconButton` (32 px desenhados dentro de 44 px reais), `BrandMark` da bússola unificado, estado da API só quando offline («Ligação reposta» ao recuperar) e migração do âmbar (só avisos reais). Desvio documentado: duração do `AlertDialog` 150/140 → 120 ms. Sem alterações de backend, migrações, dependências, navegação ou layout. **Adiado:** texto dos convites e ocultar «Reenviar» (UX.3); capas e paleta (UX.4). Relatório: `D:\tmp\tripsync-ux-2-report.md`; capturas: `D:\tmp\tripsync-ux-2-screenshots\`. Verificação final da UX.2 no relatório (secção 9): exportação nova, estado da API, 89/89 verificações da 12.2C, ligação de salto, aviso do Jest. Limitações mantidas: nada verificado em Android/iOS nem com leitor de ecrã.
+
+**UX.3 — Conteúdo adaptável (implementada em 2026-12-06 e fechada em 2026-12-06 com a aprovação visual e técnica do utilizador; só frontend; sem commits):** Despesas: vista de uma só pessoa (`features/expenses/solo.ts`) apenas quando há um participante, nenhum pagamento, nenhum ex-membro e todas as despesas pagas e partilhadas pelo próprio; mostra o total uma vez, sem saldo, «Pagou», «A sua parte» nem separador Saldos; qualquer outro caso, e o endereço `?tab=balances`, mostra a vista completa (que se mantém durante a visita); resumo em 2×2 no telemóvel. Listas de verificação: uma só lista numa coluna legível (720 px) com progresso uma vez; barra de progresso animada (200 ms, sem animar a primeira apresentação, e sem animação com «reduzir movimento»). Membros e convites: sem textos vazios redundantes; «Reenviar» oculto enquanto não houver entrega de email (`features/members/delivery.ts`; código, mensagens e rota mantidos); texto dos convites ajustado ao que é verdade (aparecem na caixa do convidado, que, no caso do email, precisa de iniciar sessão com esse email verificado; nada é enviado por email). Perfil: preenchimento uniforme e «Guardar alterações» no fim do cartão. Itinerário: dias só com atividades canceladas («0 atividades · 1 cancelada», «Tudo o que estava planeado para este dia foi cancelado»), sem ferramentas de rotas. Relatório: `D:\tmp\tripsync-ux-3-report.md`; capturas: `D:\tmp\tripsync-ux-3-screenshots\`. Limitações de QA da UX.3 mantidas (nada verificado em Android/iOS, com leitor de ecrã nem a 200 % de texto; percursos de teclado dos novos ecrãs só cobertos por testes; ver reserva da UX.8). A Fase 12.3C continua em pausa. Nenhum marco nem bloqueio de lançamento foi alterado.
+
+**UX.4 — As minhas viagens e Visão geral (implementada em 2026-12-06; só frontend; **fechada em 2026-12-07 com a aprovação visual e técnica do utilizador, incluindo os refinamentos finais dos cartões no telemóvel**; sem commits, sem alterações de backend, migrações, dependências, chamadas a fornecedores reais nem à base de dados de desenvolvimento):**
+
+- **As minhas viagens:** grupos «Ativas agora» (ordenadas pelo dia em que terminam), «Próximas» (início mais próximo primeiro) e «Passadas» (mais recente primeiro) com o título «Past trips» na interface; grupos vazios não são desenhados e os emblemas de estado redundantes desapareceram (o estado continua no nome acessível do cartão: «Active now», «Past»). O estado e a contagem de dias são derivados só das datas, em dias de calendário (`getTripStatus`, `formatTripTiming`: «Day 3 of 8», «Starts tomorrow», «Starts in N days»); nada depende do fuso horário nem da hora do dia. Os convites pendentes continuam acima de todos os grupos, também sem viagens.
+- **Cartão:** capa 2:1 (a fotografia escolhida, com a atribuição do Unsplash visível e fora da ligação do cartão, inalterada), ou um tom suave determinístico (seis tons: verde-azulado, cinzento-azulado e verde-sálvia em duas intensidades, `features/trips/coverTones.ts`) com um desenho discreto de rota ou local feito de ícones existentes e tracejados (`CoverPlaceholder`); sem inicial, sem gradientes e sem pedidos de imagem. A escolha continua a depender só do id da viagem. Título até duas linhas (nome completo no nome acessível), destino, datas com duração, e uma linha discreta com a fase e o número de viajantes (só quando a lista o traz e é superior a 1; nunca inventado). Cada linha da grelha tem a altura do cartão mais alto; resposta ao toque com os tokens da UX.2 (escala 0,97 numa vista interior, alvo inalterado; sem escala com «reduzir movimento»). Uma fotografia que falha mostra o tom da viagem na mesma caixa.
+- **Visão geral:** um só cartão. Capa mais baixa (5:2 até 180 px no telemóvel; 4:1 até 240 px em ecrãs largos; antes 16:9 até 280 px e 21:9 até 360 px), com a ação «Change cover»/«Add cover» dentro da capa (só para o proprietário; alvo real de 44 px à volta de uma pílula de 32 px; desativada, sem ligação, enquanto a viagem está ocupada); sem destino repetido (já é o subtítulo da página), sem cartões de atalho (os separadores já existem), datas com duração numa linha e «N travellers» só quando o servidor o diz e é superior a 1; descrição sem cartão nem título próprios, com «Edit» (proprietário) ou «Add a description»; um membro sem descrição não vê nada. **Não foram adicionados contadores nem «a seguir»:** a Visão geral não pede atividades, reservas nem despesas, a cache do itinerário só existe depois de abrir o Itinerário (o número apareceria de repente) e um valor desconhecido nunca pode ser mostrado como zero; `useCachedActivityCount` ficou sem utilizadores, mantido para uma eventual reutilização.
+- **Movimento e qualidade visual:** tokens da UX.2; sem animação de entrada decorativa; sem deslocamentos de layout por imagens (caixas com proporção fixa) nem por títulos. A grelha e o seu cabeçalho ficam ocultos (`visibility`) até medir a largura: o deslocamento de layout de As minhas viagens passou de 0,32 (já existia antes da UX.4) para 0,006 a 1366 px.
+- **Verificação:** Jest completo (152 suites, 3783 testes, ver relatório), `tsc`, `expo lint` e `prettier` limpos; exportação estática nova; 89/89 verificações da 12.2C; regressões de navegador da UX.2 e UX.3 sem diferenças; revisão independente sem problemas críticos ou graves (dois pontos menores corrigidos). Relatório: `D:\tmp\tripsync-ux-4-report.md`; capturas (antes/depois, 320, 390, 768, 1366 e 1920 px): `D:\tmp\tripsync-ux-4-screenshots\`. Limitações mantidas: nada verificado em Android/iOS, com leitor de ecrã nem a 200 % de texto; a atribuição do Unsplash a 18 px de altura e os controlos de mapa continuam como antes (herdados).
+
+**Reserva adiada para a UX.8 (registada; nada disto foi implementado):**
+
+- Retirar a informação redundante de quem pagou e da partilha das linhas de despesa individuais, com o predicado conservador de viagem individual já existente (`features/expenses/solo.ts`).
+- Alinhar o cabeçalho e a barra de progresso da lista de verificação única com a largura do conteúdo da lista.
+- Investigar o deslocamento de layout de Membros e o deslocamento de layout do Itinerário que já existia (0,41 a 1366 px com mapa; 0,14 a 390/768 px).
+- Limpar os identificadores abertos (open handles) do Jest assinalados («A worker process has failed to exit gracefully…»).
+- Concluir a verificação por teclado, a ligação «saltar para o conteúdo» na web móvel, leitores de ecrã, zoom a 200 % e dispositivos nativos (Android/iOS).
+- Observado na UX.4 e também adiado: o cartão de convites pendentes carrega depois da lista e empurra as viagens para baixo (0,12 a 0,20 em As minhas viagens sem viagens; já existia antes).
+
+A Fase 12.3C continua em pausa; a UX.5 não foi iniciada. Nenhum marco nem bloqueio de lançamento foi alterado.
+
+**UX.4 — refinamentos finais (2026-12-06; direção visual da UX.4 aprovada; só frontend):** (1) no telemóvel (janela < 768 px) a capa de um cartão sem fotografia passa a 104 px de altura fixa (decidida por existir fotografia escolhida, não por ter carregado, para que uma falha de carregamento nunca mude a altura); as fotografias mantêm 2:1 e o computador não muda; preenchimento e espaçamentos dos metadados ligeiramente menores só no telemóvel; cartões sem fotografia a 390 px: 312 → 226 px. (2) As linhas dos convites pendentes (já são botões que abrem o convite) ganharam uma seta decorativa à direita; nome, indicação e fluxo inalterados. (3) Na Visão geral, «Edit» passou a «Edit description». (4) Relatório atualizado (secção 9).
+
+**Reserva adicional para a UX.8:** `features/itinerary/useCachedActivityCount.ts` ficou sem utilizadores desde a UX.4; avaliar a sua remoção (ou reutilização) na UX.8.
+
+A Fase 12.3C continua em pausa; a UX.5 não foi iniciada. Nenhum marco nem bloqueio de lançamento foi alterado.
+
+**UX.5 — Navegação e transições animadas (implementada em 2026-12-07; só frontend; direção técnica aceite; refinamentos finais de acessibilidade feitos; à espera de aprovação final, visual e de movimento; sem commits, sem alterações de backend, migrações, dependências, chamadas a fornecedores reais nem à base de dados de desenvolvimento):**
+
+- **Estudo técnico:** transições direcionais com o `sceneStyleInterpolator`/`transitionSpec` do próprio navegador de separadores do Expo Router (My Trips → Perfil → viagem, da esquerda para a direita; 250 ms, 32 px e opacidade), sempre configuradas, só com duração 0 antes do primeiro frame e com «reduzir movimento» (desligar com `animation: 'none'` remontava todos os ecrãs no nativo; teste de regressão). Arquitetura de rotas inalterada.
+- **Telemóvel:** barra flutuante (As minhas viagens, Perfil; texto sempre visível; um indicador deslizante; sem linha superior; alvos de 52 px; área segura). Dentro de uma viagem, barra contextual (Visão geral, Itinerário, Reservas, Despesas, Mais) em vez da barra global e dos separadores; cabe a 320 px sem cortes; com texto grande ou zoom, Despesas (depois Reservas) passa para «Mais». «Mais» abre uma folha (título, Fechar de 44 px, Checklists e Membros com ícone, secção atual marcada; foco preso, Escape, fundo e Voltar do Android fecham; sem pega, porque não há arrastar para fechar) e fica selecionado, como «Mais, Checklists», quando a secção está nele. Cabeçalho compacto de uma linha com a seta de regresso; o título completo continua no nome acessível e ao tocar.
+- **Computador e tablet:** barra de topo de 56 px (marca, As minhas viagens, Perfil com avatar e texto) em vez da barra lateral de 248 px; os seis separadores da viagem visíveis desde 768 px, com sublinhado animado; larguras de conteúdo mantidas.
+- **Medições (navegador):** cromo do telemóvel numa viagem de 241–273 px para 140 px (320, 360, 390 px; também 640×360); computador perde 57 px de altura e ganha 248 px de largura. Nenhum alvo de navegação abaixo de 44 px; sem transbordo horizontal nem erros de consola.
+- **Verificação:** Jest completo (154 suites, ver relatório), `tsc`, ESLint e Prettier limpos; exportação estática nova; 89/89 verificações da 12.2C; 27 verificações de rotas, estado, teclado e sobreposições; regressões da UX.2, UX.3 e UX.4 comparadas com os resultados aprovados (só diferenças esperadas); evidência de movimento (APNG a partir do screencast do navegador e página de reprodução). Revisão independente: sem problemas críticos; o grave (aviso offline remontado ao entrar/sair de uma viagem) e quatro menores corrigidos. Durante o QA também se corrigiram o deslocamento de layout das checklists a 768 px e os toasts do computador por cima do Perfil. Relatório: `D:\tmp\tripsync-ux-5-report.md`; capturas e movimento: `D:\tmp\tripsync-ux-5-screenshots\`.
+- **Limitações:** nada verificado em Android/iOS nem com leitor de ecrã (o nativo só por testes jest-expo); a deteção de teclado na web não pôde ser simulada; o telemóvel em paisagem com 768 px ou mais usa o layout largo; no nativo, um toast vindo de fora fica sob a folha «Mais»; o deslocamento de layout do Itinerário (já existente) é maior em ecrãs largos por o conteúdo ser mais largo (passa a critério obrigatório da UX.6, ver abaixo).
+- **Refinamentos finais de acessibilidade (2026-12-07):**
+  - **Título compacto:** na web, quando o título (ou o subtítulo) está cortado, o cabeçalho passa a conter um botão de divulgação: uma só paragem de tabulação, Enter e Espaço, `aria-expanded`, nome acessível com o título completo, o subtítulo como descrição, anel de foco visível e alvo de 44 px; toque e rato como antes. Quando o título cabe não há botão (nenhuma paragem que não faça nada). No nativo continua só por toque: um botão dentro do cabeçalho apagaria o papel de cabeçalho, e o leitor de ecrã já lê o título completo.
+  - **Ecrã de saída:** cada ecrã dos separadores fica dentro de um `SceneShield` (`screenLayout` do navegador) que segue o estado de navegação, não a animação: o ecrã deixado fica `inert` na web (sem foco, cliques nem tecnologia de apoio) e oculto do leitor de ecrã no nativo (`importantForAccessibility`/`accessibilityElementsHidden`) desde o instante da navegação, enquanto ainda se desvanece. Nada é remontado (muda um atributo), por isso posição de scroll, formulários e pedidos em curso ficam. Navegações interrompidas ou rápidas deixam exatamente o ecrã atual acessível. Se o foco estava no ecrã deixado, ou ficar preso (no `body` ou num ecrã inerte), passa para o conteúdo principal do ecrã atual, assim que este é desenhado (até 1 s, para um ecrã aberto pela primeira vez); nunca num carregamento de página (hidratação e ligações diretas mantêm o ponto de partida do navegador); foco já colocado por um ecrã ou diálogo é respeitado. Limitações: `inert` exige Chrome/Edge 102+, Safari 15.5+ ou Firefox 112+; o nativo só verificado por testes jest-expo.
+  - **Verificação:** Jest completo (155 suites, 3836 testes; 6 testes DOM novos e 1 nativo), `tsc`, ESLint e Prettier limpos; exportação estática nova (`web-ux5f`); QA de navegação no navegador 36/36 (9 novas: título por teclado, toque e sem botão quando cabe; abrir/sair por teclado e navegação rápida, animado e com «reduzir movimento», sem remontagens); 89/89 verificações da 12.2C. Relatório atualizado (secção 9).
+
+**Reserva adicional para a UX.8 (da UX.5):** layout para paisagem baixa; camadas de toast e folha no nativo; um só verificador de saúde nas builds de desenvolvimento; validar a deteção de teclado em navegadores móveis reais; validar o `SceneShield` com TalkBack/VoiceOver em dispositivos reais. Da UX.5.1: o aviso obsoleto `unstable_settings.initialRouteName` (`app/(auth)/_layout.tsx`) e o campo de palavra-passe fora de um formulário no início de sessão. (O título acessível por teclado e o ecrã de saída `inert` foram resolvidos nos refinamentos finais da UX.5; o deslocamento de layout do Itinerário passou a critério obrigatório da UX.6.)
+
+**UX.5.1 — Correções a partir do uso real (2026-12-07; só frontend; a nova navegação foi aprovada visualmente; à espera de aprovação final; sem commits, dependências, backend, migrações, validação com fornecedores reais nem alterações à base de dados):**
+
+- **Larguras coerentes no computador:**
+  - **Causa:** a página da viagem usava sempre a coluna de trabalho de 1600 px, e cada secção que não o Itinerário era uma caixa de 1120 px presa à esquerda (a 1920 px, Reservas ficava entre 153 e 1273 px).
+  - **Correção:** a coluna da página passa a seguir a secção mostrada, em `Screen`, com o cabeçalho, os separadores e a secção na mesma coluna centrada: 1120 px (como As minhas viagens) e 1600 px só para o Itinerário ao lado do mapa. O Perfil mantém-se em 600 px. Não há margens por ecrã.
+  - **As minhas viagens:** mantém-se em 1120 px (e não 1200 px), para o cabeçalho de uma viagem ficar alinhado com o da lista.
+  - **Consequência visível:** em ecrãs com mais de cerca de 1185 px, o cabeçalho e os separadores deslocam-se lateralmente ao passar do Itinerário para outra secção (a coluna muda de largura).
+- **Atalhos da Visão geral:** abaixo do cartão de resumo, uma secção compacta «Sections» com Itinerário, Reservas, Despesas, Checklists e Membros, cada um com ícone e seta (`features/trips/TripSectionLinks.tsx`).
+  - **Telemóvel:** um cartão com uma linha por secção.
+  - **Ecrãs largos:** mosaicos iguais, com cinco numa linha desde 1100 px e três mais dois abaixo disso.
+  - **Navegação:** abrem a secção como os separadores e a barra (o endereço muda no lugar, sem nova entrada de histórico, e Voltar sai da viagem).
+  - **Sem dados extra:** sem contadores e sem pedidos. A capa, as permissões do dono e a edição da descrição ficam iguais.
+- **Avisos de consola (build de desenvolvimento, Metro e API falsa local; três ciclos de navegação, secções, Voltar/Avançar e interação com o mapa a 1366 e 390 px; incluindo as mensagens do próprio navegador):**
+  - **Regressão confirmada, corrigida:** «navigation.isFocused() was called during render», do `SceneShield` dos refinamentos da UX.5. Passou a usar `useIsFocused()` através de `ScreenShield`.
+  - **Já existente, só em desenvolvimento:** `unstable_settings.initialRouteName` está obsoleto (`app/(auth)/_layout.tsx`, fase de autenticação). Uma vez por carregamento de página; a mudança para `anchor` altera a semântica das rotas. Para a UX.8.
+  - **Já existente:** a recomendação do Chrome «Password field is not contained in a form», no início de sessão. Para a UX.8.
+  - **Artefactos do ambiente:** os 404 de `/trips/{id}/events` (a API falsa não tem o fluxo em tempo real) e os avisos de WebGL do Chrome sem interface.
+  - **Limitação:** o backend real, o fluxo em tempo real e os mosaicos reais do mapa não foram usados (credenciais e fornecedores reais fora do âmbito). Se os avisos que se acumulam ainda aparecerem, falta o texto exato para os reproduzir.
+- **Verificação:**
+  - Jest completo: 155 suites, 3840 testes.
+  - `tsc`, ESLint e Prettier limpos.
+  - Exportação estática nova (`web-ux51`).
+  - QA de navegação 36/36 e 89/89 verificações da 12.2C.
+  - Geometria e capturas de As minhas viagens, Perfil e das seis secções a 390, 768, 1366 e 1920 px, antes e depois; sem transbordo da página.
+  - CLS antes/depois igual, dentro do ruído entre execuções.
+  - Atalhos e histórico verificados no navegador.
+  - Relatório: secção 10.
+
+**Critério de aceitação obrigatório da UX.6 (registado nos refinamentos finais da UX.5; não implementado agora):** resolver o deslocamento de layout (CLS) do Itinerário. Medido na UX.5 com Chrome sem interface e a API falsa: 1366 px de 0,41 para 0,59; 768 px de 0,14 para 0,38 (o reajuste da barra de ferramentas, já existente, medido numa área mais larga). A UX.6 deve investigar e resolver a causa de medição de layout subjacente e atingir CLS ≤ 0,1 em condições de navegador reprodutíveis (mesmo script, larguras e dados), sem esconder conteúdo indefinidamente. Não é um item da UX.8.
+
+**Requisitos adicionais do âmbito da UX.6 (registados na UX.5.1; não implementados agora):**
+
+- **Itinerário em vista dividida (computador):**
+  - Retirar dos cartões de atividades com localização o texto/botão repetido «Show on map».
+  - Selecionar a área do cartão que não é um controlo seleciona e centra o seu marcador.
+  - Manter visíveis os números dos marcadores e o estilo do cartão selecionado, e manter a sincronização marcador → cartão.
+  - Seleção por teclado com foco visível.
+  - Menus de estado, menus de ações, ligações e pegas de arrasto continuam independentes: ativar uma ação filha não seleciona nem move o mapa.
+  - Sem elementos HTML interativos aninhados.
+  - Atividades sem coordenadas não sugerem que a seleção no mapa está disponível.
+  - Manter o comportamento das atividades canceladas.
+  - A seleção não dispara novos pedidos de rotas nem de geocodificação.
+- **Telemóvel:** manter uma forma explícita e fácil de encontrar de mostrar uma atividade no mapa; avaliar na UX.6 uma ação de mapa mais compacta.
+- **Também obrigatório na UX.6:** o deslocamento de layout do Itinerário (critério acima) e o excesso de controlos verticais.
+
+**Fecho da UX.5 (2026-12-07):** a revisão visual da UX.5.1 foi aprovada (layouts centrados, atalhos da Visão geral e desenho da navegação). Correção final, feita no início da UX.6 e verificada:
+
+- **Cabeçalho e separadores estáveis:** o cabeçalho da viagem, os avisos e os seis separadores ficam sempre numa coluna centrada de 1120 px (`Screen` com `narrowHeader`), qualquer que seja a secção; a página usa sempre a coluna de trabalho de 1600 px; as secções que não o Itinerário ficam centradas em 1120 px; só o Itinerário (com mapa) cresce até 1600 px. Isto substitui a «consequência visível» da UX.5.1 (deslocamento lateral do cabeçalho).
+- **Verificado no navegador** (`ux6tabs.mjs`, 1366 e 1920 px, separadores premidos no lugar: Itinerário, Reservas, Despesas, Itinerário, Checklists, Membros, Visão geral): o título e os separadores mantêm x, y e largura em todas as mudanças; o indicador animado, o endereço (`?section=`) e o Voltar mantêm-se. A 1366 px o título fica em x 156 e os separadores em x 116 (1120 px); a 1920 px em 433 e 393.
+- **Nota:** o aviso «Live updates are paused» (só aparece com a API falsa, sem fluxo em tempo real) chega uns segundos depois e empurra os separadores 74 px, em qualquer secção; não depende da mudança de secção.
+- **Limitações de QA mantidas:** as da UX.5 e da UX.5.1 (nada verificado em Android/iOS nem com leitor de ecrã; deteção de teclado na web não simulada; backend real, tempo real e mosaicos reais não usados). A reserva da UX.5 para a UX.8 mantém-se.
+
+**UX.6 — Itinerário e mapas (implementada em 2026-12-07; só frontend; à espera de aprovação visual e técnica; sem commits, dependências, backend, migrações, chamadas a Gemini, Geoapify ou Unsplash, nem alterações à base de dados de desenvolvimento):**
+
+- **Cartão de atividade (`ActivityCard`):**
+  - Caixa de conclusão à esquerda (44 × 44 px, `role="checkbox"`, «Mark X as completed»): Planeada ↔ Concluída com um toque. Uma atividade cancelada não tem caixa (ícone não interativo).
+  - O seletor de estado passou para o menu «⋯», num grupo «Status» (Planeada, Concluída, Cancelada) antes de Eliminar: cancelar ou repor fica a dois toques. O menu abre com o foco na primeira ação.
+  - Planeada não mostra nada; Concluída e Cancelada têm um chip; a cancelada continua riscada e esbatida.
+  - Hierarquia: hora (linha própria, a cor de destaque) → título → categoria (ícone pequeno) · local. O local não repete o título e perde o prefixo «Título, » (`distinctLocation`). Títulos longos fazem quebra de linha.
+  - Altura típica: 58 px (eram 102 px a 390 px e 146–164 px a 320 px).
+- **Mapa e lista lado a lado (≥ 900 px):** o texto do cartão com localização é o próprio botão de seleção («Show X on map, marker n», `aria-pressed`, descrição ligada por `aria-describedby`), ao lado da caixa e do menu (nunca dentro). Ponteiro e fundo ao passar o rato, anel de foco, Enter e Espaço; o número do marcador fica visível; o cartão selecionado tem contorno e fundo teal suaves. Clicar num marcador destaca o cartão. Atividades sem coordenadas e canceladas não oferecem seleção. A seleção não faz pedidos de rotas nem de geocodificação.
+- **Telemóvel e janelas estreitas:** um botão de mapa compacto (44 px, ícone com o número do marcador) em vez de «Show on map»; abre o mapa com esse marcador selecionado. Na vista de mapa a barra da viagem é ocultada (`TripNav concealed`; mantém-se montada) e o mapa deixa de estar dentro de um cartão: 356 × 542 px a 390 px (eram 330 × 472) e nada flutua sobre ele nem sobre a atribuição (texto e posição da atribuição inalterados). «List» no topo é o caminho de volta, sem gestos; o dia, a seleção e a posição da lista mantêm-se ao voltar (web).
+- **Controlos compactos:**
+  - A linha do mês foi retirada: uma só linha com a faixa de dias, as setas nas pontas (ecrãs largos) e o calendário. Cada dia tem duas linhas e a contagem num canto (48 px de altura, ≥ 44 px). O dia selecionado mostra o ano no título só quando a viagem atravessa dois anos.
+  - A barra de ferramentas (List/Map, contagem e recarregar) fica no topo da coluna da lista, em todos os layouts (deixou de ser posta ao lado dos separadores). Em 320 px a contagem quebra dentro da sua área em vez de ocupar uma linha.
+  - Rotas: Walking/Driving e «Show routes» numa linha; o rótulo visível «Default travel mode» saiu (o grupo mantém o nome acessível). O pedido de rotas continua explícito; modos por troço, reposição, avisos, quota e rotas desatualizadas inalterados.
+  - O Dia e Por agendar deixaram de ser cartões dentro de cartões: títulos com uma linha divisória.
+  - Insights passa para depois das atividades do dia (chega mais tarde e já não empurra a lista).
+- **Primeira atividade (Y, antes → depois):** 320 px 709 → 452; 360 px 709 → 348; 390 px 557 → 348 (meta da auditoria ≤ 420 cumprida); 768 px 692 → 483; 1366 px 628 → 475; 1920 px 628 → 475 (viagem de Lisboa, dia 1). Viagem de Edimburgo: 390 px 437 → 304; 1366 px 508 → 431.
+- **Estabilidade do layout (critério obrigatório):**
+  - **Causa:** o Itinerário desenhava-se primeiro com largura 0 (o estado de carregamento ficava fora da área medida) e só depois da medição trocava de layout. Nos ecrãs largos a barra de ferramentas passava da sua linha para o lado dos separadores (−56 px para tudo abaixo); a 768 px e em paisagem ganhava o seletor List/Map.
+  - **Correção:** a largura inicial é estimada a partir da janela (`useLayout().windowWidth` menos as margens, até 1600 px); a medição continua a mandar; a área é medida também durante o carregamento e nos erros; a barra de ferramentas já não muda de sítio; Insights deixou de ser inserido acima da lista.
+  - **CLS (`ux6measure.mjs`, mesmos dados e larguras, 3 s após carregar):** 1366 px 0,621 / 0,724 → 0,006 / 0,006; 1920 px 0,509 / 0,537 → 0,005 / 0,004; 768 px 0,379 / 0,409 → 0,020 / 0,012; 844 × 390 0,309 / 0,349 → 0,021 / 0,032; telemóveis 0 → ≤ 0,003. O resto vem da faixa de dias, que mede a sua largura antes de dimensionar os dias (≤ 0,03).
+- **Movimento:** sem animações novas. As transições direcionais entre dias e o deslizar foram avaliados e deixados de fora (os controlos explícitos ficam; um gesto fiável pediria mais lógica de toque e competiria com o deslocamento da faixa).
+- **Preservado (testes e navegador):** criar, editar, eliminar, mover de dia, por agendar, mover para cima/baixo (a reordenação é por menu; não existe arrastar e largar), todos os estados, atividades com hora, sem hora e por agendar, dias vazios e só com canceladas, Insights e navegação pelos avisos, «Optimize day» (pré-visualização e aplicação), conflitos e propostas desatualizadas, rotas e modos por troço, agrupamento e sincronização dos marcadores, isolamento por conta, atualizações de colaboração, offline e erros. Sem novos pedidos à API.
+- **Verificação:** Jest completo (155 suites, 3850 testes); `tsc`, ESLint e Prettier limpos; exportação estática nova (`web-ux6d`); QA de navegação 36/36; 89/89 verificações da 12.2C; regressões da UX.2 (60 capturas), UX.3 (44, interações incluídas) e UX.4 (75); 14/14 verificações de interação da UX.6 (`ux6shots.mjs`); geometria e CLS a 320, 360, 390, 768, 1366 e 1920 px e em paisagem (`ux6measure.mjs`); revisão de código independente (1 problema maior, a barra da viagem oculta durante o carregamento ou um erro na vista de mapa, e 3 menores; todos corrigidos e com teste). Relatório: `D:\tmp\tripsync-ux-6-report.md`; capturas: `D:\tmp\tripsync-ux-6-screenshots\`.
+- **Limitações:** nada verificado em Android/iOS nem com leitor de ecrã; os mosaicos e a atribuição do mapa não carregam com a API falsa (sem estilo de mapa), por isso a não sobreposição da atribuição foi verificada pela geometria (a barra está oculta na vista de mapa); a posição da lista ao voltar do mapa só é reposta na web; o deslocamento de 0,155 / 0,112 em «As minhas viagens» vazia com convites (768 e 1366 px) já existia e não é da UX.6.
+
+**UX.6.1 — Refinamentos visuais finais (implementada e fechada para desenvolvimento em 2026-12-07; só frontend; sem commits, dependências, backend, migrações, chamadas reais a APIs nem alterações à base de dados):**
+
+- **Espaço de trabalho único:**
+  - `WORKSPACE_MAX_WIDTH` passa de 1600 px para 1440 px. O cabeçalho, os separadores e o Itinerário partilham as margens dessa coluna centrada em todas as secções, e `Screen.narrowHeader` foi retirado.
+  - As outras secções mantêm o conteúdo de 1120 px, centrado dentro do espaço de trabalho; As minhas viagens e o Perfil ficam iguais.
+  - Verificado a 768, 1024, 1366, 1440 e 1920 px (`ux61.mjs`): as coordenadas do cabeçalho e dos separadores são idênticas nas seis secções. A 1920 px os separadores e o Itinerário ficam entre 233 e 1673 px.
+  - Consequência: o mapa a 1920 px tem 820 px de largura (eram 956 px).
+- **Insights:**
+  - Uma linha de resumo compacta acima dos dias, na mesma linha que List/Map, a contagem da viagem e recarregar. Mostra «Insights · n warnings · n suggestions · Showing x of y», com os avisos na cor de aviso.
+  - Expande no lugar (`aria-expanded`), com os mesmos grupos, a navegação para outros dias e o texto de truncagem.
+  - O espaço da linha está sempre reservado: «Checking for insights…», «No warnings or suggestions» ou «Unavailable» com Retry.
+- **Concluídas:**
+  - Sem o chip Completed; a caixa marcada mantém a semântica de checkbox e o desfazer.
+  - Mesma altura e fundo do que uma planeada (58 px).
+  - O número do marcador no cartão fica cinzento, como o marcador concluído no mapa.
+  - A cancelada mantém o chip e a reposição pelo menu.
+- **Barra de ferramentas:**
+  - Contagem da viagem «13 in trip · 1 cancelled» (nome acessível «… in this trip») e recarregar na linha dos Insights, distintas do título e da contagem do dia.
+  - Abaixo de 600 px há duas linhas, sem linha de controlos extra.
+- **Mapa no telemóvel (web):**
+  - A linha List/Map fica fixa (sticky) no topo na vista de mapa; List continua visível com o resumo da seleção à vista.
+  - O dia, a seleção e a posição da lista mantêm-se ao voltar.
+  - Mapa de 356 × 542 px a 390 × 844 (64 % da altura).
+  - A barra da viagem mantém-se nos estados de carregamento, erro e indisponível.
+- **Inconsistências das capturas:**
+  - «The answer could not be read» nas rotas era só da API falsa, que responde `{items: []}` a `POST /routes`; a app rejeita bem essa forma.
+  - O `ux61.mjs` simula agora uma resposta com sucesso (troços, tempos, créditos) e um erro 503 (explicado, lista intacta).
+  - Um dia só com canceladas passa a dizer «Everything planned for this day was cancelled. Cancelled activities are not shown on the map.», e um dia sem nada «Nothing is planned for this day yet.» (`features/itinerary/mapEmpty.ts`).
+- **Verificação:**
+  - Jest completo (156 suites, 3854 testes); `tsc`, ESLint e Prettier limpos; exportação estática nova (`web-ux61c`).
+  - Navegador: `ux61` 17/17, `ux6shots` 14/14, QA de navegação 36/36 (movimento reduzido e sem transbordo horizontal incluídos), 89/89 da 12.2C.
+  - CLS ≤ 0,032 em todos os cenários medidos.
+  - Primeira atividade a 396 px a 390 px (meta ≤ 420).
+  - Alvos ≥ 44 px, sem erros de consola, sem novos pedidos automáticos a fornecedores.
+  - Relatório: secção 9 de `D:\tmp\tripsync-ux-6-report.md`; capturas: `D:\tmp\tripsync-ux-6-screenshots\ux6.1\`.
+
+**Reserva registada na UX.6 (não implementada):**
+
+- **UX.7 (Reservas):** simplificar os filtros; melhorar o layout quando há uma só reserva; reduzir datas e textos de fuso horário repetidos sem perder exatidão de fuso horário.
+- **UX.8:** um resumo de despesas colaborativo (quatro métricas numa linha em ecrãs largos, 2 × 2 em telemóveis, com precisão monetária exata); avaliar um esbatimento subtil no fundo, por trás da barra flutuante; o deslocamento já existente de «As minhas viagens» vazia com convites; o atraso do aviso «Live updates are paused», que empurra os separadores quando chega.
+- **UX.8 (acrescentado no fecho da UX.6):** a quebra de linha da contagem de atividades da viagem no telemóvel; possível sobreposição de elementos de atribuição observada com mosaicos reais do mapa; tempos esgotados intermitentes do Jest em execução paralela; QA pendente em nativo, com leitor de ecrã e com texto aumentado.
+
+**Fecho da UX.6 (2026-12-07):** a UX.6 e a UX.6.1 ficam fechadas para desenvolvimento, com base no relatório técnico e na revisão visual. As limitações acima e todos os bloqueios de lançamento mantêm-se.
+
+A Fase 12.3C continua em pausa. Nenhum marco nem bloqueio de lançamento foi alterado.
+
+**UX.7 e UX.8 (fila autónoma, 2026-12-07; só frontend; sem dependências, backend, migrações, fornecedores reais, alterações à `tripsync_dev`, staging nem commits; implementadas e verificadas tecnicamente, à espera da aprovação visual do utilizador; não estão prontas para produção):**
+
+- **UX.7 — Reservas:**
+  - Filtros em dois botões compactos de 44 px («Category» e «Status»), com contagens que seguem o outro filtro. As categorias sem reservas não são oferecidas.
+  - «Clear» repõe ambos e passa o foco; o cabeçalho diz «2 of 10 bookings». Sem filtros com uma só reserva; os filtros repõem-se quando a lista fica vazia. Nada desliza na horizontal.
+  - Cartão: primeiro o quê (título, estado, categoria · fornecedor); depois o quando, sem repetir a data do título do dia («22:30 → 17:45 +1 day», «Check-in 15:00 · Check-out Thu 14 Jan, 11:00»).
+  - Fusos ditos uma vez pela cidade; as horas locais guardadas nunca são convertidas (mudança de hora e linha de data cobertas). Datas completas e fusos IANA para leitores de ecrã.
+  - Referência com «Copy», ligação, registos ligados e «Details».
+  - Uma coluna, com o cartão em linha a partir de 640 px.
+  - CLS das Reservas: 0,159 → 0,008 a 768 px.
+  - Relatório: `D:	mp	ripsync-ux-7-report.md`.
+- **UX.8 — Polimento e QA:**
+  - Resumo de despesas com quatro métricas numa linha em ecrãs largos (2 × 2 no telemóvel); nas viagens individuais, as linhas deixam de repetir «Paid by» e «Your share».
+  - A partir de 1024 px, o aviso de atualizações em tempo real é um estado compacto na linha do cabeçalho, que não move nada; abaixo disso mantém-se a faixa.
+  - As minhas viagens sem viagens espera até 1,5 s pelos convites (as viagens nunca esperam).
+  - Esbatimento no fundo, atrás da barra flutuante (reduzido a uma faixa de 14 px na UX.8.1).
+  - Toasts por cima da folha «More» no nativo.
+  - Cabeçalho da checklist única na coluna de 720 px; contagem de atividades em duas linhas no telemóvel.
+  - Botões de zoom do mapa com 44 px; `useCachedActivityCount` removido.
+  - Temporizadores do TanStack Query sem prender os workers do Jest.
+  - CLS das páginas de viagem a 1366 px: 0,037–0,049 → 0,008. Todas as páginas medidas ficam ≤ 0,1.
+  - Relatório: `D:	mp	ripsync-ux-8-report.md`.
+- **Verificação final:**
+  - Jest com 158 suites e 3880 testes; `tsc`, lint e Prettier limpos; exportação estática nova.
+  - Navegador: 89/89 da 12.2C, QA de navegação 36/36, `ux6shots` 14/14, `ux7shots` 10/10.
+  - `ux8final` 9/10: a falha restante são só as exceções WCAG 2.5.8 (ligações de crédito em linha e marcadores do mapa com equivalente na lista).
+  - `ux61` 13/17: quatro falhas de medição da caixa do título com o aviso em linha; o texto e os separadores não se movem.
+  - Revisões independentes sem críticos; os majores foram corrigidos.
+  - Relatório consolidado: `D:	mp	ripsync-ux-final-report.md`.
+- **Pendente:**
+  - Aprovação visual do utilizador.
+  - Nada verificado em Android/iOS, com leitor de ecrã nem com texto aumentado do sistema.
+  - Mosaicos reais do mapa (atribuição) não verificados.
+  - A faixa tardia de tempo real ainda desloca o conteúdo no telemóvel e no tablet (CLS ≤ 0,093).
+  - O prazo de 15 s da recuperação de palavra-passe atrasa a saída de um teste (código de autenticação, não alterado).
+  - Os avisos de desenvolvimento `initialRouteName` e «password field not in a form» mantêm-se.
+  - Nota: a remoção de `useCachedActivityCount.ts` ficou por instantes em staging (`git rm --cached`) e foi retirada de imediato; nada está em staging.
+
+A Fase 12.3C continua em pausa.
+
+**UX.8.1 — Correções da QA em Android físico (2026-12-09; só frontend; sem dependências, backend, migrações, chamadas à API real, staging nem commits):** o teste manual num Android físico (Expo Go) revelou dois problemas que o navegador e o Jest não detetavam.
+- **Barra flutuante:** o esbatimento cobria toda a coluna da barra (24 px acima dela e o fundo a 88 % de opacidade até à base), tapando conteúdo ao deslocar. Passou a ser só uma faixa fixa de 14 px (`FLOATING_NAV_FADE_HEIGHT`, 7 passos de 2 px) no extremo inferior da janela, sob a barra (no intervalo de 12 px e na área segura); nunca sobe acima da barra e não cresce com a área segura. Barra, forma, sombra, indicador animado e o espaço reservado no fim das páginas (`useNavInset`) ficam iguais. O mesmo `FloatingNav` serve a navegação global e a da viagem, por isso o ajuste é igual nas duas; na web e no nativo é o mesmo código (vistas desenhadas, sem `position: fixed` nem CSS), validado separadamente por testes de estilo.
+- **Perfil, «Guardar alterações» enorme (causa raiz):** na UX.4 o `Button` passou a ter um alvo (`Pressable`, coluna, `minHeight: 44`) a envolver a forma desenhada, e a forma ficou com `flexGrow: 1`. Numa coluna, `flexGrow` cresce em ALTURA. O Yoga (nativo) mede uma coluna sem altura definida com o espaço restante como limite superior e entrega-o todo ao filho que cresce; o flexbox da web não o faz, por isso só o telemóvel mostrava o retângulo cinzento (o estado inativo é só o mais visível: fundo cinzento). Correção: sem `flexGrow` (o `compact` já não precisa de `flexGrow: 0`); a largura continua a ser o `stretch` por omissão, a altura é `minHeight` (44; 32 no `compact`) mais o que o texto precisa. Nenhuma altura fixa nem limite arbitrário ao ecrã. Os 44 px de alvo e o teclado (foco, `inactive`, `loading`) não mudaram. Os outros ecrãs com o mesmo botão (todos os variantes, `FormActions`, linhas de cartões) usam o mesmo componente e ficam corrigidos; não há outro `flexGrow` em colunas de botões nem de alvos no código.
+- **Pressupostos de layout nativo revistos** (o navegador não os valida): `flexGrow` em colunas de conteúdo; `flexShrink` por omissão a 0 no nativo e a 1 na web; `position: absolute` das camadas desenhadas; `alignSelf` num contentor com altura indefinida. Os restantes `flexGrow` do código estão em linhas com `flexBasis` ou em contentores de ecrã inteiro.
+- **Testes novos** (`components/nativeLayout.test.tsx`, 15): para os 3 variantes × 4 estados (ativo, desativado, inativo, a carregar), nem o alvo nem a forma têm `flexGrow`, `flex`, `height` nem `maxHeight`, e ambos mantêm `minHeight` ≥ 44; `compact` fica a 32 px sem crescer; o esbatimento tem 12–16 px, está colado ao fundo, sem `top` e não existe com a barra reservada ou escondida.
+- **Verificação:** Jest (159 suites, 3895 testes), `tsc`, lint e Prettier limpos; exportação estática nova. **Verificação em Android físico: reportada pelo utilizador em 2026-12-09 como melhoria significativa (ver o fecho abaixo); sem registo cenário a cenário.** Antes estava pendente até o utilizador testar a build corrigida (Perfil nos estados normal, inativo e a guardar; deslocamento com a barra global e a da viagem; último elemento acessível).
+
+**Fecho da fase UX para desenvolvimento (2026-12-09):** o utilizador testou a build corrigida num Android físico (Expo Go) e reportou uma melhoria significativa: o botão «Guardar alterações» do Perfil deixou de esticar e o esbatimento da barra flutuante ficou reduzido. Isto é feedback geral do utilizador; **não** se afirma que cada cenário do checklist manual tenha sido verificado (estados do Perfil um a um, as duas barras, teclado/TalkBack, etc. não foram registados individualmente). **UX.7, UX.8 e UX.8.1 estão aprovadas para desenvolvimento e a fase UX está fechada para desenvolvimento, não para produção.** Continuam obrigatórios antes de produção: QA nativa mais ampla em Android (outros dispositivos e versões, teclado, rotação, texto aumentado); iOS (nada verificado); leitores de ecrã (TalkBack, VoiceOver); mosaicos reais do mapa (atribuição sem tapar controlos); verificação de produção (build real, não Expo Go; backend, fornecedores e e-mail reais); e os itens pendentes da UX.8 (faixa tardia de tempo real, avisos de desenvolvimento, exceções WCAG 2.5.8). Sem alterações de código neste fecho.
+
+A Fase 12.3C continua em pausa; arranca só com aprovação explícita.

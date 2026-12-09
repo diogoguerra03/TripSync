@@ -9,7 +9,7 @@ import {
 } from 'expo-router/testing-library';
 import { router } from 'expo-router';
 import { act } from 'react';
-import { Platform, StyleSheet, Text, TextInput } from 'react-native';
+import { Dimensions, Platform, StyleSheet, Text, TextInput } from 'react-native';
 
 import {
   createActivity,
@@ -64,6 +64,7 @@ import {
   STATUS_UNCERTAIN_MESSAGE,
 } from './messages';
 import { chooseAction } from '@/features/trips/menuActions.testkit';
+import { currentSection, openSection } from '@/features/trips/sectionNav.testkit';
 
 /**
  * Real expo-router, root navigator, trip stack, details page and activity dialogs. Only the
@@ -270,7 +271,8 @@ const open = async (url = ITINERARY) => {
 const actions = (title: string) => button(`Actions for ${title}`);
 const queryActions = (title: string) =>
   screen.queryByRole('button', { name: `Actions for ${title}` });
-const openStatus = (title: string) => press(new RegExp(`^Status of ${title}: `));
+/** Status is a group of the card's ⋯ menu (two presses to any status). */
+const openStatus = (title: string) => press(`Actions for ${title}`);
 const statusOption = (status: string, title: string) =>
   screen.getByLabelText(`${status}: ${title}`);
 /** Chooses a status through the card's selector. */
@@ -329,18 +331,18 @@ const titlesIn = (name: string) =>
 describe('sections', () => {
   it('starts on Overview, asking for no activities, and switches without new history', async () => {
     await renderRouter(routes, { initialUrl: '/trips/t1' });
-    expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+    await waitFor(() => expect(currentSection()).toBe('Overview'));
     expect(screen.getByLabelText('Trip summary')).toBeTruthy();
     expect(listMock).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
+    await openSection('Itinerary');
     expect(await screen.findByText('Unscheduled')).toBeTruthy();
     expect(screen).toHavePathnameWithParams('/trips/t1?section=itinerary');
     expect(screen.queryByLabelText('Trip summary')).toBeNull();
     expect(router.canGoBack()).toBe(false);
     expect(listMock).toHaveBeenCalledWith('t1', expect.anything(), 'user-1');
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     expect(screen.getByLabelText('Trip summary')).toBeTruthy();
     // The Overview is the trip's own address.
     expect(screen).toHavePathnameWithParams('/trips/t1');
@@ -350,7 +352,7 @@ describe('sections', () => {
 
   it('opens the itinerary directly, without loading the members', async () => {
     await open();
-    expect(screen.getByRole('tab', { name: 'Itinerary', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Itinerary');
     expect(membersMock).not.toHaveBeenCalled();
   });
 
@@ -361,7 +363,7 @@ describe('sections', () => {
     expect(screen).toHavePathname('/trips/t1/edit');
     await press('Close');
     expect(screen).toHavePathname('/trips/t1');
-    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Overview');
   });
 });
 
@@ -376,7 +378,7 @@ describe('itinerary screen', () => {
     expect(screen.getByText('next day')).toBeTruthy();
     expect(screen.getByText('Alfama')).toBeTruthy();
     expect(screen.getByText('Food and drink')).toBeTruthy();
-    expect(screen.getByText('5 activities in this trip')).toBeTruthy();
+    expect(screen.getByText('5 in trip')).toBeTruthy();
   });
 
   it('moves between days, keeping the day in the address', async () => {
@@ -388,6 +390,36 @@ describe('itinerary screen', () => {
     expect(router.canGoBack()).toBe(false);
     // Every day of the trip is in the strip.
     expect(screen.getAllByRole('tab', { name: /^Day \d/ })).toHaveLength(7);
+  });
+
+  it('tells a day of only cancelled activities from an empty one', async () => {
+    server = [
+      breakfast,
+      activity('tour', 'Castle tour', { date: '2099-03-13', status: 'CANCELLED' }),
+    ];
+    await open();
+    // In the strip: nothing is on the plan that day, and one was cancelled; an empty day says none.
+    expect(screen.getByRole('tab', { name: /^Day 2, .*0 activities · 1 cancelled$/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Day 3, .*0 activities$/ })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('tab', { name: /13 March/ }));
+    expect(screen.getByText('Everything planned for this day was cancelled.')).toBeTruthy();
+    expect(screen.getByText('0 activities · 1 cancelled')).toBeTruthy();
+    expect(screen.queryByText('Nothing planned for this day yet.')).toBeNull();
+    // Kept, with its history, and no route tools or hint where routes are impossible.
+    expect(screen.getByText('Castle tour')).toBeTruthy();
+    expect(screen.queryByText(/Routes need two activities/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /routes/i })).toBeNull();
+
+    await fireEvent.press(screen.getByRole('tab', { name: /14 March/ }));
+    expect(screen.getByText('Nothing planned for this day yet.')).toBeTruthy();
+    expect(screen.queryByText(/was cancelled/)).toBeNull();
+  });
+
+  it('counts the trip without its cancelled activities, and says how many were cancelled', async () => {
+    server = [breakfast, walk, activity('x', 'Dropped', { status: 'CANCELLED' })];
+    await open();
+    expect(screen.getByText('2 in trip · 1 cancelled')).toBeTruthy();
   });
 
   it('shows empty sections, and no outside section when nothing is outside', async () => {
@@ -964,8 +996,10 @@ describe('status and delete', () => {
     await open();
     await chooseStatus('Completed', 'Breakfast');
     expect(
-      await screen.findByRole('button', { name: 'Status of Breakfast: Completed' }),
+      await screen.findByRole('checkbox', { name: 'Mark Breakfast as completed', checked: true }),
     ).toBeTruthy();
+    // The ticked box says it: no "Completed" chip as well.
+    expect(screen.queryByText('Completed')).toBeNull();
     expect(updateMock).toHaveBeenCalledWith(
       't1',
       'breakfast',
@@ -988,8 +1022,14 @@ describe('status and delete', () => {
     expect(await screen.findByLabelText('Saving Breakfast')).toBeTruthy();
     expect(actions('Breakfast').props.accessibilityState.disabled).toBe(true);
     // Nothing is shown as changed before the server says so.
-    const status = button('Status of Breakfast: Planned');
-    expect(status.props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+    const done = screen.getByRole('checkbox', { name: 'Mark Breakfast as completed' });
+    expect(done.props.accessibilityState).toMatchObject({
+      checked: false,
+      disabled: true,
+      busy: true,
+    });
+    await fireEvent.press(done);
+    expect(updateMock).toHaveBeenCalledTimes(1);
     // Another activity is not held back.
     expect(actions('Fado dinner').props.accessibilityState.disabled).toBe(false);
     await chooseStatus('Completed', 'Fado dinner');
@@ -1020,9 +1060,9 @@ describe('status and delete', () => {
       updateMock.mockResolvedValue({ ...breakfast, status: 'CANCELLED', version: 1 });
       await open();
       await openStatus('Breakfast');
-      expect(screen.getByLabelText('Status of Breakfast')).toBeTruthy();
+      expect(screen.getByLabelText('Planned: Breakfast')).toBeTruthy();
       await key(statusOption('Planned', 'Breakfast'), 'Escape');
-      expect(screen.queryByLabelText('Status of Breakfast')).toBeNull();
+      expect(screen.queryByLabelText('Planned: Breakfast')).toBeNull();
       expect(screen.queryByLabelText('Cancelled: Breakfast')).toBeNull();
       expect(updateMock).not.toHaveBeenCalled();
 
@@ -1052,17 +1092,27 @@ describe('status and delete', () => {
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
+  // The section tabs of wide screens (phones have the trip's bar of buttons instead).
   it('selects a tab and a form choice with Space on the web', () =>
     onWeb(async () => {
-      await open();
-      await key(screen.getByRole('tab', { name: 'Overview' }), ' ');
-      expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
-      await key(screen.getByRole('tab', { name: 'Itinerary' }), ' ');
-      await press('Add activity to this day');
-      await screen.findByLabelText('Title');
-      await key(screen.getByRole('radio', { name: 'Unscheduled' }), ' ');
-      expect(screen.getByRole('radio', { name: 'Unscheduled', checked: true })).toBeTruthy();
+      const window = Dimensions.get('window');
+      Dimensions.set({ window: { ...window, width: 1280 } });
+      try {
+        await open();
+        await spaceOnTabs();
+      } finally {
+        Dimensions.set({ window });
+      }
     }));
+  const spaceOnTabs = async () => {
+    await key(screen.getByRole('tab', { name: 'Overview' }), ' ');
+    expect(currentSection()).toBe('Overview');
+    await key(screen.getByRole('tab', { name: 'Itinerary' }), ' ');
+    await press('Add activity to this day');
+    await screen.findByLabelText('Title');
+    await key(screen.getByRole('radio', { name: 'Unscheduled' }), ' ');
+    expect(screen.getByRole('radio', { name: 'Unscheduled', checked: true })).toBeTruthy();
+  };
 
   it('asks once and deletes once when Delete is pressed twice', async () => {
     deleteMock.mockResolvedValue(undefined);
@@ -1125,7 +1175,59 @@ describe('status and delete', () => {
     expect(openMenus()).toHaveLength(1);
     expect(screen.queryByLabelText('Planned: Breakfast')).toBeNull();
     expect(screen.getByLabelText('Edit Fado dinner')).toBeTruthy();
-    expect(button('Status of Breakfast: Planned').props.accessibilityState.expanded).toBe(false);
+    expect(actions('Breakfast').props.accessibilityState.expanded).toBe(false);
+  });
+
+  it('completes a planned activity with one press, and plans it again with another', async () => {
+    updateMock.mockImplementation(async (_t, _a, input) =>
+      onServer('breakfast', { status: input.status }),
+    );
+    await open();
+    // Planned says nothing: no chip, only the box to tick off.
+    expect(screen.queryByText('Planned')).toBeNull();
+    await fireEvent.press(screen.getByRole('checkbox', { name: 'Mark Breakfast as completed' }));
+    expect(updateMock.mock.calls[0][2]).toEqual({ status: 'COMPLETED', version: 0 });
+    const done = await screen.findByRole('checkbox', {
+      name: 'Mark Breakfast as completed',
+      checked: true,
+    });
+    await fireEvent.press(done);
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1][2]).toMatchObject({ status: 'PLANNED' });
+  });
+
+  it('cancels from the menu in two presses; a cancelled one has no box, and can be restored', async () => {
+    updateMock.mockImplementation(async (_t, _a, input) =>
+      onServer('breakfast', { status: input.status }),
+    );
+    await open();
+    await chooseStatus('Cancelled', 'Breakfast');
+    expect(updateMock.mock.calls[0][2]).toEqual({ status: 'CANCELLED', version: 0 });
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Mark Breakfast as completed' })).toBeNull(),
+    );
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    await chooseStatus('Planned', 'Breakfast');
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1][2]).toMatchObject({ status: 'PLANNED' });
+  });
+
+  it('keeps the status choices in their own group of the menu, after the actions', async () => {
+    await open();
+    await openStatus('Breakfast');
+    const overlay = within(screen.getByTestId('menu-modal'));
+    const names = overlay
+      .getAllByRole(/^(menuitem|radio)$/)
+      .map((item) => item.props.accessibilityLabel as string);
+    expect(names.indexOf('Edit Breakfast')).toBe(0);
+    expect(names.slice(-4)).toEqual([
+      'Planned: Breakfast',
+      'Completed: Breakfast',
+      'Cancelled: Breakfast',
+      'Delete Breakfast',
+    ]);
+    // Seen, not read: each option's own name says what it is about.
+    expect(overlay.getByText('Status', { includeHiddenElements: true })).toBeTruthy();
   });
 
   it('Android Back closes the menu and stays on the itinerary', async () => {
@@ -1358,7 +1460,7 @@ describe('access and accounts', () => {
 
   it('asks nothing for the section that is hidden', async () => {
     await open();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Members' }));
+    await openSection('Members');
     await waitFor(() => expect(membersMock).toHaveBeenCalled());
     const reads = listMock.mock.calls.length;
     await act(async () => {
@@ -1440,7 +1542,7 @@ describe('cache cleanup', () => {
   const visitThenOverview = async () => {
     await open();
     expect(cached()).toHaveLength(5);
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
   };
 
   it('forgets the itinerary of a deleted trip', async () => {
@@ -2542,12 +2644,43 @@ describe('itinerary workspace: list and map', () => {
   });
 
   it('keeps the view across the trip’s sections', async () => {
+    // A tablet: section tabs above a list and a map shown one at a time.
+    const window = Dimensions.get('window');
+    Dimensions.set({ window: { ...window, width: 820 } });
+    try {
+      await narrow();
+      await view('Map');
+      await openSection('Overview');
+      await openSection('Itinerary');
+      path().toHaveSearchParams(expect.objectContaining({ view: 'map' }));
+      expect(screen.getByRole('radio', { name: 'Map', checked: true })).toBeTruthy();
+    } finally {
+      Dimensions.set({ window });
+    }
+  });
+
+  it('keeps the trip’s bar while the map view is loading or failed, with no List switch to lead back', async () => {
+    let fail: (error: Error) => void = () => {};
+    listMock.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await renderRouter(routes, { initialUrl: `${ITINERARY}&view=map` });
+    expect(await screen.findByText('Loading itinerary')).toBeTruthy();
+    expect(screen.getByLabelText('Trip sections')).toBeTruthy();
+    await act(async () => fail(http(500)));
+    expect(await screen.findByText('Could not load the itinerary')).toBeTruthy();
+    expect(screen.getByLabelText('Trip sections')).toBeTruthy();
+    await openSection('Overview');
+    expect(currentSection()).toBe('Overview');
+  });
+
+  it('gives a phone’s map the screen: the trip’s bar goes, and comes back with the list', async () => {
     await narrow();
+    expect(screen.getByLabelText('Trip sections')).toBeTruthy();
     await view('Map');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
-    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
-    path().toHaveSearchParams(expect.objectContaining({ view: 'map' }));
-    expect(screen.getByRole('radio', { name: 'Map', checked: true })).toBeTruthy();
+    // Kept mounted, not shown: nothing floats over the map or its credits.
+    expect(screen.queryByLabelText('Trip sections')).toBeNull();
+    expect(screen.getByLabelText('Trip sections', { includeHiddenElements: true })).toBeTruthy();
+    await view('List');
+    expect(screen.getByLabelText('Trip sections')).toBeTruthy();
   });
 
   it('keeps one map, its scope and its selection across a change of layout', async () => {
@@ -2565,62 +2698,104 @@ describe('itinerary workspace: list and map', () => {
     expect(mockMapMounts).toBe(1);
   });
 
-  /** The toolbar: the nearest ancestor of the reload button that is laid out as one row. */
-  const toolbar = () => {
-    let node = screen.getByRole('button', { name: 'Reload itinerary' }).parent!;
-    while (StyleSheet.flatten(node.props.style)?.flexWrap !== 'wrap') node = node.parent!;
-    return StyleSheet.flatten(node.props.style);
-  };
   const widthOf = (match: (props: Record<string, unknown>) => boolean) =>
     StyleSheet.flatten(screen.container.queryAll((node) => match(node.props))[0].props.style)
       .maxWidth;
   const pageWidth = () => widthOf((props) => props.role === 'main');
+  /** The section's panel: tied to its tab on wide screens, a named region on phones. */
   const sectionWidth = (name: string) => {
-    const id = screen.getByRole('tab', { name }).props['aria-controls'];
-    return widthOf((props) => props.id === id);
+    const tab = screen.queryByRole('tab', { name });
+    if (tab) return widthOf((props) => props.id === tab.props['aria-controls']);
+    return widthOf((props) => props.role === 'region' && props['aria-label'] === name);
   };
 
-  it('puts the toolbar beside the section tabs only where list and map are side by side', async () => {
+  /** Whether the reload button is on the insights' row. */
+  const reloadBesideInsights = () =>
+    within(screen.getByTestId('insights-row')).queryByRole('button', {
+      name: 'Reload itinerary',
+    }) !== null;
+  /** The column that holds the section tabs (and the notices above them). */
+  const tabsColumnWidth = () => {
+    let node = screen.getByTestId('trip-tabs').parent!;
+    while (StyleSheet.flatten(node.props.style)?.maxWidth === undefined) node = node.parent!;
+    return StyleSheet.flatten(node.props.style).maxWidth;
+  };
+
+  it('puts the insights, the trip’s count and reload on one row beside the map', async () => {
     await split();
-    expect(toolbar()).toMatchObject({ position: 'absolute', bottom: '100%', marginBottom: 12 });
-    expect(screen.getByText('6 activities')).toBeTruthy();
+    expect(reloadBesideInsights()).toBe(true);
+    expect(screen.getByText('6 in trip')).toBeTruthy();
     const reads = listMock.mock.calls.length;
     await fireEvent.press(screen.getByRole('button', { name: 'Reload itinerary' }));
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(reads + 1));
+    // A phone: the switch and the count on one row, the insights on the next.
     await room(NARROW);
-    expect(toolbar().position).toBeUndefined();
+    expect(reloadBesideInsights()).toBe(false);
+    expect(screen.getByTestId('insights-row')).toBeTruthy();
   });
 
-  it('shares one row between the view switch, the count and reload where there is room for one', async () => {
-    await narrow();
-    expect(toolbar().position).toBeUndefined();
-    expect(screen.getByText('6 activities')).toBeTruthy();
-    expect(screen.queryByText(/in this trip/)).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Map' })).toBeTruthy();
-  });
-
-  it('keeps one page width and header on every section, and widens only the itinerary', async () => {
-    await split();
-    const widths: Record<string, unknown> = { Itinerary: sectionWidth('Itinerary') };
-    for (const name of ['Overview', 'Members', 'Itinerary']) {
-      await fireEvent.press(screen.getByRole('tab', { name }));
-      expect(pageWidth()).toBe(WORKSPACE_MAX_WIDTH);
-      // The destination under the title, so that the tabs stay at one height.
-      expect(screen.getAllByText('Lisbon, Portugal').length).toBeGreaterThan(0);
-      widths[name] = sectionWidth(name);
+  it('starts in the layout the window leaves room for, before the section is measured', async () => {
+    const window = Dimensions.get('window');
+    Dimensions.set({ window: { ...window, width: 1366 } });
+    try {
+      await open();
+      // No layout event yet: the list and the map are already side by side.
+      expect(screen.queryByRole('radio', { name: 'Map' })).toBeNull();
+      expect(map()).toBeTruthy();
+      expect(screen.getByText('6 in trip')).toBeTruthy();
+    } finally {
+      Dimensions.set({ window });
     }
-    expect(widths).toEqual({
-      Overview: MAX_CONTENT_WIDTH,
-      Members: MAX_CONTENT_WIDTH,
-      Itinerary: undefined,
-    });
+  });
+
+  it('shares one row between the view switch, the insights, the count and reload on a tablet', async () => {
+    await openAt(700);
+    expect(reloadBesideInsights()).toBe(true);
+    expect(
+      within(screen.getByTestId('insights-row')).getByRole('radio', { name: 'Map' }),
+    ).toBeTruthy();
+    expect(screen.getByText('6 in trip')).toBeTruthy();
+  });
+
+  it('hides the insights with the map alone, keeping the way back to the list', async () => {
+    await narrow();
+    await view('Map');
+    expect(screen.queryByTestId('insights-row')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'List' })).toBeTruthy();
+  });
+
+  it('keeps header, tabs and itinerary in one workspace, other sections centred inside it', async () => {
+    const window = Dimensions.get('window');
+    Dimensions.set({ window: { ...window, width: 1366 } });
+    try {
+      await split();
+      const widths: Record<string, unknown> = {};
+      for (const name of ['Overview', 'Members', 'Itinerary']) {
+        await openSection(name);
+        // The destination under the title, so that the tabs stay at one height.
+        expect(screen.getAllByText('Lisbon, Portugal').length).toBeGreaterThan(0);
+        // One page for every section: the header and the tabs never move.
+        expect(pageWidth()).toBe(WORKSPACE_MAX_WIDTH);
+        // The header and the tabs share the workspace's edges with the itinerary.
+        expect(tabsColumnWidth()).toBe(WORKSPACE_MAX_WIDTH);
+        widths[name] = sectionWidth(name);
+      }
+      expect(widths).toEqual({
+        Overview: MAX_CONTENT_WIDTH,
+        Members: MAX_CONTENT_WIDTH,
+        Itinerary: undefined,
+      });
+    } finally {
+      Dimensions.set({ window });
+    }
   });
 
   it('keeps the itinerary to the usual width where there is no map renderer', async () => {
     mockMapSupported = false;
     await openAt(SPLIT);
+    expect(pageWidth()).toBe(WORKSPACE_MAX_WIDTH);
     expect(sectionWidth('Itinerary')).toBe(MAX_CONTENT_WIDTH);
-    expect(screen.getByText('6 activities in this trip')).toBeTruthy();
+    expect(screen.getByText('6 in trip')).toBeTruthy();
   });
 
   it('keeps the list only where there is no map renderer', async () => {
@@ -2633,6 +2808,31 @@ describe('itinerary workspace: list and map', () => {
     await room(NARROW);
     expect(screen.queryByRole('radio', { name: 'Map' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Actions for Breakfast' })).toBeTruthy();
+  });
+
+  it('beside the map, selects with the card itself, whose controls stay apart from it', async () => {
+    await split();
+    const body = screen.getByRole('button', { name: 'Show Breakfast on map, marker 1' });
+    // The card's text is the button: no other control inside it, none of them inside another.
+    expect(within(body).queryAllByRole(/^(button|checkbox|link)$/)).toHaveLength(0);
+    const done = screen.getByRole('checkbox', { name: 'Mark Breakfast as completed' });
+    expect(within(done).queryAllByRole('button')).toHaveLength(0);
+    await fireEvent.press(body);
+    expect(selected()).toBe('breakfast');
+    expect(body.props['aria-pressed']).toBe(true);
+    // The box and the menu do their own work, and do not select.
+    await fireEvent.press(actions('Fado dinner'));
+    expect(selected()).toBe('breakfast');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps a small map button on cards where the map is shown on its own', async () => {
+    await narrow();
+    const show = screen.getByRole('button', { name: 'Show Breakfast on map, marker 1' });
+    expect(within(show).queryByText('Breakfast')).toBeNull();
+    await fireEvent.press(show);
+    expect(screen.getByRole('radio', { name: 'Map', checked: true })).toBeTruthy();
+    expect(selected()).toBe('breakfast');
   });
 
   it('offers a map action only for activities the map can draw, with their numbers', async () => {
@@ -2842,13 +3042,13 @@ describe('itinerary workspace: list and map', () => {
     await showOnMap('Castle');
     const fitted = mockMapProps!.fitKey;
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     expect(mockMapProps!.visible).toBe(false);
     expect(mockMapProps!.fitKey).toBe(fitted);
     expect(selected()).toBe('castle');
     expect(places()).toEqual([['castle']]);
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
+    await openSection('Itinerary');
     expect(mockMapProps!.visible).toBe(true);
     expect(mockMapProps!.fitKey).toBe(fitted);
     expect(selected()).toBe('castle');

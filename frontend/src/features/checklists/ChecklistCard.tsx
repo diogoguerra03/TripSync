@@ -60,6 +60,8 @@ type CardProps = ChecklistActions & {
   disabled: boolean;
   /** Items across the trip, for its limit. */
   tripTotal: number;
+  /** The only checklist of the trip: the section already shows this very progress. */
+  alone?: boolean;
   /** How many of the shown items are mounted so far (all of them, soon). */
   rowLimit?: number;
 };
@@ -76,6 +78,7 @@ export const ChecklistCard = memo(function ChecklistCard({
   writing,
   disabled,
   tripTotal,
+  alone = false,
   rowLimit = Infinity,
   onMove,
   ...actions
@@ -173,9 +176,11 @@ export const ChecklistCard = memo(function ChecklistCard({
             <Text variant="heading" accessibilityRole="header" aria-level={3}>
               {list.title}
             </Text>
-            <Text variant="caption" color="muted">
-              {progressLabel(progress)}
-            </Text>
+            {alone ? null : (
+              <Text variant="caption" color="muted">
+                {progressLabel(progress)}
+              </Text>
+            )}
           </View>
           <IconButton
             ref={trigger}
@@ -197,9 +202,9 @@ export const ChecklistCard = memo(function ChecklistCard({
           ) : null}
         </View>
 
-        {progress.total > 0 ? (
+        {progress.total > 0 && !alone ? (
           <View aria-hidden>
-            <ProportionBar ratio={progress.done / progress.total} />
+            <ProportionBar animated ratio={progress.done / progress.total} />
           </View>
         ) : null}
 

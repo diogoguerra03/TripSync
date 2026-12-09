@@ -1,4 +1,13 @@
-import { parseDateRange, parseIsoParts, tripDuration, weekdayOf, type IsoParts } from './dates';
+import {
+  compareParts,
+  daysBetween,
+  parseDateRange,
+  parseIsoParts,
+  todayParts,
+  tripDuration,
+  weekdayOf,
+  type IsoParts,
+} from './dates';
 import type { TripStatus } from './types';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -68,6 +77,25 @@ export function formatDuration(startIso: string, endIso: string): string | null 
   const { days, nights } = duration;
   if (nights === 0) return '1 day';
   return `${days} days · ${nights} ${nights === 1 ? 'night' : 'nights'}`;
+}
+
+/**
+ * Where a trip stands on `now`'s calendar day, in a few words: "Day 3 of 8" while it is under way,
+ * "Starts tomorrow" / "Starts in 12 days" before it, and null once it is over or when its dates
+ * cannot be trusted. Whole calendar days (integers), so neither the time of day, daylight saving
+ * nor the time zone can move the answer; the same definition as `getTripStatus`.
+ */
+export function formatTripTiming(startIso: string, endIso: string, now: Date): string | null {
+  const start = parseIsoParts(startIso);
+  const end = parseIsoParts(endIso);
+  if (!start || !end || compareParts(end, start) < 0) return null;
+  const today = todayParts(now);
+  if (compareParts(end, today) < 0) return null;
+  if (compareParts(start, today) <= 0) {
+    return `Day ${daysBetween(start, today) + 1} of ${daysBetween(start, end) + 1}`;
+  }
+  const until = daysBetween(today, start);
+  return until === 1 ? 'Starts tomorrow' : `Starts in ${until} days`;
 }
 
 /**

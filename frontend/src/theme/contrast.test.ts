@@ -31,7 +31,18 @@ describe('contrast of the token pairs in use', () => {
     ['muted', 'background'],
     ['onPrimary', 'primary'],
     ['onPrimary', 'primaryPressed'],
-    ['accentStrong', 'accentSoft'],
+    ['warning', 'warningSoft'],
+    ['warning', 'surface'],
+    ['warning', 'background'],
+    ['statusNeutralStrong', 'statusNeutralSoft'],
+    ['statusNeutralStrong', 'surface'],
+    ['statusBrandStrong', 'statusBrandSoft'],
+    ['statusBrandStrong', 'surface'],
+    ['statusSuccessStrong', 'statusSuccessSoft'],
+    ['statusSuccessStrong', 'surface'],
+    ['text', 'warningSoft'],
+    ['muted', 'warningSoft'],
+    ['primary', 'surface'],
   ] as [ColorName, ColorName][])('text %s on %s reaches 4.5:1', (text, background) => {
     expect(ratio(text, background)).toBeGreaterThanOrEqual(4.5);
   });
@@ -42,6 +53,11 @@ describe('contrast of the token pairs in use', () => {
       expect(ratio('borderStrong', surface)).toBeGreaterThanOrEqual(3);
     },
   );
+
+  it('keeps amber for warnings only: no accent tokens are left', () => {
+    expect(Object.keys(colors)).not.toContain('accentSoft');
+    expect(Object.keys(colors)).not.toContain('accentStrong');
+  });
 
   it('keeps the brand teal', () => {
     expect(colors.primary).toBe('#0E7C86');

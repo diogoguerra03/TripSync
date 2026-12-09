@@ -13,7 +13,8 @@ import { PlaceAttribution } from '@/features/places/PlaceAttribution';
 import { formatShortDate } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing } from '@/theme';
 
-import { CATEGORY, STATUS_LABEL } from './labels';
+import { CATEGORY, distinctLocation, STATUS_LABEL } from './labels';
+import { emptyMessage } from './mapEmpty';
 import { MODE_LABEL } from './routeLogic';
 import type { DayRoutes } from './useDayRoutes';
 import type { MapWorkspace } from './useMapWorkspace';
@@ -137,13 +138,14 @@ function Summary({
       : entry.when === 'outside'
         ? `Outside the trip dates, ${date(entry.date)}`
         : date(entry.date);
+  const location = distinctLocation(activity.title, activity.locationName);
   const time = activity.startTime
     ? `${activity.startTime}${activity.endTime ? ` – ${activity.endTime}` : ''}`
     : '';
   return (
     <View role="group" aria-label="Selected activity" style={styles.summary}>
       <Text variant="label">{`${entry.number}. ${activity.title}`}</Text>
-      {activity.locationName ? <Text variant="caption">{activity.locationName}</Text> : null}
+      {location ? <Text variant="caption">{location}</Text> : null}
       <Text variant="caption" color="muted">
         {[CATEGORY[activity.category].label, when, time, STATUS_LABEL[activity.status]]
           .filter(Boolean)
@@ -260,7 +262,9 @@ export function ItineraryMap({
 
   return (
     <View ref={root} tabIndex={-1} style={styles.root} {...panel}>
-      <Card padding="dense" style={styles.panel}>
+      {/* On its own (phones) the map is the page: no box around it. The same element either way,
+          so a change of layout never makes the map again. */}
+      <Card padding="dense" style={[styles.panel, summary && styles.flat]}>
         <ChipGroup
           label="Map shows"
           kind="segmented"
@@ -279,6 +283,7 @@ export function ItineraryMap({
           onPressPlace={press}
           fitKey={map.fitKey}
           label={`Map of ${shown}`}
+          emptyMessage={emptyMessage(content.withoutLocation, activities, scope, day)}
           visible={visible}
           height={height}
         />
@@ -364,6 +369,15 @@ const styles = StyleSheet.create({
   onFoot: { backgroundColor: colors.primaryPressed },
   root: { borderRadius: radii.lg },
   panel: { gap: spacing.md },
+  flat: {
+    padding: 0,
+    gap: spacing.sm,
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    boxShadow: 'none',
+    overflow: 'visible',
+  },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   list: { gap: spacing.xs },
   scroller: { maxHeight: 240 },

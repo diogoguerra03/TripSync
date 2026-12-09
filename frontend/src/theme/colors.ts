@@ -21,9 +21,19 @@ export const colors = {
   /** Teal text on a soft teal (or muted) background, where `primary` falls short of 4.5:1. */
   onPrimarySoft: '#0A5D66',
 
-  // Warm accent: sunset
-  accentSoft: '#FFF0E0',
-  accentStrong: '#9A4A07',
+  // Warning: amber, for what genuinely needs attention (over budget, a routing problem, a location
+  // that will be removed). Never for a state that is merely normal (Owner, Pending, Planned...).
+  warning: '#9A4A07',
+  warningSoft: '#FFF0E0',
+  warningBorder: '#E7B98A',
+
+  // Status chips: a soft fill with a strong text color, each pair at 4.5:1 or more.
+  statusNeutralSoft: '#EAF0F3',
+  statusNeutralStrong: '#4F616B',
+  statusBrandSoft: '#DDF2F3',
+  statusBrandStrong: '#0A5D66',
+  statusSuccessSoft: '#DCFCE7',
+  statusSuccessStrong: '#166534',
 
   // Status
   ok: '#15803D',

@@ -6,6 +6,7 @@ import type { InviteeInvitationDto } from '@/api/invitations';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { Icon } from '@/components/Icon';
 import { SectionHeader } from '@/components/SectionHeader';
 import { Text } from '@/components/Text';
 import { countryName } from '@/features/trips/countries';
@@ -64,25 +65,29 @@ function InvitationRow({ invitation }: { invitation: InviteeInvitationDto }) {
         focused && Platform.OS !== 'web' && styles.focused,
       ]}
     >
-      <Text variant="heading" numberOfLines={1}>
-        {name}
-      </Text>
-      {destination ? (
-        <Text color="muted" numberOfLines={1}>
-          {destination}
+      <View style={styles.text}>
+        <Text variant="heading" numberOfLines={1}>
+          {name}
         </Text>
-      ) : null}
-      {dates ? <Text variant="label">{dates}</Text> : null}
-      {invitedBy ? (
-        <Text variant="caption" color="muted" numberOfLines={1}>
-          {invitedByText(invitedBy.displayName)}
-        </Text>
-      ) : null}
-      {expiry ? (
-        <Text variant="caption" color="muted">
-          {expiresText(expiry)}
-        </Text>
-      ) : null}
+        {destination ? (
+          <Text color="muted" numberOfLines={1}>
+            {destination}
+          </Text>
+        ) : null}
+        {dates ? <Text variant="label">{dates}</Text> : null}
+        {invitedBy ? (
+          <Text variant="caption" color="muted" numberOfLines={1}>
+            {invitedByText(invitedBy.displayName)}
+          </Text>
+        ) : null}
+        {expiry ? (
+          <Text variant="caption" color="muted">
+            {expiresText(expiry)}
+          </Text>
+        ) : null}
+      </View>
+      {/* The row opens the invitation: say so with the usual trailing chevron (decorative). */}
+      <Icon name="chevron-forward" size={18} color={colors.muted} />
     </Pressable>
   );
 }
@@ -172,10 +177,13 @@ const styles = StyleSheet.create({
   section: { gap: spacing.md },
   row: {
     minHeight: MIN_TOUCH,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
     padding: spacing.lg,
-    gap: spacing.xs,
     cursor: 'pointer',
   },
+  text: { flex: 1, minWidth: 0, gap: spacing.xs },
   rowPressed: { backgroundColor: colors.surfaceMuted },
   divided: { borderTopWidth: 1, borderTopColor: colors.border },
   focused: { ...focusRingInset, borderRadius: radii.md },

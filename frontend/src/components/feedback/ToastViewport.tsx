@@ -2,7 +2,7 @@ import { useContext, useId, useLayoutEffect } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { spacing, useLayout } from '@/theme';
+import { spacing, TOP_BAR_HEIGHT, useLayout } from '@/theme';
 
 import { Toast } from './Toast';
 import { ToastInternalContext, type ToastInternal } from './toastContext';
@@ -52,7 +52,8 @@ function LiveRegions({ live }: { live: ToastInternal['live'] }) {
 
 /**
  * Draws the toasts as an overlay that takes no space (nothing shifts) and lets touches through
- * everywhere but on a toast. Wide screens: top right, at most `TOAST_MAX_WIDTH`. Narrow screens:
+ * everywhere but on a toast. Wide screens: top right below the top bar's height (never over Profile),
+ * at most `TOAST_MAX_WIDTH`. Narrow screens:
  * full width below the top safe-area inset. Newest last, so what is already on screen stays put.
  *
  * It is a pure renderer of the provider's state: the clocks, the timers and the announcements all
@@ -77,7 +78,11 @@ export function ToastViewport({ placement = 'root' }: ToastViewportProps) {
   if (internal.owner !== id) return regions;
 
   const position = isWide
-    ? { top: insets.top + spacing.xl, right: spacing.xl + insets.right, width: TOAST_MAX_WIDTH }
+    ? {
+        top: insets.top + TOP_BAR_HEIGHT + spacing.md,
+        right: spacing.xl + insets.right,
+        width: TOAST_MAX_WIDTH,
+      }
     : {
         top: insets.top + spacing.sm,
         left: spacing.lg + insets.left,

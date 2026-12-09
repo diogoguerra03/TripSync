@@ -380,9 +380,11 @@ const live = async (area: 'trip' | 'finance' | 'bookings' | 'itinerary') => {
 };
 
 describe('insights', () => {
-  it('takes no room at all when there is nothing to say', async () => {
+  it('says quietly that there is nothing to say, in the toolbar row it shares', async () => {
     await open();
     expect(insightsMock).toHaveBeenCalledTimes(1);
+    // The row keeps its place (no shift when the answer comes), with no button to open.
+    expect(text('No warnings or suggestions')).toBeTruthy();
     expect(query(/^Insights/)).toBeNull();
     expect(text('Insights')).toBeNull();
     expect(text(/unavailable/i)).toBeNull();
@@ -460,8 +462,7 @@ describe('insights', () => {
     insightsMock.mockResolvedValue(answer(many, 240));
     await open();
     // Closed: the counts of what is listed, and the cut said at once, on its own line.
-    expect(text('7 suggestions')).toBeTruthy();
-    expect(text('Showing 7 of 240')).toBeTruthy();
+    expect(text(/· 7 suggestions · Showing 7 of 240$/)).toBeTruthy();
     expect(button(/^Insights\..*Showing 7 of 240/)).toBeTruthy();
     await toggle();
     expect(text(/Showing 7 of 240 insights/)).toBeTruthy();

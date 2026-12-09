@@ -158,14 +158,14 @@ export function TravelRow({
               style={styles.warningTouch}
             >
               <View style={styles.warning}>
-                <Icon name="warning-outline" size={14} color={colors.accentStrong} />
-                <Text variant="caption" color="accentStrong">
+                <Icon name="warning-outline" size={14} color={colors.warning} />
+                <Text variant="caption" color="warning">
                   {shortWarningText(warning)}
                 </Text>
                 <Icon
                   name={explained ? 'chevron-up' : 'chevron-down'}
                   size={12}
-                  color={colors.accentStrong}
+                  color={colors.warning}
                 />
               </View>
             </Pressable>
@@ -183,7 +183,7 @@ export function TravelRow({
         ) : null}
       </View>
       {warning && explained ? (
-        <Text variant="caption" color="accentStrong" style={styles.detail}>
+        <Text variant="caption" color="warning" style={styles.detail}>
           {warningText(warning)}
         </Text>
       ) : null}
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
     borderRadius: radii.pill,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.warningSoft,
   },
   detail: { paddingLeft: spacing.md, paddingBottom: spacing.xs },
 });

@@ -3,11 +3,18 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Text';
 import { colors, radii, spacing, type ColorName } from '@/theme';
 
-type BadgeTone = 'accent' | 'neutral';
+/**
+ * What a badge says about its subject. Only `warning` asks for attention; the others describe:
+ * `neutral` a state that is merely so (Pending, Former member), `brand` what belongs to the trip or
+ * to you (Owner, Active), `success` something done (Accepted).
+ */
+export type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning';
 
 const tones: Record<BadgeTone, { background: string; text: ColorName }> = {
-  accent: { background: colors.accentSoft, text: 'accentStrong' },
-  neutral: { background: colors.surfaceMuted, text: 'muted' },
+  neutral: { background: colors.statusNeutralSoft, text: 'statusNeutralStrong' },
+  brand: { background: colors.statusBrandSoft, text: 'statusBrandStrong' },
+  success: { background: colors.statusSuccessSoft, text: 'statusSuccessStrong' },
+  warning: { background: colors.warningSoft, text: 'warning' },
 };
 
 export function Badge({ label, tone = 'neutral' }: { label: string; tone?: BadgeTone }) {

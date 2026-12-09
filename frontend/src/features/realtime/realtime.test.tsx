@@ -5,6 +5,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import { Dimensions } from 'react-native';
 
 import * as api from '@/api/checklists';
 import { ApiError } from '@/api/client';
@@ -27,7 +28,7 @@ import { checklist, checklistServer, http, item, member } from '@/features/check
 import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 import { tripKeys } from '@/features/trips/useTrips';
 
-import { PAUSED_MESSAGE, RECONNECTING_MESSAGE } from './LiveNotice';
+import { PAUSED_MESSAGE, PAUSED_SHORT, RECONNECTING_MESSAGE } from './LiveNotice';
 import { GRACE_MS } from './connection';
 import { testStream, type TestStream } from './testStream';
 
@@ -627,6 +628,42 @@ describe('the notice', () => {
     expect(mockStreams).toHaveLength(attempts + 1);
     await ready();
     expect(seen(PAUSED_MESSAGE)).toBe(0);
+  });
+
+  it('on a wide screen sits in the header row, short, named by the whole message', async () => {
+    const before = Dimensions.get('window');
+    Dimensions.set({ window: { ...before, width: 1280 } });
+    try {
+      await open();
+      await ready();
+      mockRefusals = Array<number>(10).fill(503);
+      await send((s) => s.fail(), 100);
+      await wait(40_000);
+      await flush();
+      expect(seen(PAUSED_MESSAGE)).toBe(0);
+      expect(seen(PAUSED_SHORT)).toBe(1);
+      expect(screen.getByLabelText(PAUSED_MESSAGE)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+    } finally {
+      Dimensions.set({ window: before });
+    }
+  });
+
+  it('on a tablet (wide, but the title needs the header row) stays a banner above the section', async () => {
+    const before = Dimensions.get('window');
+    Dimensions.set({ window: { ...before, width: 900 } });
+    try {
+      await open();
+      await ready();
+      mockRefusals = Array<number>(10).fill(503);
+      await send((s) => s.fail(), 100);
+      await wait(40_000);
+      await flush();
+      expect(seen(PAUSED_MESSAGE)).toBe(1);
+      expect(seen(PAUSED_SHORT)).toBe(0);
+    } finally {
+      Dimensions.set({ window: before });
+    }
   });
 
   it('keeps reading every 45 s while paused', async () => {

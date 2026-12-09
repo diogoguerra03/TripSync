@@ -256,17 +256,17 @@ describe('details states', () => {
     await renderRouter(routes, { initialUrl: '/trips/old' });
     await screen.findByRole('header', { name: 'Old souks' });
     expect(screen.getAllByText('Marrakech, Morocco').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('20 May - 27 May 2020').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('8 days · 7 nights').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^20 May - 27 May 2020/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/8 days · 7 nights$/).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Past').length).toBeGreaterThan(0);
     expect(screen.getByText('Mint tea and spices.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'My Trips' })).toBeTruthy();
   });
 
-  it('marks a future trip as upcoming', async () => {
+  it('does not mark a future trip: upcoming is the default state', async () => {
     await renderRouter(routes, { initialUrl: '/trips/lisbon' });
     await screen.findByRole('header', { name: 'Spring in Lisbon' });
-    expect(screen.getAllByText('Upcoming').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Upcoming')).toBeNull();
   });
 
   it('shows a loading state first', async () => {
@@ -353,17 +353,15 @@ describe('details states', () => {
   it('without a description the owner sees a prompt with a link to edit', async () => {
     await renderRouter(routes, { initialUrl: '/trips/lisbon' });
     await screen.findByRole('header', { name: 'Spring in Lisbon' });
-    expect(screen.getByText('No description yet')).toBeTruthy();
     await fireEvent.press(screen.getByRole('link', { name: 'Add a description' }));
     expect(screen).toHavePathname('/trips/lisbon/edit');
   });
 
-  it('without a description a non-owner sees an empty state with nothing to edit', async () => {
+  it('without a description a non-owner sees nothing to read and nothing to edit', async () => {
     getMock.mockResolvedValue({ ...other, ownerId: 'someone-else' });
     await renderRouter(routes, { initialUrl: '/trips/lisbon' });
     await screen.findByRole('header', { name: 'Spring in Lisbon' });
-    expect(screen.getByText('About this trip')).toBeTruthy();
-    expect(screen.getByText('No description yet')).toBeTruthy();
+    expect(screen.queryByText('No description yet')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Add a description' })).toBeNull();
   });
 });
@@ -1065,8 +1063,9 @@ describe('trip status', () => {
     ];
     await renderRouter(routes, { initialUrl: '/' });
     const card = await screen.findByLabelText(/^Right now\./);
-    expect(card.props.accessibilityLabel).toMatch(/Active\.$/);
-    expect(screen.getByLabelText(/^Later on\./).props.accessibilityLabel).toMatch(/Upcoming\.$/);
+    expect(card.props.accessibilityLabel).toMatch(/Day 2 of 3\. Active now\.$/);
+    // Only a trip that is not the default is announced.
+    expect(screen.getByLabelText(/^Later on\./).props.accessibilityLabel).not.toMatch(/Upcoming/);
     await fireEvent.press(card);
     await screen.findByRole('header', { name: 'Right now' });
     expect(screen.getAllByText('Active').length).toBeGreaterThan(0);

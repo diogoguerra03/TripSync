@@ -11,6 +11,8 @@ import { partitionTrips } from './partitionTrips';
 import type { TripWithStatus } from './types';
 
 export type TripsResult = {
+  /** In progress today. */
+  active: TripWithStatus[];
   upcoming: TripWithStatus[];
   past: TripWithStatus[];
   isLoading: boolean;
@@ -76,6 +78,7 @@ export function useTrips(): TripsResult {
 
   return useMemo<TripsResult>(
     () => ({
+      active: partitioned?.active ?? [],
       upcoming: partitioned?.upcoming ?? [],
       past: partitioned?.past ?? [],
       isLoading: !isReady || isPending,

@@ -137,8 +137,8 @@ function OutsideTrip({ noun, range }: { noun: string; range: TripRange }) {
   useAnnounce(message);
   return (
     <View style={styles.outside}>
-      <Icon name="alert-circle-outline" size={18} color={colors.accentStrong} />
-      <Text variant="caption" color="accentStrong" style={styles.outsideText}>
+      <Icon name="alert-circle-outline" size={18} color={colors.warning} />
+      <Text variant="caption" color="warning" style={styles.outsideText}>
         {message}
       </Text>
     </View>

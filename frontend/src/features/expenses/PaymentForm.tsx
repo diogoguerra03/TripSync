@@ -86,7 +86,7 @@ export function leavePaymentDialog(tripId: string) {
 function Warning({ message }: { message: string }) {
   return (
     <View style={styles.warning} role="status">
-      <Icon name="alert-circle-outline" size={20} color={colors.accentStrong} />
+      <Icon name="alert-circle-outline" size={20} color={colors.warning} />
       <Text variant="label" style={styles.grow}>
         {message}
       </Text>
@@ -628,7 +628,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.accentStrong,
+    borderColor: colors.warningBorder,
   },
   preview: {
     gap: 2,

@@ -1,6 +1,8 @@
 import { ApiError } from '@/api/client';
 import { describeError, isUncertainOutcome } from '@/api/describeError';
 
+import { EMAIL_DELIVERY_AVAILABLE } from './delivery';
+
 /**
  * Every sentence of the collaboration screens that talks about invitations reaching people lives
  * here, so a test can check that none of them claims an email went out or that the invitee can see
@@ -8,10 +10,19 @@ import { describeError, isUncertainOutcome } from '@/api/describeError';
  * only recorded in TripSync; the invitee's own screens (inbox, accept, decline) are in
  * features/invitations and have their own guard test.
  */
-export const INVITE_CREATED_MESSAGE = 'Invitation created. Email delivery is not available yet.';
+/**
+ * An invitation (by email or by username) appears in the invitee's own TripSync inbox, "Pending
+ * invitations" on My Trips; nothing is emailed. An email invitation is only seen by an account
+ * whose verified email matches, so someone who has not registered yet sees it once they have an
+ * account with that email address: the copy says so rather than promising a notification.
+ */
+export const inviteCreatedMessage = (by: 'email' | 'username') =>
+  by === 'username'
+    ? 'Invitation created. The recipient can accept it from My Trips.'
+    : 'Invitation created. The recipient can accept it from My Trips once they sign in with this verified email address.';
 export const INVITE_RESEND_RECORDED_MESSAGE = 'Send recorded. Email delivery is not available yet.';
 export const INVITE_HELP_TEXT =
-  'The invitation is recorded in TripSync. Email delivery is not available yet, so the invitee will not be notified.';
+  "Invitations appear in the recipient's TripSync inbox once they sign in with that verified email address or username. Email notifications are not available yet.";
 
 /** Under the single invitee field: what to type, then the truth about notifications. */
 export const INVITEE_HINT = `Enter an email address or TripSync username. ${INVITE_HELP_TEXT}`;
@@ -210,7 +221,9 @@ export function describeInvitationError(
         // A username invitation cannot be resent, so nothing suggests it.
         return by === 'username'
           ? 'An invitation to that user is already pending.'
-          : 'An invitation to that email is already pending. You can resend it from the list.';
+          : EMAIL_DELIVERY_AVAILABLE
+            ? 'An invitation to that email is already pending. You can resend it from the list.'
+            : 'An invitation to that email is already pending.';
       case 'trip_full':
         return 'This trip has reached its member limit.';
       case 'invitation_not_pending':

@@ -11,3 +11,8 @@ export const INVITATION_STATUS_LABEL: Record<InvitationStatus, string> = {
   REVOKED: 'Revoked',
   EXPIRED: 'Expired',
 };
+
+/** Only a finished, happy ending is colored; every other status is a plain description. */
+export function invitationTone(status: InvitationStatus): 'success' | 'neutral' {
+  return status === 'ACCEPTED' ? 'success' : 'neutral';
+}

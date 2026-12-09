@@ -15,16 +15,19 @@ import { Text } from '@/components/Text';
 import { useRovingFocus } from '@/components/useRovingFocus';
 import { parseIsoParts } from '@/features/trips/dates';
 import { DatePickerPanel } from '@/features/trips/DateField';
-import { formatLongDate, formatShortDate, MONTH_NAMES } from '@/features/trips/format';
+import { formatLongDate, formatShortDate } from '@/features/trips/format';
 import { colors, MIN_TOUCH, radii, spacing, useLayout } from '@/theme';
 
-import { countLabel } from './labels';
+import { dayCountLabel } from './labels';
 
 type DayPickerProps = {
   /** Every day of the trip. */
   days: string[];
   selected: string;
+  /** Activities on the plan that day: those that are not cancelled. */
   countFor: (date: string) => number;
+  /** Cancelled ones, said apart so that a day of only those is not read as busy. */
+  cancelledFor?: (date: string) => number;
   onSelect: (date: string) => void;
   /** The element showing the selected day: the tabs' panel. */
   panelId: string;
@@ -67,11 +70,19 @@ export function scrollTarget(
 }
 
 /**
- * Moves between the days of a trip: the month of the selected day with a calendar button, and every
- * day in a strip that scrolls sideways. Scrolling chooses nothing; a press does. On wide screens
- * there are also arrows beside the calendar, which scroll the strip and leave the day alone.
+ * Moves between the days of a trip on one row: every day in a strip that scrolls sideways (each
+ * says its weekday, date and, in a corner, how many activities it has), then a calendar button.
+ * Scrolling chooses nothing; a press does. On wide screens arrows at both ends of the strip scroll
+ * it and leave the day alone.
  */
-export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPickerProps) {
+export function DayPicker({
+  days,
+  selected,
+  countFor,
+  cancelledFor,
+  onSelect,
+  panelId,
+}: DayPickerProps) {
   const { isWide } = useLayout();
   const [calendar, setCalendar] = useState(false);
   const [strip, setStrip] = useState(0);
@@ -88,7 +99,6 @@ export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPi
   const index = Math.max(days.indexOf(selected), 0);
   const min = parseIsoParts(days[0]);
   const max = parseIsoParts(days[days.length - 1]);
-  const month = parseIsoParts(selected);
 
   const at = useCallback(
     (x: number) => {
@@ -153,10 +163,7 @@ export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPi
 
   return (
     <View style={styles.picker}>
-      <View style={styles.header}>
-        <Text variant="heading" style={styles.month}>
-          {month ? `${MONTH_NAMES[month.m - 1]} ${month.y}` : ''}
-        </Text>
+      <View style={styles.row}>
         {isWide ? (
           <IconButton
             label="Earlier days"
@@ -166,6 +173,59 @@ export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPi
             onPress={() => page(-1)}
           />
         ) : null}
+        <ScrollView
+          ref={scroller}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={32}
+          onScroll={scrolled}
+          onLayout={measure}
+          style={styles.strip}
+        >
+          <View role="tablist" aria-label="Trip days" style={styles.days}>
+            {days.map((date, position) => {
+              const isSelected = date === selected;
+              const count = countFor(date);
+              const cancelled = cancelledFor?.(date) ?? 0;
+              const parts = parseIsoParts(date);
+              const [weekday, day, monthName] = (formatShortDate(date) ?? '').split(' ');
+              return (
+                <Pressable
+                  key={date}
+                  role="tab"
+                  accessibilityRole="tab"
+                  accessibilityLabel={`Day ${position + 1}, ${parts ? formatLongDate(parts) : date}, ${dayCountLabel(count, cancelled)}`}
+                  accessibilityState={{ selected: isSelected }}
+                  aria-selected={isSelected}
+                  id={dayTabId(panelId, date)}
+                  {...(isSelected ? { 'aria-controls': panelId } : {})}
+                  onPress={() => onSelect(date)}
+                  {...roving(date)}
+                  style={[styles.day, { width: item }, isSelected && styles.selected]}
+                >
+                  <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
+                    {weekday}
+                  </Text>
+                  <Text variant="label" color={isSelected ? 'onPrimary' : 'text'}>
+                    {`${day} ${monthName}`}
+                  </Text>
+                  {count > 0 ? (
+                    // How many are planned that day: a small count in the corner.
+                    <View style={[styles.count, isSelected && styles.countSelected]}>
+                      <Text
+                        variant="caption"
+                        color={isSelected ? 'primary' : 'onPrimarySoft'}
+                        style={styles.countText}
+                      >
+                        {String(count)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
         {isWide ? (
           <IconButton
             label="Later days"
@@ -200,66 +260,19 @@ export function DayPicker({ days, selected, countFor, onSelect, panelId }: DayPi
           onClose={closeCalendar}
         />
       ) : null}
-      <View style={styles.row}>
-        <ScrollView
-          ref={scroller}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          scrollEventThrottle={32}
-          onScroll={scrolled}
-          onLayout={measure}
-          style={styles.strip}
-        >
-          <View role="tablist" aria-label="Trip days" style={styles.days}>
-            {days.map((date, position) => {
-              const isSelected = date === selected;
-              const count = countFor(date);
-              const parts = parseIsoParts(date);
-              const [weekday, day, monthName] = (formatShortDate(date) ?? '').split(' ');
-              return (
-                <Pressable
-                  key={date}
-                  role="tab"
-                  accessibilityRole="tab"
-                  accessibilityLabel={`Day ${position + 1}, ${parts ? formatLongDate(parts) : date}, ${countLabel(count)}`}
-                  accessibilityState={{ selected: isSelected }}
-                  aria-selected={isSelected}
-                  id={dayTabId(panelId, date)}
-                  {...(isSelected ? { 'aria-controls': panelId } : {})}
-                  onPress={() => onSelect(date)}
-                  {...roving(date)}
-                  style={[styles.day, { width: item }, isSelected && styles.selected]}
-                >
-                  <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
-                    {weekday}
-                  </Text>
-                  <Text variant="label" color={isSelected ? 'onPrimary' : 'text'}>
-                    {`${day} ${monthName}`}
-                  </Text>
-                  <Text variant="caption" color={isSelected ? 'onPrimary' : 'muted'}>
-                    {count > 0 ? String(count) : '–'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </ScrollView>
-      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   picker: { gap: spacing.sm },
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  month: { flex: 1 },
-  row: { flexDirection: 'row' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   strip: { flex: 1, minWidth: 0 },
   // Room for the focus ring, which the scroller would clip.
   days: { flexDirection: 'row', gap: GAP, paddingVertical: 4 },
   day: {
     minHeight: MIN_TOUCH,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: colors.border,
@@ -268,4 +281,16 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   },
   selected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  count: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    minWidth: 18,
+    paddingHorizontal: 4,
+    borderRadius: radii.pill,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+  },
+  countSelected: { backgroundColor: colors.onPrimary },
+  countText: { fontSize: 11, lineHeight: 16, fontWeight: '600' },
 });

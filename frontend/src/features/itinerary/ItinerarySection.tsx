@@ -3,6 +3,7 @@ import {
   Fragment,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentRef,
@@ -14,7 +15,6 @@ import type { ActivityDto, ActivityStatus } from '@/api/activities';
 import { ApiError } from '@/api/client';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
-import { Card } from '@/components/Card';
 import { ChipGroup } from '@/components/ChipGroup';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
@@ -31,11 +31,19 @@ import { pairOf } from '@/features/planning/insightText';
 import { useInsights } from '@/features/planning/useInsights';
 import { formatIsoParts, parseIsoParts, todayParts } from '@/features/trips/dates';
 import { formatShortDate } from '@/features/trips/format';
-import { spacing, useLayout } from '@/theme';
+import { colors, spacing, useLayout, WORKSPACE_MAX_WIDTH } from '@/theme';
 
 import { ActivityCard, type ActivityMenu } from './ActivityCard';
 import { DayPicker, dayTabId } from './DayPicker';
-import { countOf, dayOf, groupActivities, manualGroup, tripDays } from './grouping';
+import {
+  activeOf,
+  cancelledOf,
+  countOf,
+  dayOf,
+  groupActivities,
+  manualGroup,
+  tripDays,
+} from './grouping';
 import {
   editActivityHref,
   isTripPath,
@@ -45,7 +53,7 @@ import {
   type ItineraryView,
 } from './hrefs';
 import { ItineraryMap } from './ItineraryMap';
-import { countLabel } from './labels';
+import { dayCountLabel } from './labels';
 import {
   ALREADY_DELETED_MESSAGE,
   CHANGED_WHILE_CHOOSING_MESSAGE,
@@ -95,6 +103,24 @@ const sticky = (windowHeight: number) =>
  * section tabs), and the controls of its panel above and below it.
  */
 const SPLIT_MAP_CHROME = 320;
+/**
+ * On its own (phones, narrow windows): the page above the map (the trip's title, the toolbar and
+ * the days) and the scope switch and notes of its panel.
+ */
+const NARROW_MAP_CHROME = 300;
+/** The widest a classic scrollbar usually is: kept out of the width guessed before measuring. */
+const SCROLLBAR_ALLOWANCE = 17;
+/** The section width from which the view switch, the insights and the count share one row. */
+const ONE_ROW_TOOLBAR = 600;
+
+/** Web: the toolbar stays at the top of the page while the map alone scrolls under it. */
+const stickyBar = {
+  position: 'sticky',
+  top: 0,
+  zIndex: 2,
+  backgroundColor: colors.background,
+  paddingVertical: spacing.xs,
+} as unknown as ViewStyle;
 
 type ItinerarySectionProps = {
   tripId: string;
@@ -105,10 +131,11 @@ type ItinerarySectionProps = {
   /** The trip itself is busy (being deleted or left). */
   disabled: boolean;
   /**
-   * The space between the section and the page's row of section tabs above it. With it, a wide
-   * section puts its toolbar at the right end of that row; without, the toolbar has its own row.
+   * Whether the map alone is on screen (a phone or a narrow window, in the map view, once the
+   * itinerary has loaded): the page then hides what would float over it. Never while loading or
+   * after an error, when the List switch is not there to lead back.
    */
-  toolbarGap?: number;
+  onMapOnly?: (mapOnly: boolean) => void;
 };
 
 type Notice = { user: string | null; tone: 'error' | 'info'; message: string };
@@ -128,7 +155,7 @@ export function ItinerarySection({
   endDate,
   active,
   disabled,
-  toolbarGap,
+  onMapOnly,
 }: ItinerarySectionProps) {
   const userId = useAuth().user?.id ?? null;
   const toast = useToast();
@@ -172,15 +199,30 @@ export function ItinerarySection({
   const selected =
     asked && days.includes(asked) ? asked : days.includes(today) ? today : (days[0] ?? null);
 
-  const { windowHeight } = useLayout();
+  const { windowHeight, windowWidth, isReady, isWide, padding } = useLayout();
   const navigation = useNavigation<{ replaceParams: (params: Record<string, string>) => void }>();
   const owner = `${userId}:${tripId}`;
-  /** The section's own width: decides between side by side and one at a time. */
-  const [width, setWidth] = useState(0);
+  /**
+   * The section's own width: decides between side by side and one at a time. Until it is measured,
+   * what the window leaves of the page column, so that the first drawing is already in the right
+   * layout and nothing moves when the measure comes (the measure is still what counts).
+   */
+  const [measured, setWidth] = useState(0);
+  const width = measured > 0 ? measured : isReady ? estimateWidth(windowWidth, padding, isWide) : 0;
   const split = mapSupported && width >= SPLIT_MIN_WIDTH;
   const narrow = mapSupported && width > 0 && !split;
   const view = parseView(params.view);
   const mapOnly = narrow && view === 'map';
+  const showsMapOnly =
+    mapOnly && Boolean(result.activities) && !result.failed && !result.unavailable;
+  const reportMapOnly = useRef(onMapOnly);
+  useEffect(() => {
+    reportMapOnly.current = onMapOnly;
+  });
+  useEffect(() => {
+    reportMapOnly.current?.(showsMapOnly);
+  }, [showsMapOnly]);
+  useEffect(() => () => reportMapOnly.current?.(false), []);
   const mapShown = split || mapOnly;
   // Made when first shown, then kept (hidden): its camera survives a look at the list.
   const [mapMade, setMapMade] = useState<string | null>(null);
@@ -200,8 +242,31 @@ export function ItinerarySection({
     (viewSwitch.current as unknown as Element | null)?.scrollIntoView?.({ block: 'start' });
   }, [mapChosen]);
 
+  /**
+   * Web: where the page was scrolled when the map took the place of the list, so that coming back
+   * to the list (its switch, Back) finds it where it was left. The map view is shorter: without
+   * this the browser would clamp the page to its top.
+   */
+  const listScroll = useRef<{ node: Element; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const saved = listScroll.current;
+    if (mapOnly || !saved) return;
+    listScroll.current = null;
+    saved.node.scrollTop = saved.top;
+    // Again once the page has its full height back (the room of the bar that returns with the list).
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        saved.node.scrollTop = saved.top;
+      });
+    }
+  }, [mapOnly]);
+
   /** Changes the address in place, like choosing a day: Back still leaves the trip. */
   function showView(next: ItineraryView) {
+    if (next === 'map' && !mapOnly && Platform.OS === 'web') {
+      const node = scrollParent(viewSwitch.current as unknown as Element | null);
+      if (node) listScroll.current = { node, top: node.scrollTop };
+    }
     navigation.replaceParams({
       id: tripId,
       section: 'itinerary',
@@ -489,28 +554,44 @@ export function ItinerarySection({
     router.push(editActivityHref(tripId, activityId, selected, view));
   const add = (date: string | null) => router.push(newActivityHref(tripId, date, selected, view));
 
+  /** The section's own box, measured in every state: loading too, so the layout is known early. */
+  const measuredBox = (children: ReactNode) => (
+    <View
+      testID="itinerary-workspace"
+      style={styles.section}
+      // A hidden section measures 0: that says nothing about the room there will be.
+      onLayout={(e) => {
+        const next = e.nativeEvent.layout.width;
+        if (next > 0) setWidth(next);
+      }}
+    >
+      {children}
+    </View>
+  );
+
   if (result.unavailable) {
-    return (
+    return measuredBox(
       <EmptyState
         loading
         title="Checking your access to this trip"
         action={<Button label="Try again" variant="secondary" onPress={result.refetch} />}
-      />
+      />,
     );
   }
   if (result.failed) {
-    return (
+    return measuredBox(
       <LoadError
         title="Could not load the itinerary"
         description="Check your connection and try again."
         onRetry={result.refetch}
-      />
+      />,
     );
   }
-  if (!result.activities) return <EmptyState loading title="Loading itinerary" />;
+  if (!result.activities) return measuredBox(<EmptyState loading title="Loading itinerary" />);
 
   const outsideCount = itinerary.outside.reduce((sum, d) => sum + countOf(d), 0);
 
+  const crossesYears = startDate.slice(0, 4) !== endDate.slice(0, 4);
   const firstDay = parseIsoParts(startDate);
   const lastDay = parseIsoParts(endDate);
   /** Manual order for one activity: nothing at the end of its group, or while one of it saves. */
@@ -552,6 +633,8 @@ export function ItinerarySection({
       onDelete={(a) => void remove(a)}
       onRemovedWithFocus={keepFocus}
       onShowOnMap={mapSupported && width > 0 && isDrawable(activity) ? showOnMap : undefined}
+      // Beside the map the card itself selects its marker; elsewhere a small button does.
+      selectsOnMap={split}
       marker={map.content.entries.find((e) => e.activityId === activity.id)?.number ?? null}
       // A card shows a selection only beside the map.
       selected={split ? map.selected?.activityId === activity.id : undefined}
@@ -611,7 +694,8 @@ export function ItinerarySection({
         panelId={dayPanel}
         days={days}
         selected={selected}
-        countFor={(date) => countOf(dayOf(itinerary, date))}
+        countFor={(date) => activeOf(dayOf(itinerary, date))}
+        cancelledFor={(date) => cancelledOf(dayOf(itinerary, date))}
         onSelect={(date) => router.setParams({ day: date })}
       />
     ) : null;
@@ -623,8 +707,8 @@ export function ItinerarySection({
       }
     : null;
   /** A section's title and count, with its one action beside it (below it when too narrow). */
-  const heading = (title: string, count: number, action?: ReactNode) => (
-    <SectionHeader title={title} detail={countLabel(count)} action={action} />
+  const heading = (title: string, count: number, action?: ReactNode, cancelled = 0) => (
+    <SectionHeader title={title} detail={dayCountLabel(count, cancelled)} action={action} />
   );
 
   // What a travel row on screen already warns about is not said again among the insights.
@@ -640,122 +724,146 @@ export function ItinerarySection({
 
   const pinned = result.activities.flatMap((a) => (a.place ? [a.place.attribution] : []));
 
-  return (
-    <View
-      testID="itinerary-workspace"
-      style={styles.section}
-      // A hidden section measures 0: that says nothing about the room there will be.
-      onLayout={(e) => {
-        const measured = e.nativeEvent.layout.width;
-        if (measured > 0) setWidth(measured);
+  const viewSwitchControl = narrow ? (
+    <ChipGroup
+      label="Itinerary view"
+      kind="segmented"
+      value={view}
+      onChange={(next) => {
+        showView(next);
+        if (next === 'map') setMapChosen((n) => n + 1);
       }}
-    >
-      {/* One row for what is about the whole itinerary. Wide, it sits beside the section tabs. */}
-      <View
-        ref={viewSwitch}
-        style={[
-          styles.toolbar,
-          split && toolbarGap !== undefined
-            ? [styles.toolbarLifted, { marginBottom: toolbarGap }]
-            : null,
-        ]}
+      options={[
+        { value: 'list', label: 'List' },
+        { value: 'map', label: 'Map' },
+      ]}
+    />
+  ) : null;
+  // The whole trip's count, said as such: the day's own count is under the day's heading.
+  const tripActive = result.activities.filter((a) => a.status !== 'CANCELLED').length;
+  const tripCancelled = result.activities.length - tripActive;
+  // Phones: the switch and the count on one row, the insights on the next. Wider: one row.
+  const twoRows = width > 0 && width < ONE_ROW_TOOLBAR;
+  const tripStatus = (
+    // Beside the insights it takes only its own width: the summary gets the rest of the row.
+    <View style={[styles.status, !twoRows && styles.statusBeside]}>
+      <Text
+        variant="caption"
+        color="muted"
+        style={styles.count}
+        accessibilityLabel={`${dayCountLabel(tripActive, tripCancelled)} in this trip`}
       >
-        {narrow ? (
-          <ChipGroup
-            label="Itinerary view"
-            kind="segmented"
-            value={view}
-            onChange={(next) => {
-              showView(next);
-              if (next === 'map') setMapChosen((n) => n + 1);
-            }}
-            options={[
-              { value: 'list', label: 'List' },
-              { value: 'map', label: 'Map' },
-            ]}
-          />
-        ) : null}
-        <View style={[styles.status, !split && !narrow && styles.statusAlone]}>
-          <Text variant={split || narrow ? 'caption' : 'body'} color="muted">
-            {countLabel(result.activities.length)}
-            {split || narrow ? '' : ' in this trip'}
-          </Text>
-          <IconButton
-            ref={reloadButton}
-            icon="refresh"
-            label="Reload itinerary"
-            onPress={() => {
-              setNotice(null);
-              result.refetch();
-            }}
-            loading={result.isRefreshing}
-          />
+        {/* Phones: two short lines rather than one broken in the middle of "1 cancelled". */}
+        {`${tripActive} in trip${tripCancelled > 0 ? `${twoRows ? '\n' : ' · '}${tripCancelled} cancelled` : ''}`}
+      </Text>
+      <IconButton
+        ref={reloadButton}
+        icon="refresh"
+        label="Reload itinerary"
+        onPress={() => {
+          setNotice(null);
+          result.refetch();
+        }}
+        loading={result.isRefreshing}
+      />
+    </View>
+  );
+  /**
+   * What is about the whole itinerary: the view, the insights, the trip's count and reload. With
+   * the map alone on a phone it stays at the top of the screen (web), so List is always in reach.
+   */
+  const toolbar = (
+    <View
+      ref={viewSwitch}
+      style={[styles.toolbarBlock, mapOnly && Platform.OS === 'web' ? stickyBar : null]}
+    >
+      {twoRows ? (
+        <View style={styles.toolbar}>
+          {viewSwitchControl}
+          {tripStatus}
         </View>
-      </View>
-      {result.refreshFailed ? (
-        <Banner
-          tone="error"
-          message="Showing the saved itinerary. We couldn't refresh it."
-          action={
-            <Button
-              label="Try again"
-              variant="secondary"
-              onPress={() => {
-                // This banner goes as the read starts: the focus moves to the button that stays.
-                keepFocus();
-                setNotice(null);
-                result.refetch();
-              }}
-            />
-          }
-        />
       ) : null}
-      {notice && notice.user === userId ? (
-        <Banner tone={notice.tone} message={notice.message} />
-      ) : null}
+      <InsightsPanel
+        // Closed again for another account or trip.
+        key={owner}
+        tripId={tripId}
+        result={insights}
+        activities={result.activities}
+        selected={selected}
+        days={days}
+        shownOverlaps={shownOverlaps}
+        active={active}
+        onOpenActivity={edit}
+        onSelectDay={(date) => router.setParams({ day: date })}
+        leading={twoRows ? undefined : viewSwitchControl}
+        trailing={twoRows ? undefined : tripStatus}
+        hidden={mapOnly}
+      />
+    </View>
+  );
 
+  return measuredBox(
+    <>
+      {/* Not beside the map: above everything, where it can stay in view with the map alone. */}
+      {split ? null : toolbar}
       {/* One tree for every layout: only the styles change, so the map is never made again. */}
       <View style={split ? styles.split : styles.stack}>
-        {/* The days head the list: beside the map this lets it start at the top. */}
+        {/* The toolbar and the days head the list: beside the map this lets it start at the top. */}
         <View style={[styles.stack, split && styles.listColumn]}>
+          {split ? toolbar : null}
+          {result.refreshFailed ? (
+            <Banner
+              tone="error"
+              message="Showing the saved itinerary. We couldn't refresh it."
+              action={
+                <Button
+                  label="Try again"
+                  variant="secondary"
+                  onPress={() => {
+                    // This banner goes as the read starts: the focus moves to the button that stays.
+                    keepFocus();
+                    setNotice(null);
+                    result.refetch();
+                  }}
+                />
+              }
+            />
+          ) : null}
+          {notice && notice.user === userId ? (
+            <Banner tone={notice.tone} message={notice.message} />
+          ) : null}
           {dayPicker}
           <View style={mapOnly ? styles.hidden : styles.stack}>
-            <InsightsPanel
-              // Closed again for another account or trip.
-              key={owner}
-              tripId={tripId}
-              result={insights}
-              activities={result.activities}
-              selected={selected}
-              days={days}
-              shownOverlaps={shownOverlaps}
-              active={active}
-              onOpenActivity={edit}
-              onSelectDay={(date) => router.setParams({ day: date })}
-            />
             {day && selected ? (
-              <Card
-                padding="dense"
-                style={styles.panel}
+              <View
+                style={styles.group}
                 // With only the map on screen, the map is what the day's tab shows.
                 {...(mapOnly ? null : panelProps)}
               >
                 {heading(
-                  `Day ${days.indexOf(selected) + 1} · ${formatShortDate(selected) ?? selected}`,
-                  countOf(day),
+                  `Day ${days.indexOf(selected) + 1} · ${formatShortDate(selected) ?? selected}${
+                    // The strip has no month row: a trip across two years says which one.
+                    crossesYears ? ` ${selected.slice(0, 4)}` : ''
+                  }`,
+                  activeOf(day),
                   <Button
                     label="Add activity"
                     accessibilityLabel="Add activity to this day"
                     onPress={() => add(selected)}
                     disabled={disabled}
                   />,
+                  cancelledOf(day),
                 )}
                 {countOf(day) === 0 ? (
                   <EmptyState compact title="Nothing planned for this day yet." />
+                ) : activeOf(day) === 0 ? (
+                  // Not empty: the cancelled ones stay below, dimmed, with their history.
+                  <EmptyState compact title="Everything planned for this day was cancelled." />
                 ) : null}
                 {stops.length > 1 ? (
                   <RouteBar key={selected} routes={routes} disabled={disabled} />
-                ) : countOf(day) > 0 ? (
+                ) : stops.length === 1 ? (
+                  // Only said where a second activity would make routes possible.
                   <Text variant="caption" color="muted">
                     Routes need two activities on this day that are not cancelled.
                   </Text>
@@ -781,10 +889,10 @@ export function ItinerarySection({
                   </>
                 ) : null}
                 {stops.length > 1 ? <RouteCredits routes={routes} /> : null}
-              </Card>
+              </View>
             ) : null}
 
-            <Card padding="dense" style={styles.panel}>
+            <View style={[styles.group, styles.divided]}>
               {heading(
                 'Unscheduled',
                 itinerary.unscheduled.length,
@@ -801,10 +909,10 @@ export function ItinerarySection({
               ) : (
                 list('Unscheduled activities', itinerary.unscheduled)
               )}
-            </Card>
+            </View>
 
             {outsideCount > 0 ? (
-              <Card padding="dense" style={styles.panel}>
+              <View style={[styles.group, styles.divided]}>
                 {heading('Outside trip dates', outsideCount)}
                 <Text color="muted">
                   The trip dates changed. Use Move to day to bring these back into the trip.
@@ -814,7 +922,7 @@ export function ItinerarySection({
                   itinerary.outside.flatMap((d) => [...d.timed, ...d.untimed]),
                   true,
                 )}
-              </Card>
+              </View>
             ) : null}
           </View>
         </View>
@@ -832,12 +940,12 @@ export function ItinerarySection({
               activities={result.activities}
               day={selected}
               visible={onTrip && inSection && mapShown}
-              // What is left of the window under the controls above the map and, on a phone, over the tab
-              // bar below it: the map credits must not end up behind that.
+              // What is left of the window under the controls above the map and, on a phone, over
+              // the page's bottom edge: the map credits must not end up behind anything.
               height={
                 split
                   ? clamp(windowHeight - SPLIT_MAP_CHROME, 360, 960)
-                  : clamp(windowHeight - 370, 280, 520)
+                  : clamp(windowHeight - NARROW_MAP_CHROME, 280, 760)
               }
               summary={!split}
               onPicked={picked}
@@ -853,31 +961,67 @@ export function ItinerarySection({
       {pinned.length > 0 ? (
         <PlaceAttribution label="Location data:" credits={savedCredits(pinned)} />
       ) : null}
-    </View>
+    </>,
   );
+}
+
+/** Web: the element that scrolls the page around `node` (the screen's scroll view, or the page). */
+function scrollParent(node: Element | null): Element | null {
+  if (typeof document === 'undefined') return null;
+  for (let at = node?.parentElement ?? null; at && at !== document.body; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && at.scrollHeight > at.clientHeight) {
+      return at;
+    }
+  }
+  return document.scrollingElement;
+}
+
+/** The section's width as the window leaves it, before it is measured. */
+function estimateWidth(windowWidth: number, padding: number, isWide: boolean) {
+  // Wide web pages keep room for a scrollbar (`stableScrollbar`): never guess wider than it is.
+  const scrollbar = Platform.OS === 'web' && isWide ? SCROLLBAR_ALLOWANCE : 0;
+  return Math.max(0, Math.min(windowWidth - 2 * padding - scrollbar, WORKSPACE_MAX_WIDTH));
 }
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
+  toolbarBlock: { gap: spacing.xs },
   toolbar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     columnGap: spacing.sm,
+    // The buttons are touch targets: the row takes no more room than they do.
+    marginVertical: -spacing.xs,
   },
-  // Out of the flow, so it moves nothing, and standing on the section's top edge: whatever the
-  // height of the row above, the two end on the same line.
-  toolbarLifted: { position: 'absolute', right: 0, bottom: '100%' },
-  status: { flexDirection: 'row', alignItems: 'center', marginLeft: 'auto', gap: spacing.xs },
-  statusAlone: { flex: 1, justifyContent: 'space-between', gap: spacing.md },
-  stack: { gap: spacing.lg },
+  // Takes what the switch leaves (basis 0: it never wraps to a row of its own); on phones its count
+  // is two short lines when some are cancelled.
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    gap: spacing.xs,
+  },
+  count: { flexShrink: 1, textAlign: 'right' },
+  statusBeside: { flexGrow: 0, flexBasis: 'auto', flexShrink: 0 },
+  stack: { gap: spacing.md },
   split: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg },
   // About 40% and 60%. The cards stop widening on large screens: the rest is the map's.
   listColumn: { flexBasis: '40%', flexGrow: 0, flexShrink: 0, minWidth: 360, maxWidth: 600 },
   mapColumn: { flex: 1, minWidth: 0, alignSelf: 'flex-start' },
   hidden: { display: 'none' },
-  panel: { gap: spacing.md },
+  // A part of the list (the day, Unscheduled): a heading and its activities, with no box around.
+  group: { gap: spacing.sm },
+  divided: {
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   list: { gap: spacing.sm },
   // The heading of the activities that can be reordered, with what reorders them.
   groupHead: {

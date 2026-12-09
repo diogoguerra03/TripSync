@@ -5,7 +5,7 @@ import {
   describeInvitationError,
   describeWriteError,
   formatWait,
-  INVITE_CREATED_MESSAGE,
+  inviteCreatedMessage,
   INVITE_HELP_TEXT,
   INVITE_RESEND_RECORDED_MESSAGE,
   INVITE_UNCERTAIN_MESSAGE,
@@ -29,12 +29,8 @@ const http = (status: number, code?: string, retryAfterSeconds?: number) =>
 describe('describeInvitationError', () => {
   it.each([
     [409, 'already_member', 'create', 'That person is already a member of this trip.'],
-    [
-      409,
-      'already_pending',
-      'create',
-      'An invitation to that email is already pending. You can resend it from the list.',
-    ],
+    // Resend is hidden while no email can be delivered, so nothing points to it.
+    [409, 'already_pending', 'create', 'An invitation to that email is already pending.'],
     [409, 'trip_full', 'create', 'This trip has reached its member limit.'],
     [409, 'invitation_not_pending', 'revoke', INVITATION_NOT_PENDING_MESSAGE],
     [409, 'invitation_not_pending', 'resend', 'That invitation can no longer be changed.'],
@@ -210,6 +206,11 @@ describe('no false claim of email delivery', () => {
     /will not be notified/gi,
     /email delivery is not available yet/gi,
     /could not reach the server/gi,
+    // Verified: every pending invitation (email or username) is listed in the invitee's own
+    // TripSync inbox ("Pending invitations" on My Trips); no email or push is sent.
+    /appear in the recipient's tripsync inbox/gi,
+    /the recipient can accept it from my trips/gi,
+    /email notifications are not available yet/gi,
   ];
   const violates = (text: string) => claim.test(ALLOWED.reduce((t, a) => t.replace(a, ''), text));
 
@@ -248,6 +249,10 @@ describe('no false claim of email delivery', () => {
     memberActionsLabel: () => [messages.memberActionsLabel('Bo')],
     resendLabel: () => [messages.resendLabel(EMAIL)],
     revokeLabel: () => [messages.revokeLabel(EMAIL)],
+    inviteCreatedMessage: () => [
+      messages.inviteCreatedMessage('email'),
+      messages.inviteCreatedMessage('username'),
+    ],
     formatWait: () => [1, 42, 90, 1500, 7300].map(messages.formatWait),
     describeInvitationError: () =>
       STATUSES.flatMap((st) =>
@@ -307,13 +312,20 @@ describe('no false claim of email delivery', () => {
     expect(functions.sort()).toEqual([...Object.keys(SAMPLES), ...NOT_TEXT].sort());
   });
 
-  it('success messages and help text say delivery is not available', () => {
-    expect(INVITE_CREATED_MESSAGE).toBe('Invitation created. Email delivery is not available yet.');
+  it('success messages and help text say where the invitation appears and that no email is sent', () => {
+    expect(inviteCreatedMessage('username')).toBe(
+      'Invitation created. The recipient can accept it from My Trips.',
+    );
+    // An email invitation is only seen by an account with that verified email: someone who has not
+    // registered yet cannot accept it from My Trips until they have one.
+    expect(inviteCreatedMessage('email')).toBe(
+      'Invitation created. The recipient can accept it from My Trips once they sign in with this verified email address.',
+    );
     expect(INVITE_RESEND_RECORDED_MESSAGE).toBe(
       'Send recorded. Email delivery is not available yet.',
     );
     expect(INVITE_HELP_TEXT).toBe(
-      'The invitation is recorded in TripSync. Email delivery is not available yet, so the invitee will not be notified.',
+      "Invitations appear in the recipient's TripSync inbox once they sign in with that verified email address or username. Email notifications are not available yet.",
     );
     expect(messages.RESEND_FAILED_TITLE).toBe('Send not recorded');
   });

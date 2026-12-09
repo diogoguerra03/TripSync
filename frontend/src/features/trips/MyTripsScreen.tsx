@@ -10,10 +10,11 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { Screen } from '@/components/Screen';
-import { PendingInvitations } from '@/features/invitations/PendingInvitations';
+import { PendingInvitationsView } from '@/features/invitations/PendingInvitations';
+import { useMyInvitations } from '@/features/invitations/useMyInvitations';
 import { colors, spacing } from '@/theme';
 
-import { TripGrid } from './TripGrid';
+import { TripGrid, unmeasured } from './TripGrid';
 import type { TripWithStatus } from './types';
 import { useTrips, type TripsResult } from './useTrips';
 
@@ -25,20 +26,29 @@ const openNewTrip = () => router.push('/trips/new');
  * refetch, would be confusing, and it would announce something that is no longer news.
  */
 export const CREATED_NOTICE_WAIT_MS = 10_000;
+/**
+ * With no trips, the longest "No trips yet" waits for the invitations still being read: shown
+ * together, the invitations above never push the empty state down (a layout shift). Trips that
+ * exist are never held back.
+ */
+export const EMPTY_WAITS_FOR_INBOX_MS = 1500;
 
-function Section({
-  title,
-  trips,
-  emptyText,
-}: {
-  title: string;
-  trips: TripWithStatus[];
-  emptyText: string;
-}) {
+/** One group of trips under its heading. A group with no trips is not drawn at all. */
+function Section({ title, trips }: { title: string; trips: TripWithStatus[] }) {
+  return trips.length === 0 ? null : <Group title={title} trips={trips} />;
+}
+
+/**
+ * Its own component, so a group that empties and fills again starts unmeasured again: the heading
+ * waits for the grid, because until the grid knows its width its cards are stacked in one column,
+ * and a heading drawn below them would jump up when they settle into rows.
+ */
+function Group({ title, trips }: { title: string; trips: TripWithStatus[] }) {
+  const [measured, setMeasured] = useState(false);
   return (
-    <View style={styles.section}>
+    <View style={[styles.section, !measured && unmeasured]}>
       <SectionHeader title={title} />
-      {trips.length === 0 ? <EmptyState compact title={emptyText} /> : <TripGrid trips={trips} />}
+      <TripGrid trips={trips} onMeasured={() => setMeasured(true)} />
     </View>
   );
 }
@@ -48,6 +58,7 @@ function Section({
  * empty and loaded states can each be rendered without a data source.
  */
 export function MyTripsView({
+  active,
   upcoming,
   past,
   isLoading,
@@ -56,14 +67,24 @@ export function MyTripsView({
   refreshFailed,
   refetch,
   inbox,
+  inboxLoading = false,
 }: TripsResult & {
   /** The pending-invitations card: independent of the trips below (it never hides them). */
   inbox?: ReactNode;
+  /** The invitations are being read for the first time. */
+  inboxLoading?: boolean;
 }) {
-  const hasTrips = upcoming.length + past.length > 0;
+  const hasTrips = active.length + upcoming.length + past.length > 0;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!inboxLoading) return;
+    const timer = setTimeout(() => setWaited(true), EMPTY_WAITS_FOR_INBOX_MS);
+    return () => clearTimeout(timer);
+  }, [inboxLoading]);
+  const holding = inboxLoading && !waited && !isLoading && !error && !hasTrips;
 
   let content;
-  if (isLoading) {
+  if (isLoading || holding) {
     content = <EmptyState loading title="Loading your trips" />;
   } else if (error) {
     content = (
@@ -85,12 +106,9 @@ export function MyTripsView({
   } else {
     content = (
       <>
-        <Section
-          title="Upcoming"
-          trips={upcoming}
-          emptyText="No upcoming trips. Time to plan one!"
-        />
-        <Section title="Past" trips={past} emptyText="Your past trips will show up here." />
+        <Section title="Active now" trips={active} />
+        <Section title="Upcoming" trips={upcoming} />
+        <Section title="Past trips" trips={past} />
       </>
     );
   }
@@ -182,7 +200,7 @@ export function MyTripsScreen() {
   );
 
   const createdTrip = createdId
-    ? [...trips.upcoming, ...trips.past].find((trip) => trip.id === createdId)
+    ? [...trips.active, ...trips.upcoming, ...trips.past].find((trip) => trip.id === createdId)
     : undefined;
   const createdName = createdTrip?.name;
 
@@ -193,7 +211,14 @@ export function MyTripsScreen() {
     setCreatedId(null);
   }, [createdId, createdName, toast]);
 
-  return <MyTripsView {...trips} inbox={<PendingInvitations />} />;
+  const inbox = useMyInvitations();
+  return (
+    <MyTripsView
+      {...trips}
+      inbox={<PendingInvitationsView {...inbox} />}
+      inboxLoading={inbox.isLoading}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

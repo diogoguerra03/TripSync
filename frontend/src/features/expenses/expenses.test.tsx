@@ -42,6 +42,7 @@ import { financeKeys, readPending } from './financeCache';
 import { markerStorage } from './markerStorage';
 import { checkExpected, creationLedger } from './testServer';
 import { ANA, BRUNO, CARLA, expense, person, settlement, summaryOf } from './testFixtures';
+import { currentSection, openSection } from '@/features/trips/sectionNav.testkit';
 
 let mockUserId = 'user-1';
 const mockListeners = new Set<() => void>();
@@ -295,7 +296,7 @@ describe('the section', () => {
   it('is a trip section of its own, with the figures in words and the list by date', async () => {
     await open();
 
-    expect(screen.getByRole('tab', { name: 'Expenses', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Expenses');
     expect(screen.getByRole('header', { name: 'Trip expenses' })).toBeTruthy();
     expect(screen.getByText('You’re owed €60.00')).toBeTruthy();
     expect(screen.getByText('€30.00')).toBeTruthy();
@@ -336,8 +337,8 @@ describe('the section', () => {
     expect(query(/Settle up|^Pay/)).toBeNull();
     expect(screen.getByText('No payments recorded yet.')).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
-    await fireEvent.press(screen.getByRole('tab', { name: 'Expenses' }));
+    await openSection('Overview');
+    await openSection('Expenses');
     expect(screen).toHavePathnameWithParams('/trips/t1?section=expenses&tab=balances');
     expect(router.canGoBack()).toBe(false);
   });
@@ -345,6 +346,69 @@ describe('the section', () => {
   it('opens straight on the balances from the address', async () => {
     await open(`${SECTION}&tab=balances`);
     expect(screen.getByRole('radio', { name: 'Balances', checked: true })).toBeTruthy();
+  });
+
+  describe("a trip of only the viewer's own money", () => {
+    const own = () => [
+      expense({ amountMinor: 9000, shares: [{ participantId: ANA, amountMinor: 9000 }] }),
+    ];
+
+    it('shows the total once, without the balance, paid, share or the Balances tab', async () => {
+      people = [person(ANA, 'user-1', 'Ana')];
+      server = own();
+      await open();
+      expect(screen.getAllByText('€90.00').length).toBeGreaterThan(0);
+      expect(screen.getByText('Total spent')).toBeTruthy();
+      expect(screen.getByText('1 expense')).toBeTruthy();
+      expect(screen.queryByText('You paid')).toBeNull();
+      expect(screen.queryByText('Your share')).toBeNull();
+      expect(screen.queryByText(/settled up/)).toBeNull();
+      // The row says only what and how much: the payer and the share would repeat the amount.
+      expect(screen.queryByText(/^Paid by/)).toBeNull();
+      expect(screen.queryByText(/^Your share/)).toBeNull();
+      expect(button(/^[^,]+, €90\.00$/)).toBeTruthy();
+      expect(query(/Paid by|Your share/)).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'Balances' })).toBeNull();
+      expect(screen.getByRole('radio', { name: 'Statistics' })).toBeTruthy();
+    });
+
+    it('still opens the full balances from the address, never redirecting or dropping them', async () => {
+      people = [person(ANA, 'user-1', 'Ana')];
+      server = own();
+      await open(`${SECTION}&tab=balances`);
+      expect(screen.getByRole('radio', { name: 'Balances', checked: true })).toBeTruthy();
+      expect(screen.getByText('You paid')).toBeTruthy();
+      expect(screen.getByText('Your share')).toBeTruthy();
+      expect(screen).toHavePathnameWithParams('/trips/t1?section=expenses&tab=balances');
+    });
+
+    it('keeps the full view for the visit once the balances were opened', async () => {
+      people = [person(ANA, 'user-1', 'Ana')];
+      server = own();
+      await open(`${SECTION}&tab=balances`);
+      await fireEvent.press(screen.getByRole('radio', { name: 'Expenses' }));
+      expect(screen.getByText('You paid')).toBeTruthy();
+      expect(screen.getByRole('radio', { name: 'Balances' })).toBeTruthy();
+    });
+
+    it('keeps the full view when a former member still holds a share', async () => {
+      people = [
+        person(ANA, 'user-1', 'Ana'),
+        person(BRUNO, 'user-2', 'Bruno', { currentMember: false }),
+      ];
+      server = [
+        expense({
+          amountMinor: 9000,
+          shares: [
+            { participantId: ANA, amountMinor: 4500 },
+            { participantId: BRUNO, amountMinor: 4500 },
+          ],
+        }),
+      ];
+      await open();
+      expect(screen.getByText('You paid')).toBeTruthy();
+      expect(screen.getByRole('radio', { name: 'Balances' })).toBeTruthy();
+    });
   });
 
   it('explains an empty trip, and keeps the rest of the trip usable when money is unreadable', async () => {
@@ -356,7 +420,7 @@ describe('the section', () => {
     financeMock.mockRejectedValue(new ApiError('invalid_response', 0, 'x'));
     await open();
     expect(await screen.findByText('Could not load the expenses')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     expect(screen.getByLabelText('Trip summary')).toBeTruthy();
   });
 
@@ -1545,8 +1609,8 @@ describe('the statistics', () => {
     await open();
     await fireEvent.press(screen.getByRole('radio', { name: 'Statistics' }));
     expect(screen).toHavePathnameWithParams('/trips/t1?section=expenses&tab=statistics');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
-    await fireEvent.press(screen.getByRole('tab', { name: 'Expenses' }));
+    await openSection('Overview');
+    await openSection('Expenses');
     expect(screen).toHavePathnameWithParams('/trips/t1?section=expenses&tab=statistics');
     expect(router.canGoBack()).toBe(false);
 

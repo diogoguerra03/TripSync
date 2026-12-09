@@ -769,7 +769,7 @@ export function ActivityForm({
               <PlaceAttribution credits={savedCredits([place.attribution])} />
             </View>
           ) : values.pin ? (
-            <Text variant="caption" color="accentStrong" role="status">
+            <Text variant="caption" color="warning" role="status">
               The location text changed, so the map location will be removed. Search again to pin
               it.
             </Text>

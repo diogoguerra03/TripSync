@@ -182,13 +182,20 @@ it('puts a strip that was hidden where it believes it is, even at the start', as
   expect(lastScroll()).toEqual({ x: 0, animated: false });
 });
 
-it('names the month of the selected day across months and years', async () => {
+it('names each day in full across months and years, with no month row above the strip', async () => {
   const days = tripDays('2027-12-30', '2028-01-03');
   await render(<Days days={days} />);
-  expect(screen.getByText('December 2027')).toBeTruthy();
+  // One row: the strip and the calendar button. The month and year are in each day's name.
+  expect(screen.queryByText('December 2027')).toBeNull();
+  expect(screen.getByRole('tab', { name: /30 December 2027/ })).toBeTruthy();
   await fireEvent.press(screen.getByRole('tab', { name: /1 January 2028/ }));
-  expect(screen.getByText('January 2028')).toBeTruthy();
   expect(onSelect).toHaveBeenLastCalledWith('2028-01-01');
+});
+
+it('shows nothing in the corner of a day without activities', async () => {
+  const days = tripDays('2027-06-01', '2027-06-03');
+  await render(<Days days={days} />);
+  expect(screen.queryByText('–')).toBeNull();
 });
 
 it('jumps by the calendar to a day far along, within the trip only, and scrolls there', async () => {
@@ -202,7 +209,6 @@ it('jumps by the calendar to a day far along, within the trip only, and scrolls 
   ).toBe(true);
   await fireEvent.press(screen.getByRole('button', { name: /^Thursday 15 July 2027/ }));
   expect(onSelect).toHaveBeenLastCalledWith('2027-07-15');
-  expect(screen.getByText('July 2027')).toBeTruthy();
   expect(lastScroll().x).toBeGreaterThan(0);
   expect(screen.queryByLabelText('Calendar for trip day')).toBeNull();
 });

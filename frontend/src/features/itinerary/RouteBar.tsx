@@ -46,10 +46,8 @@ export function RouteBar({ routes, disabled }: { routes: DayRoutes; disabled: bo
   return (
     <View role="group" aria-label="Routes for this day" style={styles.bar}>
       <View style={styles.controls}>
+        {/* One row: the switch is named for assistive technology; its two icons and words say it. */}
         <View style={styles.mode}>
-          <Text variant="caption" color="muted" aria-hidden>
-            Default travel mode
-          </Text>
           <ChipGroup
             label="Default travel mode"
             kind="segmented"
@@ -109,7 +107,7 @@ export function RouteBar({ routes, disabled }: { routes: DayRoutes; disabled: bo
       </View>
       {state.shown && problem && !loading ? <Banner tone="error" message={problem} /> : null}
       {state.shown && wait > 0 && !loading ? (
-        <Text variant="caption" color="accentStrong">
+        <Text variant="caption" color="warning">
           {`Try again in ${formatWait(wait)}.`}
         </Text>
       ) : null}
@@ -136,18 +134,12 @@ const styles = StyleSheet.create({
   controls: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'flex-end',
-    columnGap: spacing.md,
+    alignItems: 'center',
+    columnGap: spacing.sm,
     rowGap: spacing.sm,
   },
-  mode: { alignItems: 'flex-start', gap: spacing.xs },
-  // The padding of the switch's track, so that the buttons sit level with its segments.
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingBottom: spacing.xs,
-  },
+  mode: { alignItems: 'flex-start' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   statusLine: {
     flexDirection: 'row',
     flexWrap: 'wrap',

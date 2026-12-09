@@ -11,7 +11,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 
 import { ProfileScreen } from './ProfileScreen';
 
-/** How the Profile is laid out: identity, the two cards and the connection indicator. */
+/** How the Profile is laid out: identity and the two cards. */
 
 jest.mock('@/api/me', () => ({ getMe: jest.fn(), updateMe: jest.fn() }));
 jest.mock('@/features/auth/AuthProvider', () => ({ useAuth: jest.fn() }));
@@ -115,22 +115,22 @@ it('signs out once, however often the row is pressed meanwhile', async () => {
   expect(logout()).toBeBusy();
 });
 
-it('shows the connection indicator on a phone only, where there is no sidebar', async () => {
+it('no longer carries the connection indicator: the shell says so, and only when it matters', async () => {
   await resize(360);
   await open();
   await loaded();
-  expect(screen.getByText('connection indicator')).toBeTruthy();
+  expect(screen.queryByText('connection indicator')).toBeNull();
   await resize(1280);
   expect(screen.queryByText('connection indicator')).toBeNull();
 });
 
-it('keeps Save changes full width on a phone and at the end on a wide screen', async () => {
+it('keeps Save changes at the end of its card on a phone and on a wide screen', async () => {
   const wrapper = () =>
     StyleSheet.flatten(screen.getByRole('button', { name: 'Save changes' }).parent!.props.style);
   await resize(360);
   await open();
   await loaded();
-  expect(wrapper()?.alignSelf).toBeUndefined();
+  expect(wrapper()?.alignSelf).toBe('flex-end');
   await resize(1280);
   expect(wrapper()?.alignSelf).toBe('flex-end');
 });

@@ -1,6 +1,7 @@
 import { act, useState } from 'react';
 
 import { click, focus, focused, mount, named, press, unmount } from '@/test/dom';
+import { MOTION_CSS } from '@/theme';
 
 import { Button } from './Button';
 import { ChipGroup } from './ChipGroup';
@@ -183,11 +184,11 @@ describe('focus ring', () => {
     return null;
   }
 
-  it('is added to the page once, and taken away with it', async () => {
+  it('is added to the page once, with the motion tokens, and taken away with it', async () => {
     await mount(<Ring />);
     const added = () =>
       Array.from(document.head.querySelectorAll('style')).filter(
-        (style) => style.textContent === FOCUS_RING_CSS,
+        (style) => style.textContent === FOCUS_RING_CSS + MOTION_CSS,
       );
     expect(added()).toHaveLength(1);
     await unmount();

@@ -199,10 +199,12 @@ describe('confirm', () => {
   it('a danger confirm button uses the error color', async () => {
     await render(tree());
     await ask('confirm', { variant: 'danger', title: 'Delete?', confirmLabel: 'Delete' });
-    const button = await screen.findByRole('button', { name: 'Delete' });
-    expect(StyleSheet.flatten(button.props.style).backgroundColor).toBe(colors.error);
-    const cancel = screen.getByRole('button', { name: 'Cancel' });
-    expect(StyleSheet.flatten(cancel.props.style).backgroundColor).not.toBe(colors.error);
+    await screen.findByRole('button', { name: 'Delete' });
+    // The color is drawn by the view inside the pressable (the label's parent).
+    const fill = (label: string) =>
+      StyleSheet.flatten(screen.getByText(label).parent!.props.style).backgroundColor;
+    expect(fill('Delete')).toBe(colors.error);
+    expect(fill('Cancel')).not.toBe(colors.error);
   });
 });
 

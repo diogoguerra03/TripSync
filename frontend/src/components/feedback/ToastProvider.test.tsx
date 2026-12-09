@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-
 import { useEffect, useRef } from 'react';
 import { AccessibilityInfo, AppState, Platform, Text } from 'react-native';
 
+import { BottomSheet } from '@/components/navigation/BottomSheet';
+
 import { FeedbackProvider } from './FeedbackProvider';
 import { ToastViewport } from './ToastViewport';
 import { useToast } from './toastContext';
@@ -600,6 +602,23 @@ describe('viewports', () => {
     expect(screen.getByTestId('toast-viewport-root')).toBeTruthy();
     expect(screen.queryByTestId('toast-viewport-modal')).toBeNull();
     expect(screen.getAllByText('Where am I')).toHaveLength(1);
+  });
+
+  it('native: a toast while the More sheet is open is drawn above the sheet, inside its modal', async () => {
+    const view = await renderTree(
+      <BottomSheet open title="More" onClose={() => {}} testID="sheet">
+        <Text>Checklists</Text>
+      </BottomSheet>,
+    );
+    await act(async () => {
+      api.info('Saved elsewhere', { id: 's', persistent: true });
+    });
+    expect(screen.queryByTestId('toast-viewport-root')).toBeNull();
+    expect(screen.getByTestId('toast-viewport-modal')).toBeTruthy();
+    expect(screen.getAllByText('Saved elsewhere')).toHaveLength(1);
+    await view.rerender(tree());
+    expect(screen.getByTestId('toast-viewport-root')).toBeTruthy();
+    expect(screen.getAllByText('Saved elsewhere')).toHaveLength(1);
   });
 
   it('the overlay lets touches through (box-none): it takes no space and shifts nothing', async () => {

@@ -65,13 +65,9 @@ export function BudgetSummary({
           </View>
           <View style={styles.status}>
             {overBudget ? (
-              <Icon name="alert-circle-outline" size={18} color={colors.accentStrong} />
+              <Icon name="alert-circle-outline" size={18} color={colors.warning} />
             ) : null}
-            <Text
-              variant="caption"
-              color={overBudget ? 'accentStrong' : 'muted'}
-              style={styles.grow}
-            >
+            <Text variant="caption" color={overBudget ? 'warning' : 'muted'} style={styles.grow}>
               {status}
             </Text>
           </View>

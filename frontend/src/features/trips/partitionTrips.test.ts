@@ -18,7 +18,7 @@ const ids = (list: { id: string }[]) => list.map((t) => t.id);
 
 describe('partitionTrips', () => {
   it('returns empty lists for empty input', () => {
-    expect(partitionTrips([], now)).toEqual({ upcoming: [], past: [] });
+    expect(partitionTrips([], now)).toEqual({ active: [], upcoming: [], past: [] });
   });
 
   it('derives status from the injected now', () => {
@@ -44,14 +44,15 @@ describe('partitionTrips', () => {
     expect(ids(result.past)).toEqual(['p2', 'p1']);
   });
 
-  it('keeps a trip that ends today in the first section, as active', () => {
+  it('keeps a trip that ends today in the active group', () => {
     const result = partitionTrips([trip('t', '2027-06-10', '2027-06-15')], now);
-    expect(ids(result.upcoming)).toEqual(['t']);
-    expect(result.upcoming[0].status).toBe('active');
+    expect(ids(result.active)).toEqual(['t']);
+    expect(result.active[0].status).toBe('active');
+    expect(result.upcoming).toEqual([]);
     expect(result.past).toEqual([]);
   });
 
-  it('puts an in-progress trip in the first section, ahead of those that have not started', () => {
+  it('puts an in-progress trip in its own group, apart from those that have not started', () => {
     const result = partitionTrips(
       [
         trip('later', '2027-07-01', '2027-07-05'),
@@ -60,9 +61,52 @@ describe('partitionTrips', () => {
       ],
       now,
     );
-    expect(ids(result.upcoming)).toEqual(['now', 'later']);
-    expect(result.upcoming.map((t) => t.status)).toEqual(['active', 'upcoming']);
+    expect(ids(result.active)).toEqual(['now']);
+    expect(ids(result.upcoming)).toEqual(['later']);
     expect(ids(result.past)).toEqual(['over']);
+  });
+
+  it('draws the day boundaries on calendar days, whatever the time of day', () => {
+    const trips = [
+      trip('ended-yesterday', '2027-06-10', '2027-06-14'),
+      trip('ends-today', '2027-06-10', '2027-06-15'),
+      trip('one-day-today', '2027-06-15', '2027-06-15'),
+      trip('starts-today', '2027-06-15', '2027-06-20'),
+      trip('starts-tomorrow', '2027-06-16', '2027-06-18'),
+    ];
+    for (const at of [new Date(2027, 5, 15, 0, 0, 0), new Date(2027, 5, 15, 23, 59, 59)]) {
+      const result = partitionTrips(trips, at);
+      expect(ids(result.active)).toEqual(['ends-today', 'one-day-today', 'starts-today']);
+      expect(ids(result.upcoming)).toEqual(['starts-tomorrow']);
+      expect(ids(result.past)).toEqual(['ended-yesterday']);
+    }
+  });
+
+  it('orders the active group by the day it ends, then by the day it began', () => {
+    const result = partitionTrips(
+      [
+        trip('long', '2027-06-01', '2027-06-30'),
+        trip('short-late-start', '2027-06-15', '2027-06-16'),
+        trip('short-early-start', '2027-06-12', '2027-06-16'),
+      ],
+      now,
+    );
+    expect(ids(result.active)).toEqual(['short-early-start', 'short-late-start', 'long']);
+  });
+
+  it('says where each trip stands today, and nothing for a past trip', () => {
+    const result = partitionTrips(
+      [
+        trip('a', '2027-06-14', '2027-06-20'),
+        trip('b', '2027-06-16', '2027-06-18'),
+        trip('c', '2027-07-01', '2027-07-05'),
+        trip('d', '2027-06-01', '2027-06-14'),
+      ],
+      now,
+    );
+    expect(result.active[0].timing).toBe('Day 2 of 7');
+    expect(result.upcoming.map((t) => t.timing)).toEqual(['Starts tomorrow', 'Starts in 16 days']);
+    expect(result.past[0].timing).toBeNull();
   });
 
   it('agrees with getTripStatus for every trip (one definition for cards and the trip page)', () => {
@@ -72,8 +116,8 @@ describe('partitionTrips', () => {
       trip('c', '2027-06-01', '2027-06-14'),
       trip('d', 'nope', '2027-06-14'),
     ];
-    const { upcoming, past } = partitionTrips(trips, now);
-    [...upcoming, ...past].forEach((t) =>
+    const { active, upcoming, past } = partitionTrips(trips, now);
+    [...active, ...upcoming, ...past].forEach((t) =>
       expect(t.status).toBe(getTripStatus(t.startDate, t.endDate, now)),
     );
   });
@@ -89,6 +133,7 @@ describe('partitionTrips', () => {
     );
     expect(ids(result.upcoming).sort()).toEqual(['bad', 'nonexistent', 'reversed']);
     expect(result.past).toEqual([]);
+    expect(result.upcoming.map((t) => t.timing)).toEqual([null, null, null]);
   });
 
   it('does not mutate the input', () => {

@@ -147,9 +147,9 @@ const PersonRow = memo(function PersonRow({
                 : 'checkmark-circle-outline'
           }
           size={18}
-          color={balance < 0 ? colors.accentStrong : colors.primary}
+          color={balance < 0 ? colors.muted : colors.primary}
         />
-        <Text variant="label" color={balance < 0 ? 'accentStrong' : 'text'}>
+        <Text variant="label" color="text">
           {balanceText(balance, currency, digits, 'they')}
         </Text>
       </View>

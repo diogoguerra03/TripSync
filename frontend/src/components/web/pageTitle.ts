@@ -40,9 +40,18 @@ function pageName(pathname: string, section?: string): string | null {
   if (rest === '/activities/optimize') return 'Optimize day';
   if (rest.startsWith('/activities/')) return 'Edit activity';
   if (rest !== '' && rest !== '/') return null;
-  if (section === 'expenses') return 'Expenses';
-  return section === 'itinerary' ? 'Itinerary' : section === 'members' ? 'Members' : 'Trip';
+  // Every section by its name (the trip's bar on phones shows Checklists and Members under More,
+  // so the title is one more place that says where the user is); the Overview is the trip itself.
+  return section && Object.hasOwn(SECTION_TITLES, section) ? SECTION_TITLES[section] : 'Trip';
 }
+
+const SECTION_TITLES: Record<string, string> = {
+  itinerary: 'Itinerary',
+  bookings: 'Bookings',
+  expenses: 'Expenses',
+  checklists: 'Checklists',
+  members: 'Members',
+};
 
 /**
  * Writes the title so that the browser takes note even when `document.title` already reads that:

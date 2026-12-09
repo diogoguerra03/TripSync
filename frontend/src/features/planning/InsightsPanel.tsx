@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { ActivityDto } from '@/api/activities';
@@ -25,7 +25,7 @@ import type { InsightsResult } from './useInsights';
 const GROUP_PREVIEW = 5;
 
 const SEVERITY = {
-  WARNING: { word: 'Warning', icon: 'warning-outline', color: 'accentStrong' },
+  WARNING: { word: 'Warning', icon: 'warning-outline', color: 'warning' },
   INFO: { word: 'Suggestion', icon: 'information-circle-outline', color: 'muted' },
 } as const;
 
@@ -49,22 +49,98 @@ const keyOf = (i: InsightDto) =>
   [i.code, i.date ?? '', ...i.activityIds, ...i.bookingIds].join('|');
 
 /**
- * What is worth a look in the trip, in one section that starts closed and takes one row. Nothing at
- * all when there is nothing to say; the itinerary never waits for it.
+ * What is worth a look in the trip, as one row of the itinerary's toolbar: a short summary that opens
+ * the details below the row. `leading` and `trailing` share the row (the List/Map switch, the trip's
+ * count and reload), so the summary takes no row of its own where there is room.
+ *
+ * The row is there from the start and keeps its height whatever the answer (checking, unavailable,
+ * nothing to say, or the counts): the itinerary never waits for it, and nothing moves when it comes.
  */
-export function InsightsPanel(props: Props) {
+export function InsightsPanel({
+  leading,
+  trailing,
+  hidden = false,
+  ...props
+}: Props & {
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  /** The summary and details are not shown (the map alone is on screen); the rest of the row is. */
+  hidden?: boolean;
+}) {
   const { result, selected, days, shownOverlaps } = props;
   const [open, setOpen] = useState(false);
-  if (result.failed) return <Unavailable result={result} />;
-  if (!result.data) return null;
-  const groups = groupInsights(result.data.insights, selected, days, shownOverlaps);
-  if (groups.day.length + groups.trip.length + groups.others.length === 0) return null;
-  return <Section {...props} data={result.data} open={open} onToggle={() => setOpen(!open)} />;
+  const data = result.failed ? null : result.data;
+  const groups = data ? groupInsights(data.insights, selected, days, shownOverlaps) : null;
+  const any = groups !== null && groups.day.length + groups.trip.length + groups.others.length > 0;
+  const shown = open && any && !hidden;
+
+  // Nothing else on the row: no row at all.
+  if (hidden && !leading && !trailing) return null;
+  let summary: ReactNode;
+  if (hidden) summary = <View style={styles.grow} />;
+  else if (result.failed) summary = <Unavailable result={result} />;
+  else if (!data || !groups) {
+    summary = (
+      <Text variant="caption" color="muted" style={styles.grow}>
+        Checking for insights…
+      </Text>
+    );
+  } else if (!any) {
+    summary = (
+      <Text variant="caption" color="muted" style={styles.grow}>
+        No warnings or suggestions
+      </Text>
+    );
+  } else {
+    const totals = insightTotals(groups);
+    const warns = totals.warnings > 0;
+    const shownOf = data.truncated ? `Showing ${data.insights.length} of ${data.total}` : '';
+    summary = (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Insights. ${insightSummary(groups)}${shownOf ? `. ${shownOf}` : ''}`}
+        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
+        onPress={() => setOpen(!open)}
+        style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}
+      >
+        <Icon
+          name={warns ? 'warning-outline' : 'information-circle-outline'}
+          size={20}
+          color={warns ? colors.warning : colors.muted}
+        />
+        <Text variant="caption" color="muted" style={styles.grow}>
+          <Text variant="label">Insights</Text>
+          {' · '}
+          {warns ? (
+            <Text variant="caption" color="warning" style={styles.word}>
+              {severityCount(totals.warnings, 0)}
+            </Text>
+          ) : null}
+          {warns && totals.suggestions > 0 ? ' · ' : ''}
+          {totals.suggestions > 0 ? severityCount(0, totals.suggestions) : ''}
+          {shownOf ? ` · ${shownOf}` : ''}
+        </Text>
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.primary} />
+      </Pressable>
+    );
+  }
+
+  return (
+    <View style={styles.panel}>
+      <View testID="insights-row" style={styles.row}>
+        {leading}
+        {summary}
+        {trailing}
+      </View>
+      {shown && data && groups ? <Details {...props} data={data} /> : null}
+    </View>
+  );
 }
 
 function Unavailable({ result }: { result: InsightsResult }) {
   return (
-    <View style={styles.unavailable}>
+    <View style={[styles.unavailable, styles.grow]}>
       <Text variant="caption" color="muted" style={styles.grow}>
         Insights are unavailable right now.
       </Text>
@@ -79,7 +155,8 @@ function Unavailable({ result }: { result: InsightsResult }) {
   );
 }
 
-function Section({
+/** The insights themselves, once the summary is opened. */
+function Details({
   tripId,
   result,
   data,
@@ -90,113 +167,71 @@ function Section({
   active,
   onOpenActivity,
   onSelectDay,
-  open,
-  onToggle,
-}: Props & { data: InsightsDto; open: boolean; onToggle: () => void }) {
+}: Props & { data: InsightsDto }) {
   const groups = groupInsights(data.insights, selected, days, shownOverlaps);
   const namesBookings = data.insights.some((i) => i.bookingIds.length > 0);
-  // Only to name them; read once the section is open.
-  const bookings = useBookings(tripId, { enabled: active && open && namesBookings });
+  // Only to name them; read once the details are open.
+  const bookings = useBookings(tripId, { enabled: active && namesBookings });
   const context: InsightContext = {
     activities: new Map(activities.map((a) => [a.id, a])),
     bookings: bookings.bookings ? new Map(bookings.bookings.map((b) => [b.id, b])) : undefined,
   };
-  const totals = insightTotals(groups);
-  const summary = insightSummary(groups);
-  const warns = totals.warnings > 0;
-  const shownOf = data.truncated ? `Showing ${data.insights.length} of ${data.total}` : '';
 
   return (
-    <View style={styles.panel}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Insights. ${summary}${shownOf ? `. ${shownOf}` : ''}`}
-        accessibilityState={{ expanded: open }}
-        aria-expanded={open}
-        onPress={onToggle}
-        style={({ pressed }) => [styles.header, pressed && styles.pressed]}
-      >
-        <Icon
-          name={warns ? 'warning-outline' : 'information-circle-outline'}
-          size={20}
-          color={warns ? colors.accentStrong : colors.muted}
-        />
-        <View style={styles.grow}>
-          <Text variant="label">Insights</Text>
-          <Text variant="caption" color="muted">
-            {totals.warnings > 0 ? (
-              <Text variant="caption" color="accentStrong" style={styles.word}>
-                {severityCount(totals.warnings, 0)}
-              </Text>
-            ) : null}
-            {totals.warnings > 0 && totals.suggestions > 0 ? ' · ' : ''}
-            {totals.suggestions > 0 ? severityCount(0, totals.suggestions) : ''}
+    <View style={styles.body}>
+      {result.refreshFailed ? (
+        <View style={styles.unavailable}>
+          <Text variant="caption" color="muted" style={styles.grow}>
+            Couldn&apos;t refresh. These may be out of date.
           </Text>
-          {shownOf ? (
-            <Text variant="caption" color="muted">
-              {shownOf}
-            </Text>
-          ) : null}
-        </View>
-        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.primary} />
-      </Pressable>
-      {open ? (
-        <View style={styles.body}>
-          {result.refreshFailed ? (
-            <View style={styles.unavailable}>
-              <Text variant="caption" color="muted" style={styles.grow}>
-                Couldn&apos;t refresh. These may be out of date.
-              </Text>
-              <Button
-                label="Retry"
-                accessibilityLabel="Retry insights"
-                variant="ghost"
-                onPress={result.refetch}
-              />
-            </View>
-          ) : null}
-          <Group
-            key={`day:${selected}`}
-            title="This day"
-            insights={groups.day}
-            context={context}
-            onOpenActivity={onOpenActivity}
+          <Button
+            label="Retry"
+            accessibilityLabel="Retry insights"
+            variant="ghost"
+            onPress={result.refetch}
           />
-          <Group
-            title="Whole trip"
-            insights={groups.trip}
-            context={context}
-            onOpenActivity={onOpenActivity}
-          />
-          {groups.others.length > 0 ? (
-            <View style={styles.group}>
-              <Text variant="caption" color="muted" style={styles.groupTitle}>
-                Other days
-              </Text>
-              <View style={styles.others}>
-                {groups.others.map((other) => {
-                  const date = formatShortDate(other.date) ?? other.date;
-                  const counts = severityCount(other.warnings, other.suggestions);
-                  return (
-                    <Button
-                      key={other.date}
-                      variant="ghost"
-                      label={`${date.replace(/ \d{4}$/, '')} · ${counts}`}
-                      accessibilityLabel={`Show ${date}: ${counts}`}
-                      onPress={() => onSelectDay(other.date)}
-                    />
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
-          {data.truncated ? (
-            <Text variant="caption" color="muted">
-              Showing {data.insights.length} of {data.total} insights. The counts above cover only
-              those shown.
-            </Text>
-          ) : null}
         </View>
+      ) : null}
+      <Group
+        key={`day:${selected}`}
+        title="This day"
+        insights={groups.day}
+        context={context}
+        onOpenActivity={onOpenActivity}
+      />
+      <Group
+        title="Whole trip"
+        insights={groups.trip}
+        context={context}
+        onOpenActivity={onOpenActivity}
+      />
+      {groups.others.length > 0 ? (
+        <View style={styles.group}>
+          <Text variant="caption" color="muted" style={styles.groupTitle}>
+            Other days
+          </Text>
+          <View style={styles.others}>
+            {groups.others.map((other) => {
+              const date = formatShortDate(other.date) ?? other.date;
+              const counts = severityCount(other.warnings, other.suggestions);
+              return (
+                <Button
+                  key={other.date}
+                  variant="ghost"
+                  label={`${date.replace(/ \d{4}$/, '')} · ${counts}`}
+                  accessibilityLabel={`Show ${date}: ${counts}`}
+                  onPress={() => onSelectDay(other.date)}
+                />
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+      {data.truncated ? (
+        <Text variant="caption" color="muted">
+          Showing {data.insights.length} of {data.total} insights. The counts above cover only those
+          shown.
+        </Text>
       ) : null}
     </View>
   );
@@ -297,28 +332,33 @@ function Item({
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    overflow: 'hidden',
-  },
-  header: {
+  // No box around the row: it is part of the toolbar. The details, when open, are a box below it.
+  panel: { gap: spacing.sm },
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     minHeight: MIN_TOUCH,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+  },
+  trigger: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: MIN_TOUCH,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
     cursor: 'pointer',
   },
   pressed: { backgroundColor: colors.surfaceMuted },
   grow: { flex: 1, minWidth: 0 },
   body: {
     gap: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
   },

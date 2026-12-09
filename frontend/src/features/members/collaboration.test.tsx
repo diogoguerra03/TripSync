@@ -38,7 +38,7 @@ import { memberKeys } from './memberKeys';
 import {
   CHECK_AGAIN_ACCESSIBILITY_LABEL,
   CHECK_AGAIN_LABEL,
-  INVITE_CREATED_MESSAGE,
+  inviteCreatedMessage,
   INVITE_HELP_TEXT,
   INVITEE_HINT,
   INVITE_RESEND_RECORDED_MESSAGE,
@@ -81,6 +81,14 @@ jest.mock(
   'react-native-safe-area-context',
   () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
 );
+// Delivery is off in the product (Resend is hidden). The resend tests below switch it on, as the
+// day a provider exists; the tests of the hidden state switch it off.
+const mockDelivery = { on: true };
+jest.mock('./delivery', () => ({
+  get EMAIL_DELIVERY_AVAILABLE() {
+    return mockDelivery.on;
+  },
+}));
 jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
@@ -193,6 +201,7 @@ beforeEach(() => {
   client = createQueryClient({ retryDelay: 0 });
   seedCurrentUsers(client);
   mockUserId = 'user-1';
+  mockDelivery.on = true;
   invitations = [inv('i1', 'cy@example.com', 'PENDING')];
   getTripMock.mockImplementation(async () => trip);
   membersMock.mockImplementation(async () => [owner, guest]);
@@ -216,22 +225,26 @@ const dialog = () => within(screen.getByTestId('alert-dialog'));
 const behind = { includeHiddenElements: true };
 
 describe('members', () => {
-  it('lists display names with a role badge and marks the signed-in user', async () => {
+  it('lists display names, badges the owner only and marks the signed-in user', async () => {
     await openDetails();
     expect(await screen.findByText('Ana')).toBeTruthy();
     expect(screen.getByText('Bo')).toBeTruthy();
     expect(screen.getByText('Owner')).toBeTruthy();
-    expect(screen.getByText('Member')).toBeTruthy();
+    // A member is the default: only the owner is badged.
+    expect(screen.queryByText('Member')).toBeNull();
     expect(screen.getByText('2 members')).toBeTruthy();
     expect(screen.getAllByText('You')).toHaveLength(1);
     expect(membersMock).toHaveBeenCalledWith('t1', expect.anything(), 'user-1');
   });
 
-  it('invites the owner to invite someone when they are the only member', async () => {
+  it('says nothing extra to an owner who is the only member: Invite is the prompt', async () => {
     membersMock.mockImplementation(async () => [owner]);
     await openDetails();
-    expect(await screen.findByText(/It's just you so far/)).toBeTruthy();
-    expect(screen.getByText('1 member')).toBeTruthy();
+    // The Invite button is the one prompt: no sentence repeats it, and no description either.
+    expect(await screen.findByText('1 member')).toBeTruthy();
+    expect(screen.queryByText(/It's just you so far/)).toBeNull();
+    expect(screen.queryByText(/Invite someone by email or username/)).toBeNull();
+    expect(btn('Invite')).toBeTruthy();
   });
 
   it('shows a loading state, then an error with Retry', async () => {
@@ -258,6 +271,15 @@ describe('owner and member', () => {
     // The filter tab and the row's status badge both say it, in words.
     expect(screen.getAllByText('Pending')).toHaveLength(2);
     expect(invitationsMock).toHaveBeenCalledWith('t1', 'PENDING', expect.anything(), 'user-1');
+  });
+
+  it('hides Resend while no email can be delivered, and keeps Revoke', async () => {
+    mockDelivery.on = false;
+    await openDetails();
+    expect(await screen.findByText('cy@example.com')).toBeTruthy();
+    expect(await offersAction(resendLabel('cy@example.com'))).toBe(false);
+    expect(await offersAction(revokeLabel('cy@example.com'))).toBe(true);
+    expect(resendMock).not.toHaveBeenCalled();
   });
 
   it('a member sees the members only and the invitations are never requested', async () => {
@@ -929,7 +951,7 @@ describe('Invite dialog', () => {
 
     invitations = [inv('i9', 'new.person@example.com', 'PENDING'), ...invitations];
     await finish(invitations[0]);
-    expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+    expect(await screen.findByText(inviteCreatedMessage('email'))).toBeTruthy();
     expect(screen).toHavePathname('/trips/t1');
     expect(await screen.findByText('new.person@example.com')).toBeTruthy();
   });
@@ -1005,7 +1027,7 @@ describe('Invite dialog', () => {
 
       invitations = [created(), ...invitations];
       await act(async () => finish(created()));
-      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(await screen.findByText(inviteCreatedMessage('username'))).toBeTruthy();
       expect(screen).toHavePathname('/trips/t1');
       expect(await screen.findByText('@dee.d')).toBeTruthy();
       expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
@@ -1097,7 +1119,7 @@ describe('Invite dialog', () => {
       });
       await openWith(' @Dee.D');
       await fireEvent.press(submit());
-      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(await screen.findByText(inviteCreatedMessage('username'))).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1126,7 +1148,7 @@ describe('Invite dialog', () => {
 
       invitationsMock.mockImplementation(async () => [created()]);
       await fireEvent.press(btn('Check again'));
-      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(await screen.findByText(inviteCreatedMessage('username'))).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1152,7 +1174,7 @@ describe('Invite dialog', () => {
         inv('i9', 'bo@example.com', 'PENDING'),
       ]);
       await fireEvent.press(btn('Check again'));
-      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(await screen.findByText(inviteCreatedMessage('email'))).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(2);
     });
 
@@ -1175,7 +1197,7 @@ describe('Invite dialog', () => {
 
       expect(field().props.value).toBe('');
       await act(async () => finish(created()));
-      expect(screen.queryByText(INVITE_CREATED_MESSAGE)).toBeNull();
+      expect(screen.queryByText(inviteCreatedMessage('username'))).toBeNull();
       expect(screen).toHavePathname('/trips/t1/invite');
       expect(client.getQueryData(memberKeys.invitations('user-2', 't1', 'PENDING'))).toEqual([]);
     });
@@ -1190,7 +1212,7 @@ describe('Invite dialog', () => {
       await openInvite();
       await type('Bo@example.com');
       await fireEvent.press(submit());
-      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(await screen.findByText(inviteCreatedMessage('email'))).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
       expect(screen).toHavePathname('/trips/t1');
     });
@@ -1207,7 +1229,7 @@ describe('Invite dialog', () => {
       await openInvite();
       await type('bo@example.com');
       await fireEvent.press(submit());
-      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(await screen.findByText(inviteCreatedMessage('email'))).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1252,7 +1274,7 @@ describe('Invite dialog', () => {
 
       invitationsMock.mockImplementation(async () => [inv('i9', 'bo@example.com', 'PENDING')]);
       await fireEvent.press(btn('Check again'));
-      expect(await screen.findByText(INVITE_CREATED_MESSAGE)).toBeTruthy();
+      expect(await screen.findByText(inviteCreatedMessage('email'))).toBeTruthy();
       expect(createMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1308,7 +1330,7 @@ describe('Invite dialog', () => {
 
       await waitFor(() => expect(submit().props.accessibilityState.disabled).toBe(false));
       expect(screen).toHavePathname('/trips/t1/invite');
-      expect(screen.queryByText(INVITE_CREATED_MESSAGE)).toBeNull();
+      expect(screen.queryByText(inviteCreatedMessage('email'))).toBeNull();
       expect(
         client.getQueryData(memberKeys.invitations('user-2', 't1', 'PENDING')),
       ).toBeUndefined();

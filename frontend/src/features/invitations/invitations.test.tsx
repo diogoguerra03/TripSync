@@ -31,6 +31,7 @@ import { FeedbackProvider } from '@/components/feedback';
 import { RootNavigator } from '@/features/auth/RootNavigator';
 import { memberKeys } from '@/features/members/memberKeys';
 import { tripKeys } from '@/features/trips/useTrips';
+import { EMPTY_WAITS_FOR_INBOX_MS } from '@/features/trips/MyTripsScreen';
 
 import { tripHref } from './hrefs';
 import { invitationKeys } from './invitationKeys';
@@ -270,6 +271,42 @@ describe('inbox on My Trips', () => {
     await openMyTrips();
     expect(await screen.findByText('Pending invitations (1)')).toBeTruthy();
     expect(await screen.findByText('No trips yet')).toBeTruthy();
+  });
+
+  it('with no trips, "No trips yet" waits for the invitations, so the card never pushes it down', async () => {
+    let answer!: (items: InviteeInvitationDto[]) => void;
+    listMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await openMyTrips();
+    await waitFor(() => expect(listTripsMock).toHaveBeenCalled());
+    await waitFor(() => expect(listMock).toHaveBeenCalled());
+    expect(screen.queryByText('No trips yet')).toBeNull();
+    expect(screen.getByText('Loading your trips')).toBeTruthy();
+    await act(async () => answer([invite()]));
+    expect(await screen.findByText('Pending invitations (1)')).toBeTruthy();
+    expect(screen.getByText('No trips yet')).toBeTruthy();
+  });
+
+  it('with no trips, "No trips yet" waits for slow invitations for a moment only', async () => {
+    listMock.mockImplementation(() => new Promise(() => {}));
+    jest.useFakeTimers();
+    try {
+      await openMyTrips();
+      await waitFor(() => expect(listMock).toHaveBeenCalled());
+      await act(async () => jest.advanceTimersByTime(EMPTY_WAITS_FOR_INBOX_MS - 1));
+      expect(screen.queryByText('No trips yet')).toBeNull();
+      await act(async () => jest.advanceTimersByTime(1));
+      expect(screen.getByText('No trips yet')).toBeTruthy();
+      expect(screen.getByText(msg.INBOX_LOADING_MESSAGE)).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('never holds trips back for the invitations', async () => {
+    trips = [trip];
+    listMock.mockImplementation(() => new Promise(() => {}));
+    await openMyTrips();
+    expect(await screen.findByText('Old souks')).toBeTruthy();
   });
 
   it('omits fields the server did not send', async () => {

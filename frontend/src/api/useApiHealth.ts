@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { fetchHealth } from './health';
 
@@ -25,6 +26,22 @@ export function useApiHealth() {
       controller.abort();
     };
   }, [attempt]);
+
+  // The browser knows at once when the network is gone or back: no need to wait for a check.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const lost = () => setStatus('offline');
+    const back = () => {
+      setStatus('checking');
+      setAttempt((n) => n + 1);
+    };
+    window.addEventListener('offline', lost);
+    window.addEventListener('online', back);
+    return () => {
+      window.removeEventListener('offline', lost);
+      window.removeEventListener('online', back);
+    };
+  }, []);
 
   const recheck = useCallback(() => {
     setStatus('checking');

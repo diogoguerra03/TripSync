@@ -14,16 +14,16 @@ import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Text } from '@/components/Text';
 import { useWebDialog } from '@/components/webDialog';
-import { colors, COMPACT_MAX_WIDTH, radii, shadows, spacing, useLayout } from '@/theme';
+import { colors, COMPACT_MAX_WIDTH, duration, radii, shadows, spacing, useLayout } from '@/theme';
 
 import type { DialogEntry } from './alertState';
 import { initialFocusOf } from './alertTypes';
 import { useReducedMotion } from './useReducedMotion';
 import { variantStyles } from './variants';
 
-const FADE_MS = 150;
-/** The exit: a fade and a small shrink, short enough never to be in the way. */
-const EXIT_MS = 140;
+/** Fade in, and the exit (a fade and a small shrink): short enough never to be in the way. */
+const FADE_MS = duration.fast;
+const EXIT_MS = duration.fast;
 const EXIT_SCALE = 0.96;
 const useNativeDriver = Platform.OS !== 'web';
 

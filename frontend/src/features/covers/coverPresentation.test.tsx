@@ -41,10 +41,11 @@ beforeEach(() => mockOpened.mockReset());
 afterEach(() => jest.restoreAllMocks());
 
 describe('a trip card', () => {
-  it('keeps its color and initial without a cover, with no credit', async () => {
+  it('keeps its soft color and quiet route without a cover, with no initial and no credit', async () => {
     await render(<TripCard trip={trip} />);
     expect(image()).toBeNull();
-    expect(screen.getByText('L', hidden)).toBeTruthy();
+    // No initial: a letter is not a picture of the place.
+    expect(screen.queryByText('L', hidden)).toBeNull();
     expect(screen.queryByText('Photo by')).toBeNull();
   });
 
@@ -80,7 +81,6 @@ describe('a trip card', () => {
     await fireEvent(image()!, 'error');
 
     expect(image()).toBeNull();
-    expect(screen.getByText('L', hidden)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Author a' })).toBeNull();
 
     await act(async () => view.rerender(<TripCard trip={{ ...trip, cover: cover('b') }} />));

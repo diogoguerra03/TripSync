@@ -9,7 +9,7 @@ import {
   within,
 } from 'expo-router/testing-library';
 import { router } from 'expo-router';
-import { Text } from 'react-native';
+import { Text, Dimensions } from 'react-native';
 
 import { listActivities } from '@/api/activities';
 import { ApiError } from '@/api/client';
@@ -37,6 +37,7 @@ import { seedCurrentUsers } from '@/features/profile/seedCurrentUser';
 
 import { chooseAction, offersAction, openActionMenu } from './menuActions.testkit';
 import { tripKeys } from './useTrips';
+import { currentSection, openSection } from '@/features/trips/sectionNav.testkit';
 
 /**
  * The trip's workspace: its three sections, the Overview, and that moving between sections loses
@@ -62,6 +63,8 @@ jest.mock(
   'react-native-safe-area-context',
   () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
 );
+// Resend is hidden in the product while no email can be delivered; this test uses it.
+jest.mock('@/features/members/delivery', () => ({ EMAIL_DELIVERY_AVAILABLE: true }));
 jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
@@ -180,7 +183,7 @@ async function open(query = '') {
   await renderRouter(routes, { initialUrl: `/trips/t1${query}` });
   await screen.findByRole('header', { name: 'Spring in Lisbon' });
 }
-const tab = (name: string) => fireEvent.press(screen.getByRole('tab', { name }));
+const tab = (name: string) => openSection(name);
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const noButton = (name: string | RegExp) => screen.queryByRole('button', { name });
 const dialog = () => within(screen.getByTestId('alert-dialog'));
@@ -198,7 +201,31 @@ function handOver() {
 }
 
 describe('sections', () => {
-  it('ties each opened section tab to its panel, and no tab to a panel not yet there', async () => {
+  it('ties each opened section tab to its panel, and no tab to a panel not yet there (wide)', async () => {
+    const window = Dimensions.get('window');
+    Dimensions.set({ window: { ...window, width: 1280 } });
+    try {
+      await tiesTabsToPanels();
+    } finally {
+      Dimensions.set({ window });
+    }
+  });
+
+  it('names each opened section as a region on phones, where the bar has no tabs', async () => {
+    await open();
+    const region = (name: string) =>
+      screen.container.queryAll(
+        (node) => node.props.role === 'region' && node.props['aria-label'] === name,
+      ).length > 0;
+    expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
+    expect(region('Overview')).toBe(true);
+    expect(region('Members')).toBe(false);
+    await tab('Members');
+    expect(region('Members')).toBe(true);
+    expect(currentSection()).toBe('Members');
+  });
+
+  async function tiesTabsToPanels() {
     await open();
     const named = (name: string) => screen.getByRole('tab', { name });
     const panelOf = (name: string) =>
@@ -219,11 +246,11 @@ describe('sections', () => {
         'aria-labelledby': named(name).props.id,
       });
     }
-  });
+  }
 
   it('opens Members directly (and so after a refresh)', async () => {
     await open('?section=members');
-    expect(screen.getByRole('tab', { name: 'Members', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Members');
     expect(await screen.findByText('Ana Costa')).toBeTruthy();
     expect(screen).toHavePathnameWithParams('/trips/t1?section=members');
     expect(activitiesMock).not.toHaveBeenCalled();
@@ -231,7 +258,7 @@ describe('sections', () => {
 
   it('shows the Overview for an address naming no section it has', async () => {
     await open('?section=photos');
-    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Overview');
     expect(screen.getByLabelText('Trip summary')).toBeTruthy();
   });
 
@@ -257,7 +284,7 @@ describe('sections', () => {
     expect(screen).toHavePathname(`/trips/t1/${route}`);
     await fireEvent.press(button('Close'));
     expect(screen).toHavePathnameWithParams('/trips/t1?section=members');
-    expect(screen.getByRole('tab', { name: 'Members', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Members');
   });
 });
 
@@ -276,15 +303,14 @@ describe('overview', () => {
   it('summarises the trip once and asks for no members, invitations or activities', async () => {
     await open();
     const summary = within(screen.getByLabelText('Trip summary'));
-    expect(summary.getByText('Lisbon, Portugal')).toBeTruthy();
-    expect(summary.getByText('12 Mar - 18 Mar 2099')).toBeTruthy();
-    expect(summary.getByText('7 days · 6 nights')).toBeTruthy();
-    expect(summary.getByText('Upcoming')).toBeTruthy();
-    expect(summary.getByText('3 members')).toBeTruthy();
-    // The destination is also under the title, on every section; no other card repeats it.
-    expect(screen.getAllByText('Lisbon, Portugal')).toHaveLength(2);
-    expect(screen.getAllByText('12 Mar - 18 Mar 2099')).toHaveLength(1);
-    expect(screen.getByText('Plan your trip day by day')).toBeTruthy();
+    expect(summary.getByText(/^12 Mar - 18 Mar 2099/)).toBeTruthy();
+    expect(summary.getByText(/7 days · 6 nights$/)).toBeTruthy();
+    // An upcoming trip is the default: no chip says so.
+    expect(summary.queryByText('Upcoming')).toBeNull();
+    expect(summary.getByText('3 travellers')).toBeTruthy();
+    // The destination is the page's subtitle: the summary does not say it again.
+    expect(screen.getAllByText('Lisbon, Portugal')).toHaveLength(1);
+    expect(summary.queryByText('Lisbon, Portugal')).toBeNull();
     // Enabled, the links carry their address (held ones must not: see the transfer test).
     expect(screen.getByRole('link', { name: 'Edit description' }).props.href).toBeTruthy();
     expect(screen.getByRole('link', { name: 'My Trips' }).props.href).toBeTruthy();
@@ -293,40 +319,103 @@ describe('overview', () => {
     expect(activitiesMock).not.toHaveBeenCalled();
   });
 
-  it('shows no member count when the trip does not carry one', async () => {
+  it('says nothing about travellers when the trip has none to count or does not say', async () => {
     server = { ...owned, memberCount: undefined };
     await open();
-    expect(screen.queryByText(/^\d+ members?$/)).toBeNull();
-    expect(screen.getByText("See who's coming")).toBeTruthy();
+    expect(screen.queryByText(/travellers?$/)).toBeNull();
+    expect(screen.queryByText(/members?$/)).toBeNull();
   });
 
-  it('the shortcuts lead to the sections', async () => {
+  it('says nothing about travellers on a trip of one', async () => {
+    server = { ...owned, memberCount: 1 };
     await open();
-    await fireEvent.press(button('Go to Members, 3 members'));
-    expect(screen).toHavePathnameWithParams('/trips/t1?section=members');
-    await tab('Overview');
-    await fireEvent.press(button('Go to Itinerary, Plan your trip day by day'));
-    expect(screen).toHavePathnameWithParams('/trips/t1?section=itinerary');
+    expect(screen.queryByText(/travellers?$/)).toBeNull();
   });
 
-  it('counts activities only from an itinerary read that is still to be trusted', async () => {
+  it('offers a way into every other section, asking the server nothing for it', async () => {
+    await open();
+    const links = within(screen.getByTestId('trip-section-links'));
+    expect(links.getByRole('header', { name: 'Sections' })).toBeTruthy();
+    expect(links.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual([
+      'Go to Itinerary',
+      'Go to Bookings',
+      'Go to Expenses',
+      'Go to Checklists',
+      'Go to Members',
+    ]);
+    // No counts, nothing read for them.
+    expect(activitiesMock).not.toHaveBeenCalled();
+    expect(membersMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Itinerary', '/trips/t1?section=itinerary'],
+    ['Checklists', '/trips/t1?section=checklists'],
+    ['Members', '/trips/t1?section=members'],
+  ])(
+    'a shortcut opens %s the way the tabs do (the address changes in place)',
+    async (name, url) => {
+      await open();
+      await fireEvent.press(button(`Go to ${name}`));
+      expect(screen).toHavePathnameWithParams(url);
+      expect(currentSection()).toBe(name);
+      // Back on the Overview, the shortcuts are there again.
+      await tab('Overview');
+      expect(screen).toHavePathnameWithParams('/trips/t1');
+      expect(button(`Go to ${name}`)).toBeTruthy();
+    },
+  );
+
+  it('wide screens: the shortcuts are there too, beside the tabs', async () => {
+    const window = Dimensions.get('window');
+    Dimensions.set({ window: { ...window, width: 1280 } });
+    try {
+      await open();
+      expect(within(screen.getByTestId('trip-section-links')).getAllByRole('button')).toHaveLength(
+        5,
+      );
+      await fireEvent.press(button('Go to Bookings'));
+      expect(screen).toHavePathnameWithParams('/trips/t1?section=bookings');
+      expect(screen.getByRole('tab', { name: 'Bookings', selected: true })).toBeTruthy();
+    } finally {
+      Dimensions.set({ window });
+    }
+  });
+
+  it('shows no count of activities, whether or not the itinerary was read', async () => {
     activitiesMock.mockImplementation(async () => [{ id: 'a' }, { id: 'b' }]);
     await open();
     const key = itineraryKeys.trip('user-1', 't1');
     expect(client.getQueryState(key)).toBeUndefined();
+    expect(screen.queryByText(/activit/)).toBeNull();
 
+    // An itinerary read later (and any value, 0 included) never turns into a number here.
     await act(async () => void client.setQueryData(key, [{ id: 'a' }, { id: 'b' }]));
-    expect(await screen.findByText('2 activities')).toBeTruthy();
-    // Marked out of date (an unconfirmed write): not shown as if it were known.
-    await act(async () => client.invalidateQueries({ queryKey: key }));
-    expect(await screen.findByText('Plan your trip day by day')).toBeTruthy();
+    expect(screen.queryByText(/activit/)).toBeNull();
+    await act(async () => void client.setQueryData(key, []));
+    expect(screen.queryByText(/^0 /)).toBeNull();
     expect(activitiesMock).not.toHaveBeenCalled();
   });
 
-  it('never counts another account’s itinerary', async () => {
-    client.setQueryData(itineraryKeys.trip('user-2', 't1'), [{ id: 'a' }]);
+  it('keeps editing in reach: the owner edits a description', async () => {
     await open();
-    expect(screen.queryByText('1 activity')).toBeNull();
+    expect(screen.getByText('Tiles and trams.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Edit description' })).toBeTruthy();
+  });
+
+  it('the owner adds a description when there is none', async () => {
+    server = { ...owned, description: null };
+    await open();
+    expect(screen.getByRole('link', { name: 'Add a description' })).toBeTruthy();
+  });
+
+  it('a member sees only the text, and nothing at all when there is none', async () => {
+    server = { ...owned, description: null, role: 'MEMBER', ownerId: 'someone-else' };
+    await open();
+    await screen.findByLabelText('Trip summary');
+    expect(screen.queryByRole('link', { name: 'Add a description' })).toBeNull();
+    expect(screen.queryByText('No description yet')).toBeNull();
+    expect(screen.queryByText('About this trip')).toBeNull();
   });
 });
 

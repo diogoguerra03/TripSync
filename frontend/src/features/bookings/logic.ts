@@ -654,3 +654,17 @@ export function categoryCounts(
   }
   return counts;
 }
+
+/** How many bookings each status stands for, under the category that is chosen. */
+export function statusCounts(
+  bookings: BookingDto[],
+  category: CategoryFilter,
+): Record<StatusFilter, number> {
+  const counts = { ALL: 0 } as Record<StatusFilter, number>;
+  for (const b of bookings) {
+    if (category !== 'ALL' && b.category !== category) continue;
+    counts.ALL += 1;
+    counts[b.status] = (counts[b.status] ?? 0) + 1;
+  }
+  return counts;
+}

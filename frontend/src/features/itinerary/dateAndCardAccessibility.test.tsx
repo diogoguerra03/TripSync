@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import type { ActivityDto } from '@/api/activities';
 import { DatePickerPanel } from '@/features/trips/DateField';
 
-import { ActivityCard, isNarrowCard, STACKED_CARD_BELOW } from './ActivityCard';
+import { ActivityCard } from './ActivityCard';
 import { DayPicker } from './DayPicker';
 
 /** Calendar focus and state, the day tabs and the narrow activity card. */
@@ -226,49 +226,58 @@ describe('activity card on a narrow screen', () => {
     />
   );
   const time = () => screen.getByLabelText('From 23:00 to 01:00, ends next day');
-  const widthOfTime = () => [time().props.style].flat()[0].width;
-  const resize = (width: number) =>
-    fireEvent(screen.getByLabelText(activity.title), 'layout', layout(width));
 
-  it('is narrow only once measured under the limit', () => {
-    expect(isNarrowCard(0)).toBe(false);
-    expect(isNarrowCard(262)).toBe(true);
-    expect(isNarrowCard(STACKED_CARD_BELOW - 1)).toBe(true);
-    expect(isNarrowCard(STACKED_CARD_BELOW)).toBe(false);
-  });
-
-  it('puts the time on its own line when narrow, and back beside the title when wide', async () => {
+  it('puts the time on the line above the title, at every width', async () => {
     await render(card());
-    expect(widthOfTime()).toBe(60);
-
-    const row = () => Object.assign({}, ...[time().parent!.props.style].flat().filter(Boolean));
-    expect(row().flexWrap).toBeUndefined();
-
-    await resize(262);
-    expect(widthOfTime()).toBe('100%');
-    // The full-width time only goes above the title if the row may wrap.
-    expect(row().flexWrap).toBe('wrap');
-    // Nothing is lost or moved elsewhere: the time, the status and the menu are all there.
+    // Above, not beside: a narrow card keeps the whole width for the title.
+    expect(time().props.style).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(screen.getByText('23:00 – 01:00')).toBeTruthy();
     expect(screen.getByText('next day')).toBeTruthy();
-    expect(button(`Status of ${activity.title}: Planned`)).toBeTruthy();
     expect(button(`Actions for ${activity.title}`)).toBeTruthy();
-
-    await resize(640);
-    expect(widthOfTime()).toBe(60);
+    expect(
+      screen.getByRole('checkbox', { name: `Mark ${activity.title} as completed`, checked: false }),
+    ).toBeTruthy();
   });
 
-  it('keeps the same buttons when it narrows, so an open menu stays attached', async () => {
-    await render(card());
-    const names = [`Status of ${activity.title}: Planned`, `Actions for ${activity.title}`];
-    const before = names.map((name) => button(name));
-    await resize(262);
-    // The very same elements, not new ones: the menus are anchored to them.
-    names.forEach((name, i) => expect(button(name)).toBe(before[i]));
+  it('says nothing of a planned activity, and marks completed and cancelled ones', async () => {
+    const view = await render(card());
+    expect(screen.queryByText('Planned')).toBeNull();
+    await view.rerender(card({ status: 'COMPLETED' }));
+    // The ticked box says it; no chip repeats it, and the card keeps its height.
+    expect(screen.queryByText('Completed')).toBeNull();
+    expect(
+      screen.getByRole('checkbox', { name: `Mark ${activity.title} as completed`, checked: true }),
+    ).toBeTruthy();
+    await view.rerender(card({ status: 'CANCELLED' }));
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    // Nothing to tick off: it is restored from the menu.
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('gives the box, the map button and the menu full touch targets', async () => {
+    await render(<ActivityCard {...card().props} onShowOnMap={() => {}} marker={3} />);
+    const size = (name: string | RegExp, role: 'button' | 'checkbox' = 'button') => {
+      const node = screen.getByRole(role, { name });
+      const style = StyleSheet.flatten(
+        typeof node.props.style === 'function' ? node.props.style({}) : node.props.style,
+      );
+      return [style.width ?? style.minWidth, style.height ?? style.minHeight];
+    };
+    expect(size(`Mark ${activity.title} as completed`, 'checkbox')).toEqual([44, 44]);
+    expect(size(`Show ${activity.title} on map, marker 3`)).toEqual([44, 44]);
+  });
+
+  it('does not repeat the title as the location, and keeps what the location adds', async () => {
+    const view = await render(card({ title: 'Belém Tower', locationName: 'Belém Tower' }));
+    expect(screen.getAllByText('Belém Tower')).toHaveLength(1);
+    await view.rerender(card({ title: 'Belém Tower', locationName: 'Belém Tower, Av. Brasília' }));
+    expect(screen.getByText('Av. Brasília')).toBeTruthy();
+    await view.rerender(card({ title: 'Dinner', locationName: 'Alfama' }));
+    expect(screen.getByText('Alfama')).toBeTruthy();
   });
 
   it('leaves an activity without a time as it was', async () => {
     await render(card({ startTime: null, endTime: null }));
-    await resize(262);
     expect(screen.queryByText('next day')).toBeNull();
     expect(screen.getByText(activity.title)).toBeTruthy();
   });

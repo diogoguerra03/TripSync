@@ -35,6 +35,7 @@ import {
   UNLINK_UNCERTAIN,
 } from './messages';
 import { booking, bookingServer, http, member } from './testServer';
+import { currentSection, openSection, sectionNames } from '@/features/trips/sectionNav.testkit';
 
 let mockUserId = 'user-1';
 let mockStatus = 'signedIn';
@@ -324,10 +325,10 @@ const openNew = async () => {
 };
 
 describe('the section', () => {
-  it('is a tab right after Itinerary', async () => {
+  it('is a section right after Itinerary', async () => {
     await open();
-    const tabs = screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel);
-    expect(tabs).toEqual([
+    expect(currentSection()).toBe('Bookings');
+    expect(await sectionNames()).toEqual([
       'Overview',
       'Itinerary',
       'Bookings',
@@ -335,7 +336,7 @@ describe('the section', () => {
       'Checklists',
       'Members',
     ]);
-    expect(screen.getByRole('tab', { name: 'Bookings', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Bookings');
   });
 
   it('asks for nothing until it is looked at', async () => {
@@ -361,18 +362,48 @@ describe('the section', () => {
     await open();
     const card = within(group('Flight: Flight to Lisbon, Booked'));
     expect(card.getByText('JFK → LIS')).toBeTruthy();
-    expect(card.getByText('Fri 12 Mar 2027, 09:00 America/New_York')).toBeTruthy();
-    expect(card.getByText('Fri 12 Mar 2027, 20:30 Europe/Lisbon')).toBeTruthy();
+    // The day is the heading: the card says only the local times, and the zones once.
+    const times = card.getByText('09:00 → 20:30');
+    expect(times.props.accessibilityLabel).toBe(
+      'Departs Fri 12 Mar 2027, 09:00 America/New_York; Arrives Fri 12 Mar 2027, 20:30 Europe/Lisbon',
+    );
+    // Seen, not spoken: the times above say their zones in full.
+    expect(
+      card.getByText('New York time → Lisbon time', { includeHiddenElements: true }),
+    ).toBeTruthy();
+    expect(text(/Fri 12 Mar 2027, 09:00/)).toBe(0);
     // 09:00 in New York is 14:00 in Lisbon: the server says 6 h 30 min.
     expect(card.getByText('6 h 30 min')).toBeTruthy();
-    expect(card.getByText('TAP')).toBeTruthy();
+    expect(card.getByText('Flight · TAP')).toBeTruthy();
+    expect(card.getByText('Booked')).toBeTruthy();
+  });
+
+  it('keeps the full zones, the address and the whole notes in the details', async () => {
+    server.state.bookings[0].address = 'Terminal 1, Humberto Delgado Airport';
+    server.state.bookings[0].locationName = 'Lisbon airport';
+    await open();
+    expect(text('America/New_York')).toBe(0);
+    expect(text('Terminal 1, Humberto Delgado Airport')).toBe(0);
+    const details = button('Details of Flight to Lisbon');
+    expect(details.props.accessibilityState.expanded).toBe(false);
+    await press('Details of Flight to Lisbon');
+    expect(button('Details of Flight to Lisbon').props.accessibilityState.expanded).toBe(true);
+    const card = within(group('Flight: Flight to Lisbon, Booked'));
+    expect(card.getByText('Departure time zone')).toBeTruthy();
+    expect(card.getByText('America/New_York')).toBeTruthy();
+    expect(card.getByText('Arrival time zone')).toBeTruthy();
+    expect(card.getByText('Europe/Lisbon')).toBeTruthy();
+    expect(card.getByText('Terminal 1, Humberto Delgado Airport')).toBeTruthy();
+    expect(card.getByText(SECRET.notes)).toBeTruthy();
+    await press('Details of Flight to Lisbon');
+    expect(text('America/New_York')).toBe(0);
   });
 
   it('shows a stay with check-in, check-out and nights from the dates, and no duration', async () => {
     await open();
     const card = within(group('Accommodation: Hotel Alfama, Booked'));
-    expect(card.getByText('Check-in')).toBeTruthy();
-    expect(card.getByText('Check-out')).toBeTruthy();
+    // The check-in day is the heading; the check-out day is said, without the year it shares.
+    expect(card.getByText('Check-out Mon 15 Mar')).toBeTruthy();
     expect(card.getByText('3 nights')).toBeTruthy();
     expect(card.queryByText('Duration')).toBeNull();
     expect(card.getByText('Alfama')).toBeTruthy();
@@ -381,7 +412,7 @@ describe('the section', () => {
   it('shows other categories by title, date and time, never a duration or a stop', async () => {
     await open();
     const card = within(group('Restaurant: Dinner at Belcanto, Planned'));
-    expect(card.getByText('Sat 13 Mar 2027, 20:00')).toBeTruthy();
+    expect(card.getByText('20:00').props.accessibilityLabel).toBe('Starts Sat 13 Mar 2027, 20:00');
     expect(card.queryByText('Duration')).toBeNull();
     const train = within(group('Train: Train to Porto, Planned'));
     expect(train.getByText('Lisboa → Porto')).toBeTruthy();
@@ -408,7 +439,9 @@ describe('the section', () => {
     await open();
     const card = within(group('Other: Museum pass, Cancelled'));
     expect(card.getByText('Cancelled')).toBeTruthy();
-    expect(card.getByText('No date yet')).toBeTruthy();
+    // Its heading says it has no date; the card does not say it again.
+    expect(within(group('Bookings with no date')).getByText('Museum pass')).toBeTruthy();
+    expect(text('No date yet')).toBe(0);
   });
 
   it('names a card without its confirmation reference', async () => {
@@ -507,57 +540,128 @@ describe('the section', () => {
   it('reads again on re-entering only after 30 seconds', async () => {
     await open();
     expect(listMock).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     await flush();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(10_000);
     });
-    await fireEvent.press(screen.getByRole('tab', { name: 'Bookings' }));
+    await openSection('Bookings');
     await flush();
     expect(listMock).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     await flush();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(31_000);
     });
-    await fireEvent.press(screen.getByRole('tab', { name: 'Bookings' }));
+    await openSection('Bookings');
     await flush();
     expect(listMock).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('filters', () => {
-  it('count the categories, filter on pressing, and say which is chosen', async () => {
+  const pick = async (filter: string | RegExp, option: string | RegExp) => {
+    await press(filter);
+    await choose(option);
+  };
+
+  it('are two compact menus that count, filter on choosing, and say which is chosen', async () => {
     await open();
+    expect(text('Category')).toBe(1);
+    expect(text('Status')).toBe(1);
+    const category = button('Category: all categories');
+    expect(category.props.accessibilityState.expanded).toBe(false);
+    await press('Category: all categories');
+    expect(button('Category: all categories').props.accessibilityState.expanded).toBe(true);
     expect(radio('All categories, 5 bookings').props.accessibilityState.checked).toBe(true);
-    expect(radio('Flight, 1 bookings')).toBeTruthy();
-    expect(radio('Bus, 0 bookings')).toBeTruthy();
-    await choose('Train, 1 bookings');
-    expect(radio('Train, 1 bookings').props.accessibilityState.checked).toBe(true);
+    expect(radio('Flight, 1 booking')).toBeTruthy();
+    // A category with no booking is not offered.
+    expect(screen.queryByRole('radio', { name: /^Bus/ })).toBeNull();
+    await choose('Train, 1 booking');
+    expect(button('Category: Train')).toBeTruthy();
     expect(screen.getByText('Train to Porto')).toBeTruthy();
     expect(text('Hotel Alfama')).toBe(0);
+    expect(screen.getByText('1 of 5 bookings')).toBeTruthy();
+    await press('Category: Train');
+    expect(radio('Train, 1 booking').props.accessibilityState.checked).toBe(true);
   });
 
-  it('filter by status, and the category counts follow it', async () => {
+  it('filter by status, and the counts of each follow the other', async () => {
     await open();
-    await choose('Booked');
+    await press('Status: any status');
+    expect(radio('Any status, 5 bookings').props.accessibilityState.checked).toBe(true);
+    expect(radio('Planned, 2 bookings')).toBeTruthy();
+    await choose('Booked, 2 bookings');
     expect(screen.getByText('Hotel Alfama')).toBeTruthy();
     expect(text('Museum pass')).toBe(0);
+    await press('Category: all categories');
     expect(radio('All categories, 2 bookings')).toBeTruthy();
-    await choose('Cancelled');
-    expect(screen.getByText('Museum pass')).toBeTruthy();
-    expect(text('Hotel Alfama')).toBe(0);
+    expect(screen.queryByRole('radio', { name: /^Other/ })).toBeNull();
+    await choose('Accommodation, 1 booking');
+    await press('Status: Booked');
+    expect(radio('Any status, 1 booking')).toBeTruthy();
+    await choose('Cancelled, 0 bookings');
+    expect(screen.getByText('No bookings match these filters')).toBeTruthy();
   });
 
   it('says there are no matches, apart from there being no bookings, and clears', async () => {
     await open();
-    await choose('Bus, 0 bookings');
+    await pick('Category: all categories', 'Train, 1 booking');
+    await pick('Status: any status', 'Booked, 0 bookings');
     expect(screen.getByText('No bookings match these filters')).toBeTruthy();
     expect(text('No bookings yet')).toBe(0);
     expect(button('New booking')).toBeTruthy();
+    // One way to clear while nothing matches.
+    expect(screen.getAllByRole('button', { name: 'Clear filters' })).toHaveLength(1);
     await press('Clear filters');
     expect(screen.getByText('Hotel Alfama')).toBeTruthy();
-    expect(radio('All categories, 5 bookings').props.accessibilityState.checked).toBe(true);
+    expect(button('Category: all categories')).toBeTruthy();
+    expect(button('Status: any status')).toBeTruthy();
+  });
+
+  it('offer Clear beside them while they narrow the list', async () => {
+    await open();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    await pick('Status: any status', 'Cancelled, 1 booking');
+    expect(screen.getByText('Museum pass')).toBeTruthy();
+    await press('Clear filters');
+    expect(screen.getByText('5 bookings')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+
+  it('keep offering a chosen category after its last booking goes, with its count', async () => {
+    await open();
+    await press('Category: all categories');
+    await choose('Restaurant, 1 booking');
+    await menuAction('Booking actions for Dinner at Belcanto', 'Delete Dinner at Belcanto');
+    await confirm('Delete booking');
+    expect(screen.getByText('No bookings match these filters')).toBeTruthy();
+    await press('Category: Restaurant');
+    expect(radio('Restaurant, 0 bookings').props.accessibilityState.checked).toBe(true);
+  });
+
+  it('open again once there is no booking left, so the next one is seen', async () => {
+    server.state.bookings = server.state.bookings.slice(0, 2);
+    await open();
+    await press('Category: all categories');
+    await choose('Flight, 1 booking');
+    for (const title of ['Flight to Lisbon', 'Hotel Alfama']) {
+      server.state.bookings = server.state.bookings.filter((b) => b.title !== title);
+    }
+    await press('Refresh bookings');
+    expect(screen.getByText('No bookings yet')).toBeTruthy();
+    server.state.bookings = [booking('b-new', 'Train home', { category: 'TRAIN' })];
+    await press('Refresh bookings');
+    expect(screen.getByText('Train home')).toBeTruthy();
+    expect(text('No bookings match these filters')).toBe(0);
+  });
+
+  it('are not offered for a single booking', async () => {
+    server.state.bookings = server.state.bookings.slice(0, 1);
+    await open();
+    expect(screen.getByText('1 booking')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Category:/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Status:/ })).toBeNull();
   });
 });
 
@@ -644,7 +748,7 @@ describe('menus and permissions', () => {
     await open();
     await press('Booking actions for Dinner at Belcanto');
     expect(screen.queryByTestId('menu-modal')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     await flush();
     expect(screen.queryByTestId('menu-modal')).toBeNull();
   });
@@ -1789,9 +1893,9 @@ describe('narrow and wide screens', () => {
     server.state.bookings[1].expenseId = 'exp-1';
     server.deleteExpense('exp-1');
     await open();
-    expect(text('Category')).toBe(narrow ? 0 : 1);
-    expect(text('Status')).toBe(narrow ? 0 : 1);
-    expect(sideways('Filter by category')).toBe(narrow);
+    // The filters never scroll sideways: two buttons, whatever the width.
+    expect(sideways('Category: all categories')).toBe(false);
+    expect(sideways('Status: any status')).toBe(false);
     expect(button('Unlink the deleted expense from Hotel Alfama')).toBeTruthy();
     await press('New booking');
     expect(dialog().getByText('Category')).toBeTruthy();

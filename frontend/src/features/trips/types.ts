@@ -18,10 +18,19 @@ export type Trip = {
   coverColor: string;
   /** The photograph chosen for it, if any; the color shows without one. */
   cover?: TripCoverDto;
+  /** Members including the owner, when the server said (the list carries it); never guessed. */
+  memberCount?: number | null;
 };
 
 /** A trip plus its derived status; computed once by `useTrips`, never stored on the server. */
-export type TripWithStatus = Trip & { status: TripStatus };
+export type TripWithStatus = Trip & {
+  status: TripStatus;
+  /**
+   * Where the trip stands today in a few words ("Day 3 of 8", "Starts in 12 days"), derived from
+   * the dates together with `status`; null for a past trip and for dates that cannot be trusted.
+   */
+  timing?: string | null;
+};
 
 /** What the details screen shows: a card's trip plus the description, who owns it and my role. */
 export type TripDetails = Trip & {

@@ -72,6 +72,13 @@ export function groupActivities(
 
 export const countOf = (day: DayActivities) => day.timed.length + day.untimed.length;
 
+/** Cancelled activities of a day: kept, and shown dimmed, but they are not on the plan. */
+export const cancelledOf = (day: DayActivities) =>
+  [...day.timed, ...day.untimed].filter((a) => a.status === 'CANCELLED').length;
+
+/** What is still planned or done: every activity that is not cancelled. */
+export const activeOf = (day: DayActivities) => countOf(day) - cancelledOf(day);
+
 /**
  * The group an activity can be moved within by hand, in its current order: the untimed ones of its
  * day (a day outside the trip's dates too) or the unscheduled ones. Null for a timed activity.

@@ -43,9 +43,9 @@ export function Banner({
     if (shared) say?.('polite', message);
   }, [shared, say, message]);
 
-  const color = (
-    { error: 'error', success: 'ok', info: 'muted', warning: 'accentStrong' } as const
-  )[tone];
+  const color = ({ error: 'error', success: 'ok', info: 'muted', warning: 'warning' } as const)[
+    tone
+  ];
   const text = (
     <Text variant="label" color={color} style={icon || compact ? styles.grow : undefined}>
       {message}
@@ -63,11 +63,7 @@ export function Banner({
       ]}
     >
       {icon ? (
-        <Icon
-          name={icon}
-          size={20}
-          color={tone === 'warning' ? colors.accentStrong : colors.muted}
-        />
+        <Icon name={icon} size={20} color={tone === 'warning' ? colors.warning : colors.muted} />
       ) : null}
       {text}
     </View>
@@ -106,5 +102,5 @@ const styles = StyleSheet.create({
   error: { backgroundColor: colors.errorSoft, borderColor: colors.errorBorder },
   success: { backgroundColor: colors.successSoft, borderColor: colors.successBorder },
   info: { backgroundColor: colors.infoSoft, borderColor: colors.infoBorder },
-  warning: { backgroundColor: colors.accentSoft, borderColor: colors.accentStrong },
+  warning: { backgroundColor: colors.warningSoft, borderColor: colors.warningBorder },
 });

@@ -15,7 +15,8 @@ jest.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }));
 jest.mock('@/api/trips', () => ({ listTrips: jest.fn() }));
 // My Trips also shows the pending-invitations card; here the inbox is always empty (it has its own
 // tests in features/invitations). A plain function, so `resetAllMocks` leaves it alone.
-jest.mock('@/api/invitations', () => ({ listMyInvitations: async () => [] }));
+let mockInbox: unknown[] = [];
+jest.mock('@/api/invitations', () => ({ listMyInvitations: async () => mockInbox }));
 jest.mock('@/features/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 'user-1' }, status: 'signedIn' }),
 }));
@@ -88,6 +89,7 @@ async function renderScreen() {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockInbox = [];
   mockFocused = true;
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
   // Only the clock is faked, so timers and promises behave normally. "Today" is 15 June 2026.
@@ -158,27 +160,187 @@ describe('My Trips', () => {
     expect(listMock).toHaveBeenCalledTimes(1);
   });
 
-  it('lists trips under Upcoming and Past from the dates, with name and destination', async () => {
+  it('lists trips under Upcoming and Past trips from the dates, with name and destination', async () => {
     listMock.mockResolvedValue(TRIPS);
     await renderScreen();
     expect(await screen.findByText('Spring in Lisbon')).toBeTruthy();
 
     expect(screen.getByRole('header', { name: 'Upcoming' })).toBeTruthy();
-    expect(screen.getByRole('header', { name: 'Past' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Past trips' })).toBeTruthy();
+    // Nothing is under way on 15 June 2026: that group is not drawn at all.
+    expect(screen.queryByRole('header', { name: 'Active now' })).toBeNull();
     expect(screen.getByText('Lisbon, Portugal')).toBeTruthy();
     expect(screen.getByText('Kyoto, Japan')).toBeTruthy();
     expect(screen.getByText('Marrakech, Morocco')).toBeTruthy();
-    expect(screen.getByText('12 Mar - 18 Mar 2027')).toBeTruthy();
-    // The API has no participant count: the card must not invent one.
-    expect(screen.queryByText(/traveler/)).toBeNull();
+    // The dates with the length of the trip, as one line.
+    expect(screen.getByText('12 Mar - 18 Mar 2027 · 7 days')).toBeTruthy();
+    // The list carries no member count here: the card must not invent one.
+    expect(screen.queryByText(/traveller/)).toBeNull();
 
-    // Each card says which section it is in; the one that ended in May is past.
+    // A card is named by its summary, the state included when it is not the default; no chip says
+    // it, since the section heading does.
     expect(
-      screen.getByLabelText('Old souks. Marrakech, Morocco. 20 May - 27 May 2026. Past.'),
+      screen.getByLabelText('Old souks. Marrakech, Morocco. 20 May - 27 May 2026, 8 days. Past.'),
     ).toBeTruthy();
     expect(
-      screen.getByLabelText('Spring in Lisbon. Lisbon, Portugal. 12 Mar - 18 Mar 2027. Upcoming.'),
+      screen.getByLabelText(
+        'Spring in Lisbon. Lisbon, Portugal. 12 Mar - 18 Mar 2027, 7 days. Starts in 270 days.',
+      ),
     ).toBeTruthy();
+    expect(screen.getAllByText('Upcoming')).toHaveLength(1);
+    expect(screen.queryByText('Past')).toBeNull();
+  });
+
+  describe('groups', () => {
+    // "Today" is 15 June 2026 (12:00 local).
+    const boundary = [
+      dto('ends-today', 'Ends today', 'Bergen', 'NO', '2026-06-10', '2026-06-15'),
+      dto('starts-today', 'Starts today', 'Oslo', 'NO', '2026-06-15', '2026-06-20'),
+      dto('one-day-today', 'One day today', 'Ghent', 'BE', '2026-06-15', '2026-06-15'),
+      dto('tomorrow', 'Starts tomorrow', 'Seville', 'ES', '2026-06-16', '2026-06-18'),
+      dto('yesterday', 'Ended yesterday', 'Porto', 'PT', '2026-06-10', '2026-06-14'),
+    ];
+    const headings = () =>
+      screen
+        .getAllByRole('header')
+        .map((h) => h.props.children)
+        .filter((name) => name !== 'My Trips');
+    const labelOf = (name: string) =>
+      screen.getByLabelText(new RegExp(`^${name}\\.`)).props.accessibilityLabel as string;
+
+    it('puts a trip in progress under Active now, the boundary days included', async () => {
+      listMock.mockResolvedValue(boundary);
+      await renderScreen();
+      await screen.findByText('Ends today');
+
+      expect(headings()).toEqual(['Active now', 'Upcoming', 'Past trips']);
+      expect(labelOf('Ends today')).toMatch(/Day 6 of 6\. Active now\.$/);
+      expect(labelOf('Starts today')).toMatch(/Day 1 of 6\. Active now\.$/);
+      expect(labelOf('One day today')).toMatch(/Day 1 of 1\. Active now\.$/);
+      expect(labelOf('Starts tomorrow')).toMatch(/Starts tomorrow\.$/);
+      expect(labelOf('Ended yesterday')).toMatch(/Past\.$/);
+    });
+
+    it('orders each group: active by the day it ends (then starts), upcoming by start, past latest first', async () => {
+      listMock.mockResolvedValue([
+        ...boundary,
+        dto('later', 'Later', 'Rome', 'IT', '2026-09-01', '2026-09-04'),
+        dto('older', 'Older', 'Nice', 'FR', '2025-01-01', '2025-01-04'),
+      ]);
+      await renderScreen();
+      await screen.findByText('Later');
+      const order = screen
+        .getAllByRole('link')
+        .map((link) => (link.props.accessibilityLabel as string).split('.')[0]);
+      expect(order).toEqual([
+        'Ends today',
+        'One day today',
+        'Starts today',
+        'Starts tomorrow',
+        'Later',
+        'Ended yesterday',
+        'Older',
+      ]);
+    });
+
+    it('hides every group that is empty, and says nothing about it', async () => {
+      listMock.mockResolvedValue([boundary[4]]);
+      await renderScreen();
+      await screen.findByText('Ended yesterday');
+      expect(headings()).toEqual(['Past trips']);
+      expect(screen.queryByText(/No upcoming trips/)).toBeNull();
+      expect(screen.queryByText(/past trips will show up/)).toBeNull();
+      // The way to a new trip stays at the top.
+      expect(screen.getByRole('button', { name: 'New trip' })).toBeTruthy();
+    });
+
+    it('classifies by calendar day: the time of day cannot move a boundary', async () => {
+      jest.setSystemTime(new Date(2026, 5, 15, 23, 59, 59));
+      listMock.mockResolvedValue(boundary);
+      await renderScreen();
+      await screen.findByText('Ends today');
+      expect(labelOf('Ends today')).toMatch(/Active now\.$/);
+      expect(labelOf('Ended yesterday')).toMatch(/Past\.$/);
+    });
+  });
+
+  describe('a card', () => {
+    const LONG =
+      'A very long trip title that goes on: Interrail across Central Europe, the Balkans and the Adriatic coast, 2027';
+
+    it('lets the title take two lines and keeps the complete title in its name', async () => {
+      listMock.mockResolvedValue([
+        dto('long', LONG, 'Ljubljana', 'SI', '2027-06-01', '2027-06-20'),
+      ]);
+      await renderScreen();
+      const title = await screen.findByText(LONG);
+      expect(title.props.numberOfLines).toBe(2);
+      expect(screen.getByLabelText(new RegExp(`^${LONG}\\. Ljubljana, Slovenia\\.`))).toBeTruthy();
+    });
+
+    it('says how many travel only when the list says and there is more than one', async () => {
+      listMock.mockResolvedValue([
+        { ...dto('solo', 'Just me', 'Bern', 'CH', '2027-02-01', '2027-02-03'), memberCount: 1 },
+        {
+          ...dto('four', 'The four of us', 'Graz', 'AT', '2027-03-01', '2027-03-03'),
+          memberCount: 4,
+        },
+        dto('unknown', 'No count', 'Linz', 'AT', '2027-04-01', '2027-04-03'),
+      ]);
+      await renderScreen();
+      await screen.findByText('Just me');
+      expect(screen.getAllByText(/travellers?/)).toHaveLength(1);
+      expect(screen.getByText('Starts in 259 days · 4 travellers')).toBeTruthy();
+      expect(screen.queryByText(/0 traveller/)).toBeNull();
+    });
+
+    it('has no initial and no status chip, with or without a cover', async () => {
+      listMock.mockResolvedValue(TRIPS);
+      await renderScreen();
+      await screen.findByText('Spring in Lisbon');
+      for (const initial of ['L', 'K', 'M']) {
+        expect(screen.queryByText(initial, { includeHiddenElements: true })).toBeNull();
+      }
+      expect(screen.queryByText('Past')).toBeNull();
+      expect(screen.queryByText('Active')).toBeNull();
+    });
+  });
+
+  describe('pending invitations', () => {
+    const invitation = {
+      id: 'inv-1',
+      status: 'PENDING',
+      createdAt: '2026-06-01T00:00:00Z',
+      expiresAt: '2026-07-01T00:00:00Z',
+      trip: {
+        name: 'Greek islands',
+        destinationCity: 'Naxos',
+        destinationCountry: 'GR',
+        startDate: '2027-06-01',
+        endDate: '2027-06-09',
+      },
+      invitedBy: { displayName: 'Dora' },
+    };
+
+    it('stay above the groups of trips, so they are the first thing found', async () => {
+      mockInbox = [invitation];
+      listMock.mockResolvedValue(TRIPS);
+      await renderScreen();
+      const invite = await screen.findByText('Greek islands');
+      await screen.findByText('Spring in Lisbon');
+      const all = screen.getAllByText(/.+/).map((n) => n);
+      const position = (text: string) => all.findIndex((n) => n.props.children === text);
+      expect(position('Greek islands')).toBeLessThan(position('Upcoming'));
+      expect(invite).toBeTruthy();
+    });
+
+    it('are still there when there are no trips at all', async () => {
+      mockInbox = [invitation];
+      listMock.mockResolvedValue([]);
+      await renderScreen();
+      expect(await screen.findByText('Greek islands')).toBeTruthy();
+      expect(await screen.findByText('No trips yet')).toBeTruthy();
+    });
   });
 
   it('the New trip button opens the form', async () => {

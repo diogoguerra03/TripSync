@@ -1,14 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
   Platform,
   Pressable,
   StyleSheet,
+  type PressableStateCallbackType,
   View,
 } from 'react-native';
 
 import { ACTIVITY_STATUSES, type ActivityDto, type ActivityStatus } from '@/api/activities';
+import { Badge } from '@/components/Badge';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { MenuList, type MenuOption } from '@/components/MenuList';
@@ -20,7 +22,7 @@ import { formatShortDate } from '@/features/trips/format';
 import { colors, DISABLED_OPACITY, MIN_TOUCH, radii, spacing } from '@/theme';
 
 import { isOvernight } from './grouping';
-import { CATEGORY, STATUS_LABEL } from './labels';
+import { CATEGORY, distinctLocation, STATUS_LABEL } from './labels';
 
 type ActivityCardProps = {
   activity: ActivityDto;
@@ -52,6 +54,11 @@ type ActivityCardProps = {
   onCancelPick: () => void;
   /** "Show on map", where there is a map and the activity can be drawn on it. */
   onShowOnMap?: (activity: ActivityDto) => void;
+  /**
+   * Beside the map: the card itself (what it says, not its controls) selects its marker, instead of
+   * a button of its own. Only with `onShowOnMap`.
+   */
+  selectsOnMap?: boolean;
   /** The number of its marker on the map as it is now, if it is on it. */
   marker?: number | null;
   /** The activity selected on the map beside the list. */
@@ -61,21 +68,20 @@ type ActivityCardProps = {
   onRevealed?: () => void;
 };
 
-export type ActivityMenu = 'status' | 'actions';
+export type ActivityMenu = 'actions';
+
+/** Web: the pointer is over it (react-native-web adds `hovered` to a Pressable's state). */
+const hovering = (state: PressableStateCallbackType) =>
+  (state as PressableStateCallbackType & { hovered?: boolean }).hovered === true;
 
 /**
- * Below this card width a timed activity puts its time above the title. Side by side, the time,
- * icon and menu take about 180: under 340 the title would be left with less than 160. That is the
- * case on phones narrower than about 400.
- */
-export const STACKED_CARD_BELOW = 340;
-
-/** Whether the card is too narrow for the time beside the title. Unmeasured (0) is not. */
-export const isNarrowCard = (width: number) => width > 0 && width < STACKED_CARD_BELOW;
-
-/**
- * One activity on a compact row: its time first, then what and where, its status (a selector) and
- * an overflow menu: edit, schedule, manual order and delete.
+ * One activity on a compact row: a box to tick it off (one press from planned to completed), then
+ * its time, title, and what and where, and an overflow menu: edit, schedule, manual order, status
+ * (cancelled is there, two presses away) and delete. Planned says nothing; completed and cancelled
+ * have a chip, and a cancelled one is struck through and has no box.
+ *
+ * Beside the map (`selectsOnMap`) the text of a located card is itself the button that selects its
+ * marker; elsewhere a small map button does it. The two are never nested in another control.
  */
 export function ActivityCard({
   activity,
@@ -97,25 +103,26 @@ export function ActivityCard({
   onPickDate,
   onCancelPick,
   onShowOnMap,
+  selectsOnMap = false,
   marker = null,
   selected,
   reveal = false,
   onRevealed,
 }: ActivityCardProps) {
-  const { title, startTime, endTime, locationName, status } = activity;
+  const { title, startTime, endTime, status } = activity;
   const category = CATEGORY[activity.category];
+  const location = distinctLocation(title, activity.locationName);
   const overnight = isOvernight(startTime, endTime);
   const cancelled = status === 'CANCELLED';
-  const settled = cancelled || status === 'COMPLETED';
+  const completed = status === 'COMPLETED';
+  const settled = cancelled || completed;
   const off = disabled || pending;
-  const statusButton = useRef<ComponentRef<typeof View>>(null);
+  const doneBox = useRef<ComponentRef<typeof View>>(null);
   const actionsButton = useRef<ComponentRef<typeof View>>(null);
-  const statusPill = useRef<ComponentRef<typeof View>>(null);
-  useWebBusy(statusButton, pending, disabled);
+  // Also when the box appears during a save (a cancelled one set back to planned).
+  useWebBusy(doneBox, pending && !cancelled, disabled);
   const card = useRef<ComponentRef<typeof View>>(null);
-  // The card's own width, not the window's: a sidebar or a future split view narrows it too.
-  const [width, setWidth] = useState(0);
-  const stacked = Boolean(startTime) && isNarrowCard(width);
+  const detailsId = useId();
   const removed = useRef(onRemovedWithFocus);
   // An open menu holds the focus, though it is not inside the card in the page.
   const menuOpen = useRef(false);
@@ -132,7 +139,6 @@ export function ActivityCard({
       if (menuOpen.current || node?.contains?.(document.activeElement)) handOn();
     };
   }, []);
-  const toggle = (which: ActivityMenu) => onMenu(menu === which ? null : which);
 
   // Chosen on the map: scrolled to only as far as needed, and the focus stays where it is.
   const revealed = useRef(onRevealed);
@@ -220,127 +226,167 @@ export function ActivityCard({
     });
   }
 
+  const timeLabel = startTime
+    ? `From ${startTime}${endTime ? ` to ${endTime}` : ''}${overnight ? ', ends next day' : ''}`
+    : null;
+  const mapLabel = `Show ${title} on map${marker === null ? '' : `, marker ${marker}`}`;
+  const selectable = Boolean(onShowOnMap) && selectsOnMap;
+
+  // What the card says: time, title, then what and where. Beside the map it is the select button.
+  const details = (
+    <>
+      {startTime ? (
+        <View accessible accessibilityLabel={timeLabel ?? undefined} style={styles.time}>
+          <Text variant="label" color={settled ? 'muted' : 'primary'}>
+            {endTime ? `${startTime} – ${endTime}` : startTime}
+          </Text>
+          {overnight ? (
+            <Text variant="caption" color="muted">
+              next day
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      <Text
+        variant="label"
+        color={settled ? 'muted' : 'text'}
+        style={cancelled ? styles.struck : undefined}
+      >
+        {title}
+      </Text>
+      <View style={styles.details}>
+        <Icon name={category.icon} size={14} color={settled ? colors.muted : colors.primary} />
+        <Text variant="caption" color="muted">
+          {category.label}
+        </Text>
+        {location ? (
+          <>
+            <Text variant="caption" color="muted" aria-hidden>
+              ·
+            </Text>
+            <Text variant="caption" color="muted" style={styles.location}>
+              {location}
+            </Text>
+          </>
+        ) : null}
+      </View>
+      {showDate && activity.date ? (
+        <Text variant="caption" color="primary">
+          {formatShortDate(activity.date) ?? activity.date}
+        </Text>
+      ) : null}
+      {cancelled ? (
+        // Completed says it with its ticked box alone; cancelled has no box, so it is written.
+        <View style={styles.chips}>
+          <Badge label={STATUS_LABEL[status]} tone="neutral" />
+        </View>
+      ) : null}
+    </>
+  );
+
   return (
     <View
       ref={card}
       role="listitem"
       accessibilityLabel={title}
       aria-label={title}
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={[styles.card, settled && styles.settled, selected && styles.chosen]}
+      style={[styles.card, cancelled && styles.settled, selected && styles.chosen]}
     >
-      <View style={[styles.row, stacked && styles.rowStacked]}>
-        {startTime ? (
-          <View
-            accessible
-            accessibilityLabel={`From ${startTime}${endTime ? ` to ${endTime}` : ''}${overnight ? ', ends next day' : ''}`}
-            style={stacked ? styles.timeStacked : styles.time}
-          >
-            <Text variant="heading" color={settled ? 'muted' : 'primary'}>
-              {startTime}
-            </Text>
-            {endTime ? (
-              <Text variant="caption" color="muted">
-                {`– ${endTime}`}
-              </Text>
-            ) : null}
-            {overnight ? (
-              <Text variant="caption" color="accentStrong">
-                next day
-              </Text>
-            ) : null}
+      <View style={styles.row}>
+        {cancelled ? (
+          // Nothing to tick off: it is restored from the menu.
+          <View style={styles.box} aria-hidden importantForAccessibility="no-hide-descendants">
+            <Icon name="close-circle-outline" size={22} color={colors.muted} />
           </View>
-        ) : null}
-        <View style={styles.icon}>
-          <Icon name={category.icon} size={18} color={colors.primary} />
-        </View>
-        <View style={styles.text}>
-          <Text
-            variant="label"
-            color={settled ? 'muted' : 'text'}
-            style={cancelled ? styles.struck : undefined}
+        ) : (
+          <Pressable
+            ref={doneBox}
+            role="checkbox"
+            accessibilityRole="checkbox"
+            accessibilityLabel={`Mark ${title} as completed`}
+            accessibilityState={{ checked: completed, disabled: off, busy: pending }}
+            aria-checked={completed}
+            aria-busy={pending}
+            // Not disabled while saving, so the focus stays here (see IconButton).
+            disabled={disabled || undefined}
+            onPress={
+              off ? undefined : () => onStatus(activity, completed ? 'PLANNED' : 'COMPLETED')
+            }
+            style={(state) => [
+              styles.box,
+              styles.pressable,
+              off && styles.disabled,
+              hovering(state) && !off && styles.boxHovered,
+            ]}
           >
-            {title}
-          </Text>
-          <View style={styles.details}>
-            <Text variant="caption" color="muted">
-              {category.label}
-            </Text>
-            {locationName ? (
-              <>
-                <Text variant="caption" color="muted" aria-hidden>
-                  ·
-                </Text>
-                <Text variant="caption" color="muted" style={styles.location}>
-                  {locationName}
-                </Text>
-              </>
-            ) : null}
-          </View>
-          {showDate && activity.date ? (
-            <Text variant="caption" color="accentStrong">
-              {formatShortDate(activity.date) ?? activity.date}
-            </Text>
-          ) : null}
-          <View style={styles.controls}>
-            <Pressable
-              ref={statusButton}
-              accessibilityRole="button"
-              accessibilityLabel={`Status of ${title}: ${STATUS_LABEL[status]}`}
-              accessibilityState={{ disabled: off, busy: pending, expanded: menu === 'status' }}
-              aria-busy={pending}
-              aria-expanded={menu === 'status'}
-              aria-haspopup="menu"
-              // Not disabled while saving, so the focus stays here (see IconButton).
-              disabled={disabled || undefined}
-              onPress={off ? undefined : () => toggle('status')}
-              style={[styles.statusTarget, off && styles.disabled]}
-            >
+            <View style={[styles.tick, completed && styles.ticked]}>
+              {completed ? <Icon name="checkmark" size={16} color={colors.onPrimary} /> : null}
+            </View>
+          </Pressable>
+        )}
+        {selectable ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={mapLabel}
+            accessibilityHint={timeLabel ?? undefined}
+            aria-describedby={detailsId}
+            accessibilityState={{ selected }}
+            // Pressing again does not undo it: said only where the choice is shown.
+            aria-pressed={selected}
+            onPress={() => onShowOnMap?.(activity)}
+            style={(state) => [
+              styles.text,
+              styles.selectable,
+              (hovering(state) || state.pressed) && !selected && styles.selectableHovered,
+            ]}
+          >
+            <View nativeID={detailsId} id={detailsId} style={styles.textInner}>
+              {details}
+            </View>
+            {marker !== null ? (
+              // The number its marker carries on the map as it is now.
               <View
-                ref={statusPill}
-                // Kept as a real view on Android, so the menu can be measured against it.
-                collapsable={false}
-                style={[styles.status, status === 'PLANNED' && styles.planned]}
+                style={[styles.markerNumber, completed && styles.markerDone, styles.markerCorner]}
+                aria-hidden
               >
-                <Text variant="caption" color={status === 'PLANNED' ? 'accentStrong' : 'muted'}>
-                  {STATUS_LABEL[status]}
+                <Text variant="caption" color={completed ? 'muted' : 'onPrimary'}>
+                  {marker}
                 </Text>
-                <Icon
-                  name="chevron-down"
-                  size={14}
-                  color={status === 'PLANNED' ? colors.accentStrong : colors.muted}
-                />
               </View>
-            </Pressable>
-            {onShowOnMap ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Show ${title} on map${marker === null ? '' : `, marker ${marker}`}`}
-                accessibilityState={{ selected }}
-                // Pressing again does not undo it: said only where the choice is shown.
-                aria-pressed={selected}
-                onPress={() => onShowOnMap(activity)}
-                style={styles.statusTarget}
-              >
-                <View style={styles.mapAction}>
-                  {marker === null ? (
-                    <Icon name="location-outline" size={16} color={colors.primary} />
-                  ) : (
-                    // The number its marker carries on the map as it is now.
-                    <View style={styles.markerNumber}>
-                      <Text variant="caption" color="onPrimary">
-                        {marker}
-                      </Text>
-                    </View>
-                  )}
-                  <Text variant="caption" color="primary">
-                    Show on map
+            ) : null}
+          </Pressable>
+        ) : (
+          <View style={styles.textInner}>{details}</View>
+        )}
+        {onShowOnMap && !selectable ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={mapLabel}
+            accessibilityState={{ selected }}
+            aria-pressed={selected}
+            onPress={() => onShowOnMap(activity)}
+            style={(state) => [styles.box, styles.pressable, hovering(state) && styles.boxHovered]}
+          >
+            {marker === null ? (
+              <Icon name="location-outline" size={20} color={colors.primary} />
+            ) : (
+              <View style={styles.mapIcon}>
+                <Icon name="location-outline" size={20} color={colors.primary} />
+                <View
+                  style={[styles.markerNumber, completed && styles.markerDone, styles.markerBadge]}
+                >
+                  <Text
+                    variant="caption"
+                    color={completed ? 'muted' : 'onPrimary'}
+                    style={styles.markerText}
+                  >
+                    {marker}
                   </Text>
                 </View>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
+              </View>
+            )}
+          </Pressable>
+        ) : null}
         {pending ? (
           <View
             accessible
@@ -358,33 +404,16 @@ export function ActivityCard({
           expanded={menu === 'actions'}
           disabled={disabled}
           busy={pending}
-          onPress={() => toggle('actions')}
+          onPress={() => onMenu(menu === 'actions' ? null : 'actions')}
         />
       </View>
 
-      {menu === 'status' ? (
-        <MenuList
-          label={`Status of ${title}`}
-          trigger={statusButton}
-          anchor={statusPill}
-          align="start"
-          onClose={() => onMenu(null)}
-          options={ACTIVITY_STATUSES.map((value) => ({
-            key: value,
-            label: STATUS_LABEL[value],
-            accessibilityLabel: `${STATUS_LABEL[value]}: ${title}`,
-            checked: value === status,
-            onSelect: () => {
-              if (value !== status) onStatus(activity, value);
-            },
-          }))}
-        />
-      ) : null}
       {menu === 'actions' ? (
         <MenuList
           label={`Actions for ${title}`}
           trigger={actionsButton}
           align="end"
+          initialFocus="first"
           onClose={() => onMenu(null)}
           options={[
             {
@@ -396,6 +425,16 @@ export function ActivityCard({
               onSelect: () => onEdit(activity),
             },
             ...(schedulingBlocked ? [] : scheduling),
+            ...ACTIVITY_STATUSES.map((value, index) => ({
+              key: value,
+              label: STATUS_LABEL[value],
+              accessibilityLabel: `${STATUS_LABEL[value]}: ${title}`,
+              heading: index === 0 ? 'Status' : undefined,
+              checked: value === status,
+              onSelect: () => {
+                if (value !== status) onStatus(activity, value);
+              },
+            })),
             {
               key: 'delete',
               label: 'Delete activity',
@@ -403,6 +442,7 @@ export function ActivityCard({
               icon: 'trash-outline',
               danger: true,
               opensSurface: true,
+              divider: true,
               onSelect: () => onDelete(activity),
             },
           ]}
@@ -434,19 +474,53 @@ export function ActivityCard({
 
 const styles = StyleSheet.create({
   card: {
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    paddingLeft: spacing.md,
-    paddingRight: spacing.xs,
+    paddingVertical: 2,
+    paddingRight: 2,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.md,
     backgroundColor: colors.surface,
   },
   settled: { backgroundColor: colors.surfaceMuted },
+  // Subtle: the card stays readable, its edge and a soft tint say it is the one on the map.
   chosen: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
-  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.sm },
-  mapAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  row: { flexDirection: 'row', alignItems: 'flex-start' },
+  // A full touch target for the box, the map button and the menu.
+  box: {
+    width: MIN_TOUCH,
+    height: MIN_TOUCH,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.md,
+  },
+  pressable: { cursor: 'pointer' },
+  boxHovered: { backgroundColor: colors.surfaceMuted },
+  tick: {
+    width: 22,
+    height: 22,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ticked: { borderColor: colors.ok, backgroundColor: colors.ok },
+  // The select button beside the map: what the card says, and the marker's number at its end.
+  text: { flex: 1, minWidth: 0, flexDirection: 'row', alignSelf: 'stretch' },
+  textInner: { flex: 1, minWidth: 0, paddingVertical: spacing.xs + 2, gap: 2 },
+  selectable: { cursor: 'pointer', borderRadius: radii.md, paddingHorizontal: spacing.xs },
+  selectableHovered: { backgroundColor: colors.surfaceMuted },
+  time: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing.sm },
+  details: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: spacing.xs,
+  },
+  location: { flexShrink: 1 },
+  chips: { flexDirection: 'row', paddingTop: 2 },
+  struck: { textDecorationLine: 'line-through' },
+  mapIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   markerNumber: {
     minWidth: 20,
     paddingHorizontal: spacing.xs,
@@ -454,50 +528,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     alignItems: 'center',
   },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  rowStacked: { flexWrap: 'wrap', rowGap: spacing.xs },
-  time: { width: 60, paddingTop: 2 },
-  // A full line of its own, so the icon, title and menu start on the next one.
-  timeStacked: {
-    width: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    columnGap: spacing.sm,
-  },
-  icon: {
-    width: 32,
-    height: 32,
-    marginTop: 4,
-    borderRadius: radii.pill,
-    backgroundColor: colors.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  text: { flex: 1, minWidth: 0, paddingTop: 2 },
-  details: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xs },
-  location: { flexShrink: 1 },
-  struck: { textDecorationLine: 'line-through' },
-  // The pill is small; the pressable around it keeps the full touch height.
-  statusTarget: {
-    alignSelf: 'flex-start',
-    minHeight: MIN_TOUCH,
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  status: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
+  markerCorner: { alignSelf: 'flex-start', marginTop: spacing.sm, marginLeft: spacing.xs },
+  // As a completed activity's marker is drawn on the map (MapLibreCanvas): pale, with a grey edge.
+  markerDone: {
+    backgroundColor: colors.surfaceMuted,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: colors.borderStrong,
   },
-  planned: { backgroundColor: colors.accentSoft, borderColor: colors.accentSoft },
+  markerBadge: { position: 'absolute', right: -8, top: -6, minWidth: 18 },
+  markerText: { fontSize: 11, lineHeight: 16 },
   disabled: { opacity: DISABLED_OPACITY, cursor: 'auto' },
   pending: { height: MIN_TOUCH, justifyContent: 'center' },
-  picker: { gap: spacing.sm },
+  picker: { gap: spacing.sm, padding: spacing.sm },
 });

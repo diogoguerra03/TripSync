@@ -15,7 +15,7 @@ import { LoadError } from '@/components/LoadError';
 import { ModalSheet } from '@/components/ModalSheet';
 import { Text } from '@/components/Text';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { INVITATION_STATUS_LABEL } from '@/features/members/invitationStatus';
+import { INVITATION_STATUS_LABEL, invitationTone } from '@/features/members/invitationStatus';
 import { countryName } from '@/features/trips/countries';
 import { formatDateRange, formatInstant } from '@/features/trips/format';
 import { spacing } from '@/theme';
@@ -129,7 +129,7 @@ function Details({
     <View style={styles.stack}>
       <Badge
         label={INVITATION_STATUS_LABEL[joined ? 'ACCEPTED' : declinedHere ? 'DECLINED' : status]}
-        tone={actionable ? 'accent' : 'neutral'}
+        tone={invitationTone(joined ? 'ACCEPTED' : declinedHere ? 'DECLINED' : status)}
       />
       {trip ? (
         <View style={styles.trip}>

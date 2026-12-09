@@ -54,6 +54,7 @@ import {
   queryActionTrigger,
   triggerNameFor,
 } from './menuActions.testkit';
+import { openSection } from '@/features/trips/sectionNav.testkit';
 
 /**
  * Removing a member, leaving and handing over a trip, with the real router, My Trips, details page and caches.
@@ -240,7 +241,7 @@ async function openTrip(map: Parameters<typeof renderRouter>[0] = routes) {
   await openMembers();
 }
 async function openMembers() {
-  await fireEvent.press(screen.getByRole('tab', { name: 'Members' }));
+  await openSection('Members');
   await screen.findByText('Bo');
 }
 /** Starts an action the way the page offers it: a button, or an item of an overflow menu. */
@@ -609,11 +610,11 @@ describe('a member', () => {
 describe('transferring ownership', () => {
   const TRIGGER = 'Transfer ownership to Bo';
   const transferToBo = () => pressAndConfirm(TRIGGER, 'Transfer ownership');
-  /** Names and role badges in the order they are on the page: each name is followed by its role. */
+  /** Names and the owner badge in the order they are on the page: the owner's name is followed by its badge. */
   const roster = () =>
-    screen.getAllByText(/^(Ana|Bo|Cy|Owner|Member)$/).map((node) => node.props.children);
-  const before = ['Ana', 'Owner', 'Bo', 'Member', 'Cy', 'Member'];
-  const after = ['Bo', 'Owner', 'Ana', 'Member', 'Cy', 'Member'];
+    screen.getAllByText(/^(Ana|Bo|Cy|Owner)$/).map((node) => node.props.children);
+  const before = ['Ana', 'Owner', 'Bo', 'Cy'];
+  const after = ['Bo', 'Owner', 'Ana', 'Cy'];
   /** What the server holds once the transfer has committed. */
   const commit = () => {
     server = [{ ...owned, role: 'MEMBER', ownerId: 'user-2' }];
@@ -1115,7 +1116,7 @@ describe('what the confirmations say about money', () => {
     financeMock.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     await openTrip();
     await start('Remove Bo from the trip');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     await act(async () => answer(money('user-1')));
 
     expect(screen.queryByTestId('alert-dialog')).toBeNull();

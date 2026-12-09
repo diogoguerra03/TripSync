@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
-import { ApiStatus } from '@/components/ApiStatus';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -17,13 +16,12 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { normalizeDisplayName, validateDisplayName } from '@/features/auth/validation';
 import { initialsOf } from '@/features/members/initials';
 import { UsernameSection } from '@/features/username/UsernameSection';
-import { colors, spacing, useLayout } from '@/theme';
+import { colors, spacing } from '@/theme';
 
 import { LogoutRow } from './LogoutRow';
 import { useProfile } from './useProfile';
 
 export function ProfileScreen({ now }: { now?: Date } = {}) {
-  const { isWide, isReady } = useLayout();
   const { signOut } = useAuth();
   const toast = useToast();
   const { state, saving, reload, save } = useProfile();
@@ -40,10 +38,6 @@ export function ProfileScreen({ now }: { now?: Date } = {}) {
   const name = draft ?? stored;
   // Compared as it would be sent: spaces alone change nothing.
   const canSave = unsettled || (draft !== null && normalizeDisplayName(draft) !== stored);
-
-  // The wide layout already shows the API status in the sidebar. Wait until the layout is known so
-  // a wide screen never mounts (and pings the API from) both.
-  const showApiStatus = isReady && !isWide;
 
   async function submit() {
     if (state.status !== 'ready' || saving || !canSave) return;
@@ -99,7 +93,7 @@ export function ProfileScreen({ now }: { now?: Date } = {}) {
           />
         </Card>
       ) : (
-        <Card padding={isWide ? 'spacious' : 'default'} style={styles.form}>
+        <Card padding="default" style={styles.form}>
           <SectionHeader title="Personal information" />
           <TextField
             ref={nameInput}
@@ -117,8 +111,8 @@ export function ProfileScreen({ now }: { now?: Date } = {}) {
             returnKeyType="done"
             onSubmitEditing={() => void submit()}
           />
-          {/* Full width on a phone; its own width, at the end, where there is room. */}
-          <View style={isWide ? styles.saveWide : undefined}>
+          {/* Its own width, at the end, on every screen: a full-width button under one field. */}
+          <View style={styles.save}>
             <Button
               label="Save changes"
               onPress={() => void submit()}
@@ -150,8 +144,6 @@ export function ProfileScreen({ now }: { now?: Date } = {}) {
         ) : null}
         <LogoutRow onPress={() => void logout()} busy={signingOut} />
       </Card>
-
-      {showApiStatus ? <ApiStatus /> : null}
     </Screen>
   );
 }
@@ -161,7 +153,7 @@ const styles = StyleSheet.create({
   // `minWidth: 0` lets a long name or address wrap instead of widening the page.
   grow: { flex: 1, minWidth: 0 },
   form: { gap: spacing.lg },
-  saveWide: { alignSelf: 'flex-end' },
+  save: { alignSelf: 'flex-end' },
   divider: { borderTopWidth: 1, borderTopColor: colors.border },
   accountTitle: {
     paddingHorizontal: spacing.lg,

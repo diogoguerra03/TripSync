@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
-import { focusRing, focusRingInset } from '@/theme';
+import { focusRing, focusRingInset, MOTION_CSS } from '@/theme';
 
 const ring = (style: typeof focusRing) =>
   `outline: ${style.outlineWidth}px ${style.outlineStyle} ${style.outlineColor};` +
@@ -21,12 +21,12 @@ export const FOCUS_RING_CSS = `
 :where(input, textarea):where(:focus-visible) { outline: none; }
 `;
 
-/** Web: adds the focus ring's style sheet to the page. */
+/** Web: adds the page-wide style sheet: the focus ring, and the motion tokens as CSS variables. */
 export function useFocusRingStyles() {
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const style = document.createElement('style');
-    style.textContent = FOCUS_RING_CSS;
+    style.textContent = FOCUS_RING_CSS + MOTION_CSS;
     document.head.appendChild(style);
     return () => style.remove();
   }, []);

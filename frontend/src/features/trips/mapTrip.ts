@@ -1,15 +1,16 @@
 import type { TripDto } from '@/api/trips';
 
 import { countryName } from './countries';
+import { COVER_TONES } from './coverTones';
 import type { Trip, TripDetails } from './types';
 
 /**
- * Cover colors, all dark enough for white text (the cover shows the destination's initial).
- * Shown for a trip without a cover photograph, or whose photograph does not load. Bundled photos of
- * specific places are deliberately not used as a fallback: a trip to Oslo must not show a photo of
- * Kyoto.
+ * Cover colors: the soft backgrounds of `COVER_TONES` (teal, blue-grey and sage). Shown, with a quiet
+ * route drawn on it, for a trip without a cover photograph or whose photograph does not load.
+ * Bundled photos of specific places are deliberately not used as a fallback: a trip to Oslo must
+ * not show a photo of Kyoto.
  */
-export const COVER_COLORS = ['#0E7C86', '#C2410C', '#334E68', '#B45309', '#2F6B4F', '#6D3F8C'];
+export const COVER_COLORS = COVER_TONES.map((tone) => tone.background);
 
 /** FNV-1a over the id: the same id always gets the same color, on every device. */
 export function coverColorFor(id: string): string {
@@ -32,6 +33,7 @@ export function mapTrip(dto: TripDto): Trip {
     endDate: dto.endDate,
     coverColor: coverColorFor(dto.id),
     ...(dto.cover ? { cover: dto.cover } : null),
+    ...(typeof dto.memberCount === 'number' ? { memberCount: dto.memberCount } : null),
   };
 }
 

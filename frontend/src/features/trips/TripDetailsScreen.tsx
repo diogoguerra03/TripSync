@@ -8,8 +8,16 @@ import {
   useNavigation,
   usePreventRemove,
 } from 'expo-router';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type ComponentRef,
+} from 'react';
+import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import {
   DELETE_ACCESSIBLE_MESSAGE,
@@ -20,11 +28,12 @@ import {
 } from '@/api/describeError';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
-import { ChipGroup } from '@/components/ChipGroup';
 import { EmptyState } from '@/components/EmptyState';
 import { useAlert, useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { LoadError } from '@/components/LoadError';
+import { UnderlineTabs } from '@/components/navigation/UnderlineTabs';
+import { useSectionEntrance } from '@/components/navigation/useSectionEntrance';
 import { Screen } from '@/components/Screen';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { dropBookings } from '@/features/bookings/bookingCache';
@@ -61,11 +70,13 @@ import {
   MIN_TOUCH,
   radii,
   spacing,
+  useLayout,
 } from '@/theme';
 
 import { isTripOwner, mapTripDetails } from './mapTrip';
 import { parseSection, SECTIONS, type Section } from './sections';
 import { TripActionsMenu } from './TripActionsMenu';
+import { TripNav } from './TripNav';
 import { TripOverview } from './TripOverview';
 import { useDeleteTrip, type DeleteOutcome } from './useDeleteTrip';
 import { useLeaveTrip } from './useLeaveTrip';
@@ -73,8 +84,10 @@ import { useTrip } from './useTrip';
 
 const editHref = (id: string) => `/trips/${encodeURIComponent(id)}/edit` as const;
 
-/** Between the parts of a dense `Screen`. */
-const PAGE_GAP = spacing.md;
+/** The sections in the order they are drawn: a later one comes in from the right. */
+const ORDER = SECTIONS.map((entry) => entry.value);
+/** From this window width the header row holds the live-updates notice (see `inlineLive`). */
+export const INLINE_LIVE_MIN_WIDTH = 1024;
 
 /** A toast is a courtesy: if it cannot be shown, what it accompanies (a state, a navigation) still happens. */
 function safely(action: () => unknown) {
@@ -165,6 +178,14 @@ function TripDetailsPage({
     members: section === 'members',
   });
   if (!visited[section]) setVisited({ ...visited, [section]: true });
+  // The section just chosen fades and slides in; the one left is hidden at once.
+  const entrance = useSectionEntrance(section, ORDER);
+  const { isWide, windowWidth } = useLayout();
+  // The live-updates notice goes in the header row where that row has room to spare; on narrower
+  // screens it would squeeze the trip's title onto another line (and so move the page anyway).
+  const inlineLive = windowWidth >= INLINE_LIVE_MIN_WIDTH;
+  // The page under the trip's bar and its More sheet (made inert while the sheet is open).
+  const pageRef = useRef<ComponentRef<typeof View>>(null);
   const queryClient = useQueryClient();
   // `replaceParams` is missing from the default navigation type of the hook.
   const navigation = useNavigation<{ replaceParams: (params: Record<string, string>) => void }>();
@@ -199,6 +220,8 @@ function TripDetailsPage({
   const { forget } = del;
   // A refusal (the only outcome kept here): everything uncertain is in `del.status`.
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** The itinerary shows its map alone (a phone, map view, loaded): the trip's bar steps aside. */
+  const [itineraryMapOnly, setItineraryMapOnly] = useState(false);
   const confirming = useRef(false);
   // The balances are being read for a confirmation, and it is taking a moment.
   const [checkingMoney, setCheckingMoney] = useState(false);
@@ -489,11 +512,16 @@ function TripDetailsPage({
   const ids = useId();
   const tabId = (value: Section) => `${ids}-tab-${value}`;
   const panelId = (value: Section) => `${ids}-panel-${value}`;
-  const panelProps = (value: Section) => ({
-    role: 'tabpanel' as const,
-    id: panelId(value),
-    'aria-labelledby': tabId(value),
-  });
+  // Wide: the panels of the tab row. Phones: the bar's sections are named regions (there are no
+  // tabs to be labelled by; the bar's current item says which one is shown).
+  const panelProps = (value: Section) =>
+    isWide
+      ? { role: 'tabpanel' as const, id: panelId(value), 'aria-labelledby': tabId(value) }
+      : {
+          role: 'region' as const,
+          id: panelId(value),
+          'aria-label': SECTIONS.find((entry) => entry.value === value)?.label,
+        };
 
   let body: ReactNode;
   /** The header's menu: only beside a trip that is shown. */
@@ -534,9 +562,11 @@ function TripDetailsPage({
         onLeave={() => void onLeave()}
       />
     );
-    body = (
+    // Notices about the trip, above its sections.
+    const notices = (
       <>
-        <LiveNotice />
+        {/* Large screens: in the header row instead, where arriving late moves nothing. */}
+        {inlineLive ? null : <LiveNotice />}
         {result.isRefreshing ? <Banner tone="info" message="Refreshing this trip..." /> : null}
         {checkingMoney ? <Banner tone="info" message="Checking balances..." /> : null}
         {result.refreshFailed ? (
@@ -577,69 +607,92 @@ function TripDetailsPage({
         {leaveProblem && leaveProblem.user === userId ? (
           <Banner tone="error" message={leaveProblem.message} />
         ) : null}
-        <ChipGroup
-          label="Trip sections"
-          kind="tabs"
-          scroll
-          options={SECTIONS.map((entry) => ({
-            ...entry,
-            id: tabId(entry.value),
-            // Only a section that has been opened has a panel to point at.
-            panelId: visited[entry.value] ? panelId(entry.value) : undefined,
-          }))}
-          value={section}
-          onChange={openSection}
-        />
+      </>
+    );
+    body = (
+      <>
+        {/* Wide screens: the notices and every section in a tab row, in the usual centred column
+            whatever the section. Phones: the trip's floating bar (below). */}
+        {isWide ? (
+          <View style={styles.top}>
+            {notices}
+            <UnderlineTabs
+              label="Trip sections"
+              testID="trip-tabs"
+              options={SECTIONS.map((entry) => ({
+                ...entry,
+                id: tabId(entry.value),
+                // Only a section that has been opened has a panel to point at.
+                panelId: visited[entry.value] ? panelId(entry.value) : undefined,
+              }))}
+              value={section}
+              onChange={openSection}
+            />
+          </View>
+        ) : (
+          notices
+        )}
         {visited.overview ? (
-          <View
+          <Animated.View
             {...panelProps('overview')}
-            style={section === 'overview' ? [styles.section, styles.contained] : styles.hidden}
+            style={
+              section === 'overview'
+                ? [styles.section, styles.contained, entrance('overview')]
+                : styles.hidden
+            }
           >
             <TripOverview
               trip={trip}
               isOwner={isOwner}
               busy={busy || transferring}
               editHref={editHref(trip.id)}
-              onOpen={openSection}
+              onSection={openSection}
             />
-          </View>
+          </Animated.View>
         ) : null}
         {visited.itinerary ? (
-          <View
+          <Animated.View
             {...panelProps('itinerary')}
             style={
-              section === 'itinerary'
-                ? // Only beside a map has the itinerary a use for the whole page.
-                  [styles.section, !mapSupported && styles.contained]
+              section === 'itinerary' // Only beside a map has the itinerary a use for the whole width.
+                ? [styles.section, !mapSupported && styles.contained, entrance('itinerary')]
                 : styles.hidden
             }
           >
             <ItinerarySection
-              toolbarGap={PAGE_GAP}
               tripId={trip.id}
               startDate={trip.startDate}
               endDate={trip.endDate}
               active={focused && !quiet && section === 'itinerary'}
               disabled={busy}
+              onMapOnly={setItineraryMapOnly}
             />
-          </View>
+          </Animated.View>
         ) : null}
         {visited.bookings ? (
-          <View
+          <Animated.View
             {...panelProps('bookings')}
-            style={section === 'bookings' ? [styles.section, styles.contained] : styles.hidden}
+            style={
+              section === 'bookings'
+                ? [styles.section, styles.contained, entrance('bookings')]
+                : styles.hidden
+            }
           >
             <BookingsSection
               tripId={trip.id}
               active={focused && !quiet && section === 'bookings'}
               disabled={busy}
             />
-          </View>
+          </Animated.View>
         ) : null}
         {visited.expenses ? (
-          <View
+          <Animated.View
             {...panelProps('expenses')}
-            style={section === 'expenses' ? [styles.section, styles.contained] : styles.hidden}
+            style={
+              section === 'expenses'
+                ? [styles.section, styles.contained, entrance('expenses')]
+                : styles.hidden
+            }
           >
             <ExpensesSection
               tripId={trip.id}
@@ -648,24 +701,32 @@ function TripDetailsPage({
               active={focused && !quiet && section === 'expenses'}
               disabled={busy}
             />
-          </View>
+          </Animated.View>
         ) : null}
         {visited.checklists ? (
-          <View
+          <Animated.View
             {...panelProps('checklists')}
-            style={section === 'checklists' ? [styles.section, styles.contained] : styles.hidden}
+            style={
+              section === 'checklists'
+                ? [styles.section, styles.contained, entrance('checklists')]
+                : styles.hidden
+            }
           >
             <ChecklistsSection
               tripId={trip.id}
               active={focused && !quiet && section === 'checklists'}
               disabled={busy}
             />
-          </View>
+          </Animated.View>
         ) : null}
         {visited.members ? (
-          <View
+          <Animated.View
             {...panelProps('members')}
-            style={section === 'members' ? [styles.section, styles.contained] : styles.hidden}
+            style={
+              section === 'members'
+                ? [styles.section, styles.contained, entrance('members')]
+                : styles.hidden
+            }
           >
             <MembersSection
               tripId={trip.id}
@@ -673,30 +734,60 @@ function TripDetailsPage({
               active={focused && !quiet && section === 'members'}
               collaboration={collaboration}
             />
-          </View>
+          </Animated.View>
         ) : null}
       </>
     );
   }
 
+  // Phones: the trip's own bar, while the trip is shown or on its way (a trip that cannot be shown
+  // offers its way back in the page instead).
+  const showNav = !isWide && !result.unavailable && (result.isLoading || trip !== null);
+
   return (
-    <Screen
-      dense
-      // The header and the section tabs are the same on every section, and so is where they are:
-      // each section narrows itself.
-      width="workspace"
-      stableScrollbar
-      leading={<BackToTrips disabled={busy} />}
-      title={trip ? trip.name : 'Trip details'}
-      subtitle={trip ? `${trip.destinationCity}, ${trip.country}` : undefined}
-      action={actions}
-    >
-      {body}
-    </Screen>
+    <View style={styles.root}>
+      <View ref={pageRef} style={styles.root}>
+        <Screen
+          dense
+          compactHeader
+          // The header, the notices and the tabs stay in the usual centred column whatever the
+          // section; each section is centred in it too, but the itinerary beside its map, which
+          // takes the whole (wider) page.
+          width="workspace"
+          stableScrollbar
+          leading={<BackToTrips disabled={busy} />}
+          title={trip ? trip.name : 'Trip details'}
+          subtitle={trip ? `${trip.destinationCity}, ${trip.country}` : undefined}
+          action={
+            inlineLive && trip ? (
+              <View style={styles.headerActions}>
+                <LiveNotice inline />
+                {actions}
+              </View>
+            ) : (
+              actions
+            )
+          }
+        >
+          {body}
+        </Screen>
+      </View>
+      {showNav ? (
+        <TripNav
+          section={section}
+          onSection={openSection}
+          pageRef={pageRef}
+          // The itinerary's map alone on a phone: it gets the screen, down to its credits.
+          concealed={section === 'itinerary' && itineraryMapOnly}
+        />
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
+  root: { flex: 1 },
   backLink: {
     width: MIN_TOUCH,
     height: MIN_TOUCH,
@@ -710,7 +801,9 @@ const styles = StyleSheet.create({
   backFocused: focusRing,
   // The same gap as the page's own, so wrapping a section changes nothing in how it looks.
   section: { gap: spacing.xl },
-  // A section that is read rather than worked in: the usual column, in the middle of the page.
+  // The notices and the tabs: the page's own gap between them.
+  top: { gap: spacing.md },
+  // The usual column, centred in the wider page.
   contained: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' },
   hidden: { display: 'none' },
 });

@@ -1,6 +1,7 @@
 import {
   formatDateRange,
   formatInstant,
+  formatTripTiming,
   formatLongInstant,
   formatLongDate,
   formatShortDate,
@@ -59,5 +60,36 @@ describe('formatInstant', () => {
   it('is null for text that is not a date', () => {
     expect(formatInstant('soon')).toBeNull();
     expect(formatInstant('')).toBeNull();
+  });
+});
+
+describe('formatTripTiming', () => {
+  const at = (h: number, min = 0) => new Date(2027, 5, 15, h, min, 0);
+
+  it('counts the days of a trip under way, the first and the last included', () => {
+    expect(formatTripTiming('2027-06-15', '2027-06-20', at(0))).toBe('Day 1 of 6');
+    expect(formatTripTiming('2027-06-10', '2027-06-15', at(23, 59))).toBe('Day 6 of 6');
+    expect(formatTripTiming('2027-06-15', '2027-06-15', at(12))).toBe('Day 1 of 1');
+  });
+
+  it('counts the days to a trip that has not begun', () => {
+    expect(formatTripTiming('2027-06-16', '2027-06-18', at(23, 59))).toBe('Starts tomorrow');
+    expect(formatTripTiming('2027-06-17', '2027-06-18', at(0))).toBe('Starts in 2 days');
+    expect(formatTripTiming('2028-06-15', '2028-06-18', at(12))).toBe('Starts in 366 days');
+  });
+
+  it('is the same across a daylight saving change (calendar days, not 24-hour spans)', () => {
+    expect(formatTripTiming('2027-03-29', '2027-03-31', new Date(2027, 2, 27, 23, 30))).toBe(
+      'Starts in 2 days',
+    );
+    expect(formatTripTiming('2027-03-26', '2027-04-02', new Date(2027, 2, 29, 0, 30))).toBe(
+      'Day 4 of 8',
+    );
+  });
+
+  it('says nothing for a trip that is over or whose dates cannot be trusted', () => {
+    expect(formatTripTiming('2027-06-10', '2027-06-14', at(12))).toBeNull();
+    expect(formatTripTiming('nope', '2027-06-20', at(12))).toBeNull();
+    expect(formatTripTiming('2027-06-20', '2027-06-10', at(12))).toBeNull();
   });
 });

@@ -50,7 +50,11 @@ export function Toast({ item, onDismiss, onHold, reducedMotion }: ToastProps) {
   useEffect(() => {
     if (leaving) return;
     const animation = Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, duration: ANIMATION_MS, useNativeDriver }),
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: reducedMotion ? 0 : ANIMATION_MS,
+        useNativeDriver,
+      }),
       Animated.timing(offset, {
         toValue: 0,
         duration: reducedMotion ? 0 : ANIMATION_MS,
@@ -63,7 +67,11 @@ export function Toast({ item, onDismiss, onHold, reducedMotion }: ToastProps) {
   useEffect(() => {
     if (!leaving) return;
     const animation = Animated.parallel([
-      Animated.timing(opacity, { toValue: 0, duration: ANIMATION_MS, useNativeDriver }),
+      Animated.timing(opacity, {
+        toValue: 0,
+        duration: reducedMotion ? 0 : ANIMATION_MS,
+        useNativeDriver,
+      }),
       Animated.timing(offset, {
         toValue: reducedMotion ? 0 : SLIDE,
         duration: reducedMotion ? 0 : ANIMATION_MS,

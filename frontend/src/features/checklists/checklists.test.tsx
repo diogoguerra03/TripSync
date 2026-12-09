@@ -27,6 +27,7 @@ import { checklistKeys } from './checklistCache';
 import { LIST_CREATE_UNCERTAIN, SAVE_UNCERTAIN } from './messages';
 import { TEMPLATES } from './templates';
 import { checklist, checklistServer, http, item, member } from './testServer';
+import { currentSection, openSection, sectionNames } from '@/features/trips/sectionNav.testkit';
 
 let mockUserId = 'user-1';
 let mockStatus = 'signedIn';
@@ -270,12 +271,12 @@ const deferred = <T,>() => {
 const text = (value: string | RegExp) => screen.getAllByText(value).length;
 
 describe('the section', () => {
-  it('is a tab between Expenses and Members with overall and per-checklist progress', async () => {
+  it('is a section between Expenses and Members with overall and per-checklist progress', async () => {
     await open();
 
-    const tabs = screen.getAllByRole('tab').map((t) => t.props.accessibilityLabel);
+    const tabs = await sectionNames();
     expect(tabs.slice(tabs.indexOf('Expenses'))).toEqual(['Expenses', 'Checklists', 'Members']);
-    expect(screen.getByRole('tab', { name: 'Checklists', selected: true })).toBeTruthy();
+    expect(currentSection()).toBe('Checklists');
     expect(screen.getByText('1 of 4 done')).toBeTruthy();
     expect(screen.getByText('1 of 3 done')).toBeTruthy();
     expect(screen.getByText('0 of 1 done')).toBeTruthy();
@@ -313,6 +314,30 @@ describe('the section', () => {
     expect(screen.getByRole('button', { name: 'New checklist' })).toBeTruthy();
     expect(screen.getByText('No items yet')).toBeTruthy();
     expect(text('All 1 done')).toBeGreaterThan(0);
+  });
+
+  it('shows the progress once when there is a single checklist, and keeps its actions', async () => {
+    server.state.lists = [
+      checklist('a', 'Packing', [
+        item('a1', 'Passport'),
+        item('a2', 'Charger', { completed: true }),
+        item('a3', 'Shoes'),
+        item('a4', 'Hat'),
+      ]),
+    ];
+    await open();
+    // The header says it, with its bar; the one card does not repeat the sentence.
+    expect(screen.getAllByText('1 of 4 done')).toHaveLength(1);
+    // Everything to do with the list and its items is still there.
+    expect(button('Checklist actions for Packing')).toBeTruthy();
+    expect(button('Actions for Passport')).toBeTruthy();
+    expect(button('New checklist')).toBeTruthy();
+  });
+
+  it('keeps the own progress of each list when there are several', async () => {
+    await open();
+    expect(screen.getByText('1 of 3 done')).toBeTruthy();
+    expect(screen.getByText('0 of 1 done')).toBeTruthy();
   });
 
   it('offers a retry when nothing could be read', async () => {
@@ -991,7 +1016,7 @@ describe('leaving the section with a write pending', () => {
     await open();
     await type('Add an item to Packing', 'Hat');
     await submit('Add an item to Packing');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     await flush();
 
     await act(async () => answer.reject(net()));
@@ -1008,13 +1033,13 @@ describe('leaving the section with a write pending', () => {
     await open();
     await type('Add an item to Packing', 'Hat');
     await submit('Add an item to Packing');
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     await flush();
 
     const made = server.addItem('user-1', 'a', { title: 'Hat' });
     await act(async () => answer.resolve(made));
     await flush();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Checklists' }));
+    await openSection('Checklists');
     await flush();
 
     expect(box('Hat')).toBeTruthy();

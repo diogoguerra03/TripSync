@@ -61,8 +61,10 @@ cd backend && ./mvnw spring-boot:run         # Windows: mvnw.cmd spring-boot:run
 cd frontend && pnpm install && pnpm web        # or: pnpm start, pnpm android, pnpm ios
 ```
 
-Check it works: `curl http://localhost:8080/api/v1/health` returns `{"status":"UP"}`, and the API
-status badge shows "online" (in the sidebar on wide screens, on the Profile screen on phones).
+Check it works: `curl http://localhost:8080/api/v1/health` returns `{"status":"UP"}`. The app shows nothing about
+the connection while the API answers; if it does not, a notice says so, with "Try again" (under the top bar on wide
+screens, just above the floating bar on phones), and "Connection restored" appears when it is back. Development builds
+(`pnpm web`) also show a small `API: online` readout in the top bar, for diagnostics.
 `http://localhost:8080/actuator/health` also reports database status.
 
 On a physical device or Android emulator, `localhost` is not your computer: set
@@ -233,7 +235,38 @@ automated checks use fakes.
 - **Days:** a strip that scrolls sideways (scrolling chooses nothing), the month with a calendar button above it, and
   arrows on wide screens.
 - **Checklists:** a trip section with shared checklists, templates, assignment and ordering (see "Checklists" below).
-- **Navigation:** left sidebar from 768px wide, bottom tab bar on phones.
+- **Navigation (UX.5):** from 768px wide, a 56px top bar (TripSync, My Trips, Profile with avatar) and, in a trip,
+  all six sections as tabs with a sliding underline. On phones, a floating bar (My Trips, Profile; labels always shown,
+  one sliding indicator); inside a trip it is replaced by the trip's own bar (Overview, Itinerary, Bookings, Expenses,
+  More), where More opens a sheet with Checklists and Members. With large text Expenses moves into More rather than
+  cutting labels. The back arrow in the trip's compact header returns to My Trips.
+- **Page widths (UX.5.1, final in UX.6.1):** every page is a centred column: My Trips at up to 1120px, Profile at
+  600px. A trip is one centred workspace of up to 1440px: its header, tabs and the itinerary share its edges in every
+  section, while the other sections keep 1120px content centred inside it. Below
+  its summary, the Overview links to Itinerary, Bookings, Expenses, Checklists and Members (as the tabs do: the
+  address changes in place, so Back still leaves the trip); no counts, nothing extra is loaded.
+- **Bookings (UX.7):** two compact menu buttons, **Category** and **Status**, with counts that follow the other filter;
+  a category with no booking is not offered; **Clear** resets both and the header says "2 of 10 bookings". No filters
+  for a single booking. A card shows what (title, status, category · provider), then when, after the day's heading:
+  "22:30 → 17:45 +1 day" for a journey, "Check-in 15:00 · Check-out Thu 14 Jan, 11:00" for a stay, with the time zones
+  said once by city ("Lisbon time → Tokyo time"); the exact stored local times are never converted. Screen readers get
+  the full dates and IANA zones. The confirmation reference (selectable, with Copy), the link, linked records and a
+  **Details** disclosure (full zones, address, notes) sit in the footer. One column; from 640px the card is laid out
+  across.
+- **UX.8 polish:** the expense summary shows its four figures in one row on wide screens (2 × 2 on phones); a trip of
+  only the viewer's own money drops "Paid by" and "Your share" from each row. From 1024px the live-updates notice is a
+  compact status in the trip's header row (arriving late, it moves nothing); narrower screens keep the banner. My Trips
+  with no trips waits up to 1.5s for the invitations, so their card never pushes "No trips yet" down (trips are never
+  held back). Phones draw a subtle 14px fade at the very bottom edge, under the floating bar (nothing above it). A single checklist's header and progress share its
+  720px column. Toasts draw above the native More sheet. Map zoom buttons are 44px.
+- **UX.8.1 (physical Android QA):** the floating bar's fade is now only a 14px strip under the bar, never over the
+  page above it. On a phone the Profile "Save changes" button stretched into a screen-high rectangle: the button's drawn
+  shape had `flexGrow: 1` inside a column, which native layout (Yoga) turns into growing in height while the web does
+  not. The `flexGrow` is gone (height is the 44px minimum plus the label), for every button variant and state.
+  The user tested the corrected build on a physical Android device (Expo Go) and reported a significant improvement; not
+  every manual QA scenario was individually verified. UX.7, UX.8 and UX.8.1 are **approved for development** and the UX
+  phase is closed for development, **not for production**: broader Android QA, iOS, screen readers (TalkBack,
+  VoiceOver), real map tiles and a production build and backend are still required. Phase 12.3C remains paused.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
 owner can transfer ownership to an existing member and then becomes a member; nobody is removed by a transfer, and a
@@ -243,8 +276,42 @@ deferred are listed in [PLAN.md](PLAN.md), section 15 (by priority) and section 
 ## Frontend conventions
 
 - **Tokens** are in `frontend/src/theme`: colours (teal `primary`; `borderStrong` for input boundaries;
-  `onPrimarySoft` for teal text on soft teal), spacing, radii, the focus ring and the widths (form 600, compact 440,
-  page 1120). One breakpoint, 768px.
+  `onPrimarySoft` for teal text on soft teal; `warning*` for amber, which is for genuine warnings only; `status*` pairs
+  for neutral, brand and success chips), spacing, radii, the focus ring and the widths (form 600, compact 440,
+  page 1120, workspace 1440). One breakpoint, 768px.
+- **Badges and status** (`components/Badge`, `StatusChip`): tones `neutral | brand | success | warning`. A state that is
+  the default (an upcoming trip, a plain member) is not drawn as a chip; Owner, Active, Past and the like are.
+- **Motion** (`theme/motion.ts`, `useMotion`): one set of durations (instant 0, fast 120, normal 200, navigation 250,
+  sheet 280 ms) and curves, also exposed to the web as CSS variables. Use React Native `Animated`; no animation
+  library. With reduced motion (OS setting, or `prefers-reduced-motion` on the web) every duration is 0 and nothing
+  translates or scales. Nothing animates on first render or hydration (`useMotionReady`). `Button` and `IconButton`
+  scale to 0.97 while pressed; `size="compact"` draws them lighter but the touch target stays at least 44 × 44.
+- **Navigation motion (UX.5, `components/navigation`):** indicators glide (`useGlide`, transforms only, placed at once
+  on first render and on resize); entering a trip slides it in from the right and leaving runs the other way
+  (`tabTransition`, 250 ms; the transition is always configured and only its duration drops to 0 before the first frame
+  and with reduced motion, so screens are never remounted); a newly shown section fades in from its side (12px);
+  the More sheet (`BottomSheet`) rises in 280 ms and leaves in 200 ms, traps focus, closes on Escape, backdrop and
+  Android Back, and has no drag handle (no drag to dismiss). Floating bars float over pages; `Screen` keeps their height
+  free at the bottom (`useNavInset`).
+- **Adaptive content (UX.3):** a trip whose money is only the viewer's own (one participant, no payment, no former
+  member, every expense paid and shared by the viewer; `features/expenses/solo.ts`) shows the total once, without the
+  balance, "You paid", "Your share" or the Balances tab. Any other trip, and the address `?tab=balances`, shows the full
+  view. A single checklist is one readable column and shows its progress once (in the header). A day with only cancelled
+  activities says so and counts them apart ("0 activities · 1 cancelled"), without route tools.
+- **My Trips and Overview (UX.4):** My Trips groups trips as Active now, Upcoming and Past trips (a group with no
+  trips is not drawn; no status badge repeats the heading; pending invitations stay above the groups). A card has a 2:1
+  cover: the chosen photograph with its Unsplash credit, else a soft deterministic tone (`features/trips/coverTones.ts`:
+  teal, blue-grey, sage) with a quiet route drawing (`CoverPlaceholder`); no initials, no external image requests. Its
+  title takes up to two lines (the full title is in the accessible name), rows share one height, and a quiet line says
+  where the trip stands ("Day 3 of 8", "Starts in 12 days", derived from calendar dates) and how many travel (only when
+  the list says and there is more than one). The Overview is one compact card: a shorter cover with the owner's Change /
+  Add cover pill inside it, dates with duration, travellers when known, and the description with its Edit / Add link. It
+  shows no destination (the page subtitle has it) and no activity, booking or spending counters (Overview loads none
+  of that data and an unloaded value must never read as zero). UX.5.1 added compact section links below the card.
+- **Invitations:** nothing is emailed yet (`features/members/delivery.ts`, `EMAIL_DELIVERY_AVAILABLE = false`), so
+  Resend is hidden; the code, the messages and the server route stay. An invitation appears in the invitee's TripSync
+  inbox (Pending invitations on My Trips); an email invitation only for an account with that verified email.
+- **Brand:** one mark, `components/BrandMark` (the compass), on the sign-in screens and in the top bar.
 - **Buttons** (`components/Button`): one primary per context, secondary for the rest and for "Try again", `ghost` for
   low emphasis, `danger` in destructive confirmations, `IconButton` for icon-only actions.
 - **Forms** end in `FormActions`: Cancel then the primary action side by side; primary on top when stacked.
@@ -1268,14 +1335,27 @@ Backend database tests need Docker (Testcontainers) or a `tripsync_test` databas
 
 ## Trip workspace
 
-- Overview, Itinerary and Members share one compact header (back arrow, trip name, destination, trip menu) and tab row,
-  which stay in place when switching. Overview and Members are centred at up to 1120 px; the itinerary beside its map
-  uses the available width (up to 1920 px).
-- Days are chosen in a horizontal strip (swipe or scroll; arrows on wide screens only) or from the calendar icon beside
-  the month and year, which replaces the former "Jump to a date" text.
+- All sections share one compact header (back arrow, trip name, destination, trip menu) and tab row, in a centred
+  workspace of up to 1440 px that never moves between sections. The itinerary (list and map) fills the workspace; the
+  other sections keep 1120 px content centred inside it.
+- Days are chosen in one row: a horizontal strip (swipe or scroll; arrows at its ends on wide screens), each day with
+  its weekday, date and a count in the corner, then the calendar button ("Jump to a date"). There is no month row; the
+  day heading adds the year when a trip spans two years.
+- Activity cards (UX.6): a box on the left completes a planned activity in one press (and plans it again); the "⋯" menu
+  holds Edit, scheduling, Move up/down, a Status group (Planned, Completed, Cancelled) and Delete. Only Cancelled has a
+  chip (struck through, no box); a completed card is the same size as a planned one, with its box checked and a grey
+  marker number, as on the map. The time is on the
+  line above the title; the location is left out when it only repeats the title.
 - Web, wide: list (about 40%) and map side by side once the section is at least 900 px wide (a window of about 1211 px
-  with a space-taking scrollbar), with the map staying on screen while the list scrolls. Web, narrow: a List/Map switch.
-  Native apps show the list only.
+  with a space-taking scrollbar), with the map staying on screen while the list scrolls. There, a located card's text
+  selects its marker (pointer, Enter or Space) and a marker highlights its card; the box and the menu stay separate.
+  Web, narrow: a List/Map switch at the top of the list, and a small map button on located cards that opens the map
+  with that marker selected. On phones the trip's bar is hidden in the map view; the List/Map row stays at the top
+  of the screen (sticky) as the way back, and the list keeps its place when you return.
+- Insights is a one-line summary above the days (warnings, suggestions, "Showing x of y" when truncated) that expands
+  in place; its row is reserved while loading ("Checking for insights…") and when empty ("No warnings or
+  suggestions"). The trip-wide count and reload share that row ("13 in trip · 1 cancelled"). A map with nothing to show
+  says why (nothing planned, or everything cancelled) rather than asking for locations. Selecting never asks for routes; "Show routes" does. Native apps show the list only.
 
 ## Trip covers
 

@@ -74,9 +74,11 @@ it('is one button that says whether it is open, from the keyboard too', async ()
   expect(document.querySelector('[role="list"]')).toBeNull();
 });
 
-it('draws nothing without data, or without anything relevant', async () => {
+it('keeps its row while checking, and says quietly when there is nothing relevant', async () => {
   await mount(panel({ data: undefined }));
-  expect(document.body.textContent).toBe('');
+  expect(document.body.textContent).toBe('Checking for insights…');
+  expect(document.querySelector('[role="button"]')).toBeNull();
   await mount(panel({ data: { insights: [], total: 0, truncated: false } }));
-  expect(document.body.textContent).toBe('');
+  expect(document.body.textContent).toBe('No warnings or suggestions');
+  expect(document.querySelector('[role="button"]')).toBeNull();
 });

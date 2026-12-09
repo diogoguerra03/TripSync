@@ -23,7 +23,7 @@ export type VariantStyle = {
 export const variantStyles: Record<FeedbackVariant, VariantStyle> = {
   success: { icon: 'checkmark-circle', color: colors.ok, tint: colors.successSoft },
   error: { icon: 'close-circle', color: colors.error, tint: colors.errorSoft },
-  warning: { icon: 'warning', color: colors.accentStrong, tint: colors.accentSoft },
+  warning: { icon: 'warning', color: colors.warning, tint: colors.warningSoft },
   info: { icon: 'information-circle', color: colors.primary, tint: colors.primarySoft },
   danger: { icon: 'alert-circle', color: colors.error, tint: colors.errorSoft },
 };

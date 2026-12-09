@@ -71,8 +71,16 @@ beforeAll(() => {
   ).written;
 });
 
+/** Every real client made here: each opens a BroadcastChannel (to sync tabs), closed at the end. */
+const clients: SupabaseClient[] = [];
+const closeChannel = (client: SupabaseClient) =>
+  (
+    client.auth as unknown as { broadcastChannel?: { close(): void } | null }
+  ).broadcastChannel?.close();
+
 afterAll(async () => {
   await supabase.auth.stopAutoRefresh();
+  [supabase, ...clients].forEach(closeChannel);
   globalThis.fetch = originalFetch;
   Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
   Object.defineProperty(globalThis, 'crypto', { configurable: true, value: originalCrypto });
@@ -175,6 +183,7 @@ async function loadClientAt(href: string) {
   });
   await fresh.auth.initialize();
   await fresh.auth.stopAutoRefresh();
+  clients.push(fresh);
   if (!had) delete (globalThis as { document?: unknown }).document;
   return fresh;
 }

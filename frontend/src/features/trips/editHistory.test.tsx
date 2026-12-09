@@ -121,6 +121,8 @@ const routes = {
   '(tabs)/trips/[id]/index': TripDetailsRoute,
   '(tabs)/trips/[id]/edit': TripEdit,
   '(tabs)/trips/[id]/invite': TripInvite,
+  // A screen of the root stack, above the whole tab group (as an invitation link opens).
+  'invitations/[id]': () => <Text>invitation</Text>,
   // A URL the auth guard makes unavailable (the trip after sign-out) is redirected from here.
   '+not-found': NotFound,
 };
@@ -134,8 +136,15 @@ const settle = () =>
 const verified = () =>
   waitFor(() => expect(screen.queryByText(/Checking for the latest version/)).toBeNull());
 const nameInputs = () => screen.queryAllByLabelText('Trip name', behind);
-const navItem = (label: string) =>
-  within(screen.getByLabelText('Main navigation', behind)).getByLabelText(label, behind);
+/**
+ * An item of the navigation around the page: the top bar's Profile, or on a phone, inside a trip,
+ * an item of the trip's own bar (the main bar is not shown there).
+ */
+const navItem = (where: 'trip' | 'main') => {
+  const phoneTrip = Dimensions.get('window').width < 768 && where === 'trip';
+  const nav = screen.getByLabelText(phoneTrip ? 'Trip sections' : 'Main navigation', behind);
+  return within(nav).getByLabelText(phoneTrip ? 'Itinerary' : 'Profile', behind);
+};
 
 beforeEach(() => {
   mockStatus = 'signedIn';
@@ -169,8 +178,8 @@ function expectDialogInFront(value: string) {
 }
 
 describe.each([
-  ['wide (sidebar)', 1280],
-  ['narrow (bottom bar)', 390],
+  ['wide (top bar)', 1280],
+  ['narrow (floating bar)', 390],
 ])('a dialog with something to protect, left by a link or navigate(), %s', (_name, width) => {
   beforeEach(() => Dimensions.set({ window: { width, height: 900, scale: 1, fontScale: 1 } }));
 
@@ -183,7 +192,7 @@ describe.each([
     await fireEvent.press(screen.getByRole('button', { name: 'Keep editing' }));
     await settle();
     expectDialogInFront('Dirty name');
-    expect(navItem('Profile').props.accessibilityState?.disabled).toBe(true);
+    expect(navItem('trip').props.accessibilityState?.disabled).toBe(true);
     expect(updateTrip).not.toHaveBeenCalled();
   });
 
@@ -195,7 +204,7 @@ describe.each([
     await settle();
     expect(screen.getByText('profile')).toBeTruthy();
     expect(screen.queryByText('Discard changes?')).toBeNull();
-    expect(navItem('Profile').props.accessibilityState?.disabled).not.toBe(true);
+    expect(navItem('main').props.accessibilityState?.disabled).not.toBe(true);
     await go('/trips/old');
     expect(await screen.findByRole('header', { name: 'Old souks' })).toBeTruthy();
   });
@@ -288,5 +297,32 @@ describe.each([
     await act(async () => setStatus('signedOut'));
     await settle();
     expect(screen).toHavePathname('/login');
+  });
+});
+
+describe('closing a clean dialog that was left behind', () => {
+  it('is not done when the whole tab group is covered (a root screen above it), only when the tabs move', async () => {
+    await openEdit();
+    await settle(); // motion ready: transitions on
+    await go('/invitations/inv1');
+    expect(await screen.findByText('invitation')).toBeTruthy();
+    await settle(); // longer than the check after a blur
+    await act(async () => router.back());
+    await settle();
+    // The trip is where it was: its dialog is still open.
+    expect(screen).toHavePathname('/trips/old/edit');
+    expect(nameInputs()).toHaveLength(1);
+  });
+
+  it('is done when the tabs leave the trip, even after a transition cut short', async () => {
+    await openEdit();
+    await settle();
+    await go('/profile');
+    await go('/'); // before the first transition has finished
+    await settle();
+    await go('/trips/old');
+    expect(await screen.findByRole('header', { name: 'Old souks' })).toBeTruthy();
+    expect(screen).toHavePathname('/trips/old');
+    expect(nameInputs()).toHaveLength(0);
   });
 });

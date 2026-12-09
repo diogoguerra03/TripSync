@@ -1,3 +1,5 @@
+import { duration } from '@/theme';
+
 import type { FeedbackVariant } from './variants';
 
 export type ToastVariant = Exclude<FeedbackVariant, 'danger'>;
@@ -50,5 +52,5 @@ export const DEFAULT_DURATION: Record<ToastVariant, number> = {
 export const MAX_VISIBLE = 3;
 /** Toasts that may wait for a free slot. */
 export const MAX_QUEUED = 5;
-/** Length of the entrance and exit animation, in ms. */
-export const ANIMATION_MS = 200;
+/** Length of the entrance and exit animation, in ms: the shared `normal` motion token. */
+export const ANIMATION_MS = duration.normal;

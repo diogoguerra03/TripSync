@@ -32,6 +32,7 @@ import {
 } from './hrefs';
 import { balanceText, EXPENSE_CATEGORY, namesOf, type Names } from './labels';
 import { formatMoney } from './money';
+import { isSoloTrip } from './solo';
 import { StatisticsView } from './StatisticsView';
 import {
   DELETE_CONFIRM_DESCRIPTION,
@@ -92,9 +93,9 @@ export const deleteProblem = (outcome: DeleteOutcome | { kind: 'kept' }): string
         ? describeFinanceError(outcome.error)
         : null;
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, wide }: { label: string; value: string; wide: boolean }) {
   return (
-    <View style={styles.stat}>
+    <View style={[styles.stat, wide && styles.statWide]}>
       <Text variant="caption" color="muted">
         {label}
       </Text>
@@ -108,58 +109,78 @@ function Summary({
   tripId,
   wide,
   disabled,
+  solo,
 }: {
   summary: FinanceSummaryDto;
   tripId: string;
   wide: boolean;
   disabled: boolean;
+  /** Only the viewer's own money: one figure, no balance or payment wording (see `isSoloTrip`). */
+  solo: boolean;
 }) {
   const money = (minor: number) => formatMoney(minor, summary.currency, summary.minorUnitDigits);
   const { balanceMinor } = summary.me;
   return (
     <Card padding="default" accessibilityLabel="Expense summary" style={styles.summary}>
-      <View style={styles.balance}>
-        <Icon
-          name={
-            balanceMinor > 0
-              ? 'arrow-down-circle-outline'
-              : balanceMinor < 0
-                ? 'arrow-up-circle-outline'
-                : 'checkmark-circle-outline'
-          }
-          size={24}
-          color={balanceMinor < 0 ? colors.accentStrong : colors.primary}
-        />
-        <Text variant="heading" style={styles.grow}>
-          {balanceText(balanceMinor, summary.currency, summary.minorUnitDigits, 'you')}
-        </Text>
-      </View>
-      <View style={styles.stats}>
-        <Stat label="Total spent" value={money(summary.totalSpentMinor)} />
-        <Stat label="You paid" value={money(summary.me.paidMinor)} />
-        <Stat label="Your share" value={money(summary.me.shareMinor)} />
-        <Stat label="Expenses" value={String(summary.expenseCount)} />
-      </View>
-      {summary.me.sentMinor || summary.me.receivedMinor ? (
-        <Text variant="caption" color="muted">
-          {`Your balance includes recorded payments: ${money(summary.me.sentMinor)} sent, ${money(summary.me.receivedMinor)} received.`}
-        </Text>
-      ) : null}
+      {solo ? (
+        <View style={styles.soloTotal}>
+          <Text variant="caption" color="muted">
+            Total spent
+          </Text>
+          <Text variant="title">{money(summary.totalSpentMinor)}</Text>
+          <Text variant="caption" color="muted">
+            {summary.expenseCount === 1 ? '1 expense' : `${summary.expenseCount} expenses`}
+          </Text>
+        </View>
+      ) : (
+        <>
+          <View style={styles.balance}>
+            <Icon
+              name={
+                balanceMinor > 0
+                  ? 'arrow-down-circle-outline'
+                  : balanceMinor < 0
+                    ? 'arrow-up-circle-outline'
+                    : 'checkmark-circle-outline'
+              }
+              size={24}
+              color={balanceMinor < 0 ? colors.muted : colors.primary}
+            />
+            <Text variant="heading" style={styles.grow}>
+              {balanceText(balanceMinor, summary.currency, summary.minorUnitDigits, 'you')}
+            </Text>
+          </View>
+          <View style={styles.stats}>
+            <Stat label="Total spent" value={money(summary.totalSpentMinor)} wide={wide} />
+            <Stat label="You paid" value={money(summary.me.paidMinor)} wide={wide} />
+            <Stat label="Your share" value={money(summary.me.shareMinor)} wide={wide} />
+            <Stat label="Expenses" value={String(summary.expenseCount)} wide={wide} />
+          </View>
+          {summary.me.sentMinor || summary.me.receivedMinor ? (
+            <Text variant="caption" color="muted">
+              {`Your balance includes recorded payments: ${money(summary.me.sentMinor)} sent, ${money(summary.me.receivedMinor)} received.`}
+            </Text>
+          ) : null}
+        </>
+      )}
       <BudgetSummary summary={summary} tripId={tripId} disabled={disabled} />
-      <View style={[styles.currencyRow, wide && styles.currencyRowWide]}>
-        <Text variant="caption" color="muted" style={styles.grow}>
-          {summary.currencyLocked
-            ? `Currency: ${summary.currency}. ${summary.expenseCount > 0 ? 'Fixed since the first expense.' : 'It can no longer change.'}`
-            : `Currency: ${summary.currency}`}
-        </Text>
-        {summary.canManageSettings && !summary.currencyLocked ? (
-          <Button
-            label="Change currency"
-            variant="ghost"
-            onPress={() => router.push(currencyHref(tripId))}
-          />
-        ) : null}
-      </View>
+      {solo && summary.currencyLocked ? null : (
+        <View style={[styles.currencyRow, wide && styles.currencyRowWide]}>
+          <Text variant="caption" color="muted" style={styles.grow}>
+            {summary.currencyLocked
+              ? `Currency: ${summary.currency}. ${summary.expenseCount > 0 ? 'Fixed since the first expense.' : 'It can no longer change.'}`
+              : `Currency: ${summary.currency}`}
+          </Text>
+          {summary.canManageSettings && !summary.currencyLocked ? (
+            <Button
+              label="Change currency"
+              variant="ghost"
+              size="compact"
+              onPress={() => router.push(currencyHref(tripId))}
+            />
+          ) : null}
+        </View>
+      )}
     </Card>
   );
 }
@@ -175,6 +196,7 @@ const ExpenseRow = memo(function ExpenseRow({
   onOpen,
   onEdit,
   onDelete,
+  solo = false,
 }: {
   expense: ExpenseDto;
   names: Names;
@@ -187,6 +209,11 @@ const ExpenseRow = memo(function ExpenseRow({
   onOpen: (expense: ExpenseDto) => void;
   onEdit: (expense: ExpenseDto) => void;
   onDelete: (expense: ExpenseDto) => void;
+  /**
+   * A trip whose money is only the viewer's (`isSoloTrip`): every expense is paid and shared by
+   * them alone, so "Paid by" and "Your share" would only repeat the amount.
+   */
+  solo?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const trigger = useRef<ComponentRef<typeof View>>(null);
@@ -223,7 +250,11 @@ const ExpenseRow = memo(function ExpenseRow({
     <View role="listitem" style={styles.row}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${expense.description}, ${money(expense.amountMinor)}, ${paid}, ${share}`}
+        accessibilityLabel={
+          solo
+            ? `${expense.description}, ${money(expense.amountMinor)}`
+            : `${expense.description}, ${money(expense.amountMinor)}, ${paid}, ${share}`
+        }
         onPress={() => onOpen(expense)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -240,15 +271,19 @@ const ExpenseRow = memo(function ExpenseRow({
           <Text variant="label" numberOfLines={2}>
             {expense.description}
           </Text>
-          <Text variant="caption" color="muted" numberOfLines={1}>
-            {paid}
-          </Text>
+          {solo ? null : (
+            <Text variant="caption" color="muted" numberOfLines={1}>
+              {paid}
+            </Text>
+          )}
         </View>
         <View style={styles.rowAmounts}>
           <Text variant="label">{money(expense.amountMinor)}</Text>
-          <Text variant="caption" color="muted">
-            {share}
-          </Text>
+          {solo ? null : (
+            <Text variant="caption" color="muted">
+              {share}
+            </Text>
+          )}
         </View>
       </Pressable>
       {options.length ? (
@@ -310,6 +345,10 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
   const uncheckedPayments = useMarkers(userId, tripId, 'settlement').orphans;
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Someone who opened the balances (by the address) keeps the full view for this visit: the
+  // summary and the tabs do not change under them when they go back to the expenses.
+  const [fullView, setFullView] = useState(tab === 'balances');
+  if (tab === 'balances' && !fullView) setFullView(true);
   if (openMenu !== null && !active) setOpenMenu(null);
   const participants = finance.data?.summary.participants;
   const mine = finance.data?.summary.me.participantId ?? null;
@@ -348,6 +387,8 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
   }
 
   const { summary, expenses, settlements, settled } = data;
+  // A direct link to the balances is never redirected or hidden: it shows the full view.
+  const solo = !fullView && isSoloTrip(data, finance.refreshFailed);
   const digits = summary.minorUnitDigits;
   const me = summary.me.participantId;
 
@@ -417,7 +458,7 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
       ) : null}
       {problem ? <Banner tone="error" message={problem} /> : null}
 
-      <Summary summary={summary} tripId={tripId} wide={isWide} disabled={disabled} />
+      <Summary summary={summary} tripId={tripId} wide={isWide} disabled={disabled} solo={solo} />
 
       <ChipGroup
         label="Show"
@@ -426,7 +467,7 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
         onChange={onTab}
         options={[
           { value: 'expenses', label: 'Expenses' },
-          { value: 'balances', label: 'Balances' },
+          ...(solo ? [] : [{ value: 'balances' as const, label: 'Balances' }]),
           { value: 'statistics', label: 'Statistics' },
         ]}
       />
@@ -473,6 +514,7 @@ export function ExpensesSection({ tripId, tab, onTab, active, disabled }: Props)
                     onOpen={openExpense}
                     onEdit={editExpense}
                     onDelete={removeExpense}
+                    solo={solo}
                   />
                 ))}
               </View>
@@ -489,8 +531,12 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   summary: { gap: spacing.md },
   balance: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.xl, rowGap: spacing.md },
-  stat: { minWidth: 120, flexGrow: 1 },
+  soloTotal: { gap: 2 },
+  // Two by two on a phone: four figures stacked would take 200 px of a small screen. On a wide
+  // screen (768 px and up, so the summary is at least about 700 px wide) the four share one row.
+  stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, rowGap: spacing.md },
+  stat: { flexBasis: '40%', minWidth: 96, flexGrow: 1 },
+  statWide: { flexBasis: '20%', minWidth: 120 },
   currencyRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   currencyRowWide: { flexWrap: 'nowrap' },
   group: { gap: spacing.xs },

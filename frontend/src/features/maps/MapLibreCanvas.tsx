@@ -35,6 +35,17 @@ export const STREET_ZOOM = 15;
 // The worker of the installed library, copied into public/ by scripts/map-worker.js.
 maplibregl.setWorkerUrl(`/maplibre-gl/maplibre-gl-worker-${maplibregl.getVersion()}.mjs`);
 
+/** The zoom buttons as the app's other targets, 44 px (the library draws them at 29 px). */
+export const MAP_CONTROLS_CSS =
+  '.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-in,' +
+  '.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-out{width:44px;height:44px}';
+if (typeof document !== 'undefined' && !document.getElementById('map-controls-css')) {
+  const sheet = document.createElement('style');
+  sheet.id = 'map-controls-css';
+  sheet.textContent = MAP_CONTROLS_CSS;
+  document.head.appendChild(sheet);
+}
+
 const WHEN: Record<MapEntry['when'], string> = {
   day: '',
   unscheduled: ', unscheduled',

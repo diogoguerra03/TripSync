@@ -88,13 +88,17 @@ export function TripMap(props: TripMapProps) {
     return (
       <View style={[styles.box, styles.empty]}>
         <Text color="muted" style={styles.center}>
-          {NO_PLACES_MESSAGE}
+          {props.emptyMessage ?? NO_PLACES_MESSAGE}
         </Text>
       </View>
     );
   }
   const message =
-    status === 'ready' ? (places.length ? '' : NO_PLACES_MESSAGE) : MAP_MESSAGES[status];
+    status === 'ready'
+      ? places.length
+        ? ''
+        : (props.emptyMessage ?? NO_PLACES_MESSAGE)
+      : MAP_MESSAGES[status];
   return (
     <View ref={wrapper} tabIndex={-1} style={styles.wrapper}>
       {/* The room is taken before the renderer arrives, so that nothing moves when it does. */}

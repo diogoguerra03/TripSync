@@ -34,6 +34,8 @@ import { Checkbox } from './Checkbox';
 import { targets } from './checklistCache';
 import { ChecklistCard, type ChecklistActions } from './ChecklistCard';
 import { editItemHref, newChecklistHref, renameChecklistHref } from './hrefs';
+import { unmeasured } from '@/features/trips/TripGrid';
+
 import { moveWithin, overallProgress, progressLabel } from './logic';
 import {
   DELETE_UNCERTAIN,
@@ -378,7 +380,9 @@ function Checklists({ tripId, userId, active, disabled }: Props & { userId: stri
   }
 
   const progress = overallProgress(lists);
-  const columns = width >= TWO_COLUMNS_MIN_WIDTH ? 2 : 1;
+  // One list is one readable column, not half of a grid; two or more share the width.
+  const alone = lists.length === 1;
+  const columns = !alone && width >= TWO_COLUMNS_MIN_WIDTH ? 2 : 1;
   const cardWidth = columns === 2 ? (width - spacing.md) / 2 : undefined;
   const ordering = writes.busy.has(targets.order);
   const add = () => router.push(newChecklistHref(tripId));
@@ -391,86 +395,101 @@ function Checklists({ tripId, userId, active, disabled }: Props & { userId: stri
   }
 
   return (
-    <View style={styles.section} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <SectionHeader
-        title="Checklists"
-        detail={lists.length > 0 ? progressLabel(progress) : null}
-        action={
-          <View style={styles.headerActions}>
-            <IconButton
-              ref={refreshButton}
-              icon="refresh"
-              label="Refresh checklists"
-              loading={result.isRefreshing}
-              disabled={disabled}
-              onPress={refresh}
-            />
-            {/* With nothing yet, the empty state below holds the one way to add. */}
-            {lists.length > 0 ? (
-              <Button ref={newButton} label="New checklist" disabled={disabled} onPress={add} />
-            ) : null}
-          </View>
-        }
-      />
-      {progress.total > 0 ? (
-        <View aria-hidden>
-          <ProportionBar ratio={progress.done / progress.total} />
-        </View>
-      ) : null}
-      {result.refreshFailed ? (
-        <Banner
-          tone="error"
-          message="Showing saved checklists. We couldn't refresh them."
-          action={<Button label="Try again" variant="secondary" onPress={refresh} />}
-        />
-      ) : null}
-      {notice ? <Banner tone="error" message={notice} /> : null}
-
-      {lists.length === 0 ? (
-        <EmptyState
-          title="No checklists yet"
-          description="Keep track of what to pack and what to do before you leave. Start blank or from a template."
-          icon={<Icon name="checkbox-outline" color={colors.primary} size={32} />}
-          action={<Button label="Create your first checklist" disabled={disabled} onPress={add} />}
-        />
-      ) : (
-        <>
-          {progress.total > 0 ? (
-            <View style={styles.toggle}>
-              <Checkbox
-                label="Hide completed items"
-                checked={hideCompleted}
-                onToggle={() => setHideCompleted((now) => !now)}
-              >
-                <Text variant="label">Hide completed items</Text>
-              </Checkbox>
+    // The outer view is measured (the width decides the columns); a single list's header, progress
+    // and card share one readable column, so the header's actions line up with the card's edge.
+    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      <View style={[styles.section, alone && styles.single]}>
+        <SectionHeader
+          title="Checklists"
+          detail={lists.length > 0 ? progressLabel(progress) : null}
+          action={
+            <View style={styles.headerActions}>
+              <IconButton
+                ref={refreshButton}
+                icon="refresh"
+                label="Refresh checklists"
+                loading={result.isRefreshing}
+                disabled={disabled}
+                onPress={refresh}
+              />
+              {/* With nothing yet, the empty state below holds the one way to add. */}
+              {lists.length > 0 ? (
+                <Button ref={newButton} label="New checklist" disabled={disabled} onPress={add} />
+              ) : null}
             </View>
-          ) : null}
-          <View style={styles.grid}>
-            {lists.map((list, index) => (
-              <View
-                key={list.id}
-                style={cardWidth === undefined ? styles.full : { width: cardWidth }}
-              >
-                <ChecklistCard
-                  {...actions}
-                  list={list}
-                  canEarlier={!ordering && index > 0}
-                  canLater={!ordering && index < lists.length - 1}
-                  hideCompleted={hideCompleted}
-                  assigneeName={assigneeName}
-                  menu={menuFor(list, menu)}
-                  onMenu={setMenu}
-                  writing={busyFor(list, writes.busy)}
-                  disabled={disabled}
-                  tripTotal={progress.total}
-                  rowLimit={Math.min(rows[index], Math.max(0, mounted - before[index]))}
-                />
-              </View>
-            ))}
+          }
+        />
+        {progress.total > 0 ? (
+          <View aria-hidden>
+            <ProportionBar animated ratio={progress.done / progress.total} />
           </View>
-        </>
-      )}
+        ) : null}
+        {result.refreshFailed ? (
+          <Banner
+            tone="error"
+            message="Showing saved checklists. We couldn't refresh them."
+            action={<Button label="Try again" variant="secondary" onPress={refresh} />}
+          />
+        ) : null}
+        {notice ? <Banner tone="error" message={notice} /> : null}
+
+        {lists.length === 0 ? (
+          <EmptyState
+            title="No checklists yet"
+            description="Keep track of what to pack and what to do before you leave. Start blank or from a template."
+            icon={<Icon name="checkbox-outline" color={colors.primary} size={32} />}
+            action={
+              <Button label="Create your first checklist" disabled={disabled} onPress={add} />
+            }
+          />
+        ) : (
+          <>
+            {progress.total > 0 ? (
+              <View style={styles.toggle}>
+                <Checkbox
+                  label="Hide completed items"
+                  checked={hideCompleted}
+                  onToggle={() => setHideCompleted((now) => !now)}
+                >
+                  <Text variant="label">Hide completed items</Text>
+                </Checkbox>
+              </View>
+            ) : null}
+            {/* Two or more lists are hidden until the section has been measured: the one re-flow
+              into two columns is then not a visible layout shift (as My Trips' grid). */}
+            <View style={[styles.grid, !alone && width === 0 && unmeasured]}>
+              {lists.map((list, index) => (
+                <View
+                  key={list.id}
+                  style={
+                    cardWidth !== undefined
+                      ? { width: cardWidth }
+                      : alone
+                        ? styles.single
+                        : styles.full
+                  }
+                >
+                  <ChecklistCard
+                    {...actions}
+                    list={list}
+                    canEarlier={!ordering && index > 0}
+                    canLater={!ordering && index < lists.length - 1}
+                    hideCompleted={hideCompleted}
+                    assigneeName={assigneeName}
+                    menu={menuFor(list, menu)}
+                    onMenu={setMenu}
+                    writing={busyFor(list, writes.busy)}
+                    disabled={disabled}
+                    tripTotal={progress.total}
+                    alone={alone}
+                    rowLimit={Math.min(rows[index], Math.max(0, mounted - before[index]))}
+                  />
+                </View>
+              ))}
+            </View>
+          </>
+        )}
+      </View>
     </View>
   );
 }
@@ -482,4 +501,5 @@ const styles = StyleSheet.create({
   toggle: { flexDirection: 'row', alignSelf: 'flex-start', paddingRight: spacing.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.md },
   full: { width: '100%' },
+  single: { width: '100%', maxWidth: 720 },
 });

@@ -28,8 +28,9 @@ import { chooseAction, offersAction } from '@/features/trips/menuActions.testkit
 
 /**
  * The same routes as the app, with the REAL tab layout and tab bar (not a Slot): trip pages are a
- * hidden tab of the (tabs) group, so the sidebar / bottom bar must stay around them, must not grow
- * an item for them, and must keep My Trips as the active item.
+ * hidden tab of the (tabs) group. On wide screens the top bar stays around them, does not grow an
+ * item for them and keeps My Trips as the active item. On phones the main floating bar gives way to
+ * the trip's own bar (its sections and More); the way back is the arrow in the trip's header.
  */
 
 jest.mock('@/features/auth/AuthProvider', () => ({
@@ -42,8 +43,17 @@ jest.mock(
 jest.mock('@/lib/supabase', () => ({
   supabase: { auth: { getSession: jest.fn(), refreshSession: jest.fn(), signOut: jest.fn() } },
 }));
+// Counts the health checks started: the shell's offline notice must stay mounted on a phone, in
+// and out of a trip (a remount checks again and announces the notice again).
+const mockHealthMounts = { count: 0 };
 jest.mock('@/api/useApiHealth', () => ({
-  useApiHealth: () => ({ status: 'online', recheck: jest.fn() }),
+  useApiHealth: () => {
+    const { useEffect } = jest.requireActual('react');
+    useEffect(() => {
+      mockHealthMounts.count += 1;
+    }, []);
+    return { status: 'online', recheck: jest.fn() };
+  },
 }));
 // The collaboration section of the details page has nothing to show here (see collaboration.test).
 // My Trips also shows the pending-invitations card; here the inbox is always empty.
@@ -52,6 +62,20 @@ jest.mock('@/api/collaboration', () => ({
   listMembers: jest.fn(async () => []),
   listInvitations: jest.fn(async () => []),
 }));
+// Counts how often the overview is mounted: navigation must not remount the trip page to animate.
+const mockOverviewMounts = { count: 0 };
+jest.mock('@/features/trips/TripOverview', () => {
+  const { useEffect } = jest.requireActual('react');
+  const { TripOverview: Real } = jest.requireActual('@/features/trips/TripOverview');
+  return {
+    TripOverview: (props: object) => {
+      useEffect(() => {
+        mockOverviewMounts.count += 1;
+      }, []);
+      return <Real {...props} />;
+    },
+  };
+});
 jest.mock('@/api/trips', () => ({
   listTrips: jest.fn(),
   getTrip: jest.fn(),
@@ -114,39 +138,69 @@ afterEach(async () => {
   setWidth(750);
 });
 
+/** The navigation landmark a trip page has around it: the top bar's, or the trip's own bar. */
+const tripNavLabel = (width: number) => (width >= 768 ? 'Main navigation' : 'Trip sections');
+
 describe.each([
-  ['wide (sidebar)', 1280],
-  ['narrow (bottom bar)', 390],
+  ['wide (top bar)', 1280],
+  ['narrow (floating bar)', 390],
 ])('trip pages in the real tab layout, %s', (_name, width) => {
   beforeEach(() => setWidth(width));
+  const wide = width >= 768;
 
-  it('keeps the navigation around the details, with only the real tabs and My Trips active', async () => {
+  it('keeps the navigation around the details, with only the real destinations and the right one current', async () => {
     await renderRouter(routes, { initialUrl: '/trips/old' });
     expect(await screen.findByRole('header', { name: 'Old souks' })).toBeTruthy();
-    const nav = screen.getByLabelText('Main navigation');
-    expect(nav).toBeTruthy();
-    const links = screen.getAllByRole('link');
-    const tabs = links.filter((l) => ['My Trips', 'Profile'].includes(l.props.accessibilityLabel));
-    // "My Trips" also appears as the breadcrumb link: one in the bar, one in the page.
-    expect(tabs.filter((l) => l.props.accessibilityLabel === 'Profile')).toHaveLength(1);
     expect(screen.queryByLabelText('trips/[id]')).toBeNull();
-    const active = tabs.filter((l) => l.props['aria-current'] === 'page');
-    expect(active).toHaveLength(1);
-    expect(active[0].props.accessibilityLabel).toBe('My Trips');
+    if (wide) {
+      expect(screen.getByLabelText('Main navigation')).toBeTruthy();
+      const links = screen.getAllByRole('link');
+      const tabs = links.filter((l) =>
+        ['My Trips', 'Profile'].includes(l.props.accessibilityLabel),
+      );
+      // "My Trips" also appears as the breadcrumb link: one in the bar, one in the page.
+      expect(tabs.filter((l) => l.props.accessibilityLabel === 'Profile')).toHaveLength(1);
+      const active = tabs.filter((l) => l.props['aria-current'] === 'page');
+      expect(active).toHaveLength(1);
+      expect(active[0].props.accessibilityLabel).toBe('My Trips');
+      return;
+    }
+    // Phones: the trip's own bar instead of the main one, Overview current, and the way back.
+    expect(screen.queryByLabelText('Main navigation')).toBeNull();
+    const bar = within(screen.getByLabelText('Trip sections'));
+    expect(bar.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual([
+      'Overview',
+      'Itinerary',
+      'Bookings',
+      'Expenses',
+      'More',
+    ]);
+    expect(bar.getByLabelText('Overview').props['aria-current']).toBe('page');
+    expect(screen.getByRole('link', { name: 'My Trips' }).props.accessibilityHint).toBe(
+      'Goes back to your trips',
+    );
   });
 
   it('a direct visit to the edit dialog has the navigation and the details around it', async () => {
     await renderRouter(routes, { initialUrl: '/trips/old/edit' });
     expect(await screen.findByLabelText('Trip name')).toBeTruthy();
     expect(screen).toHavePathname('/trips/old/edit');
-    expect(screen.getByLabelText('Main navigation', { includeHiddenElements: true })).toBeTruthy();
+    expect(
+      screen.getByLabelText(tripNavLabel(width), { includeHiddenElements: true }),
+    ).toBeTruthy();
     expect(screen.getByLabelText('Trip summary', { includeHiddenElements: true })).toBeTruthy();
   });
 
-  it('Profile in the bar still works from a trip page, and My Trips goes back to the list', async () => {
+  it('Profile is reachable from a trip page: in the top bar, or one step back on a phone', async () => {
     await renderRouter(routes, { initialUrl: '/trips/old' });
     await screen.findByRole('header', { name: 'Old souks' });
-    await fireEvent.press(screen.getByLabelText('Profile'));
+    if (!wide) {
+      await fireEvent.press(screen.getByRole('link', { name: 'My Trips' }));
+      await waitFor(() => expect(screen).toHavePathname('/'));
+    }
+    await fireEvent.press(
+      within(screen.getByLabelText('Main navigation')).getByLabelText('Profile'),
+    );
     await waitFor(() => expect(screen).toHavePathname('/profile'));
   });
 
@@ -172,7 +226,7 @@ describe.each([
     expect(await screen.findByText('Trip updated')).toBeTruthy();
     expect(screen).toHavePathname('/trips/old');
     expect(await screen.findByRole('header', { name: 'Renamed' })).toBeTruthy();
-    expect(screen.getByLabelText('Main navigation')).toBeTruthy();
+    expect(screen.getByLabelText(tripNavLabel(width))).toBeTruthy();
   });
 
   it('deleting a trip leads to My Trips with the navigation still in place', async () => {
@@ -194,14 +248,16 @@ describe.each([
  * (a persistent hidden tab), and the Edit dialog is a blocking dialog for the tab bar.
  */
 describe.each([
-  ['wide (sidebar)', 1280],
-  ['narrow (bottom bar)', 390],
+  ['wide (top bar)', 1280],
+  ['narrow (floating bar)', 390],
 ])('persistent trip tab, %s', (_name, width) => {
   beforeEach(() => setWidth(width));
 
   const behind = { includeHiddenElements: true };
   const navItem = (label: string) =>
-    within(screen.getByLabelText('Main navigation', behind)).getByLabelText(label, behind);
+    within(screen.getByLabelText(tripNavLabel(width), behind)).getByLabelText(label, behind);
+  /** Two items of the bar around a trip page: My Trips and Profile, or two of the trip's sections. */
+  const [first, second] = width >= 768 ? ['Profile', 'My Trips'] : ['Itinerary', 'More'];
   const http = (status: number) => new ApiError('http', status, 'x');
   const net = () => new ApiError('network', 0, 'x');
   const go = (url: string) => act(async () => router.navigate(url as never));
@@ -349,10 +405,10 @@ describe.each([
 
     it('a dirty dialog cannot be left through the tab bar: nothing switches, nothing is asked', async () => {
       await openEdit();
-      expect(isLocked('Profile')).toBe(true);
-      expect(isLocked('My Trips')).toBe(true);
-      await fireEvent.press(navItem('Profile'));
-      await fireEvent.press(navItem('My Trips'));
+      expect(isLocked(first)).toBe(true);
+      expect(isLocked(second)).toBe(true);
+      await fireEvent.press(navItem(first));
+      await fireEvent.press(navItem(second));
       expect(screen).toHavePathname('/trips/old/edit');
       expect(screen.queryByText('Discard changes?')).toBeNull();
       expect((await screen.findByLabelText('Trip name')).props.value).toBe('Dirty name');
@@ -364,7 +420,7 @@ describe.each([
       await openEdit();
       await fireEvent.press(screen.getByRole('button', { name: 'Save changes' }));
       await waitFor(() => expect(updateTrip).toHaveBeenCalledTimes(1));
-      await fireEvent.press(navItem('Profile'));
+      await fireEvent.press(navItem(first));
       expect(screen).toHavePathname('/trips/old/edit');
       await act(async () => finish({ ...trip, name: 'Dirty name' }));
       expect(await screen.findByText('Trip updated')).toBeTruthy();
@@ -378,12 +434,13 @@ describe.each([
       await screen.findByRole('button', { name: 'Trip actions' });
       await chooseAction('Edit trip');
       await screen.findByLabelText('Trip name');
-      expect(isLocked('Profile')).toBe(true);
+      expect(isLocked(first)).toBe(true);
       await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
       await waitFor(() => expect(screen).toHavePathname('/trips/old'));
-      await waitFor(() => expect(isLocked('Profile')).toBe(false));
-      await fireEvent.press(navItem('Profile'));
-      await waitFor(() => expect(screen).toHavePathname('/profile'));
+      await waitFor(() => expect(isLocked(first)).toBe(false));
+      await fireEvent.press(navItem(first));
+      if (width >= 768) await waitFor(() => expect(screen).toHavePathname('/profile'));
+      else await waitFor(() => expect(navItem(first).props['aria-current']).toBe('page'));
     });
 
     it('a dirty dialog still asks before Close, and Discard releases the bar', async () => {
@@ -391,7 +448,7 @@ describe.each([
       await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
       await fireEvent.press(await screen.findByRole('button', { name: 'Discard changes' }));
       await waitFor(() => expect(screen).toHavePathname('/trips/old'));
-      await waitFor(() => expect(isLocked('Profile')).toBe(false));
+      await waitFor(() => expect(isLocked(first)).toBe(false));
     });
 
     it('a save that finishes after the dialog lost focus does not leave it hidden in the stack', async () => {
@@ -407,7 +464,7 @@ describe.each([
       expect(screen).toHavePathname('/trips/old');
       expect(await screen.findByRole('header', { name: 'Dirty name' })).toBeTruthy();
       expect(screen.queryByLabelText('Trip name')).toBeNull();
-      expect(isLocked('Profile')).toBe(false);
+      expect(isLocked(first)).toBe(false);
     });
   });
 
@@ -455,5 +512,163 @@ describe.each([
       expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
       expect(deleteTrip).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('the trip bar and its More sheet on a phone', () => {
+  beforeEach(() => setWidth(390));
+  const bar = () => within(screen.getByLabelText('Trip sections'));
+  const hidden = { includeHiddenElements: true };
+  const sheet = () => screen.queryByTestId('trip-more-sheet', hidden);
+
+  it('opens More, shows a choice from it, and keeps More selected for it', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/old' });
+    await screen.findByRole('header', { name: 'Old souks' });
+    const more = bar().getByRole('button', { name: 'More' });
+    expect(more.props['aria-haspopup']).toBe('dialog');
+    expect(more.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(more.props.accessibilityHint).toBe('Shows Checklists, Members');
+
+    await fireEvent.press(more);
+    const opened = await screen.findByTestId('trip-more-sheet');
+    expect(within(opened).getByRole('header', { name: 'More' })).toBeTruthy();
+    expect(within(opened).getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(bar().getByRole('button', { name: 'More' }).props.accessibilityState).toMatchObject({
+      expanded: true,
+    });
+    await fireEvent.press(within(opened).getByRole('button', { name: 'Members' }));
+
+    expect(screen).toHavePathname('/trips/old');
+    expect(screen).toHaveSearchParams({ id: 'old', section: 'members' });
+    await act(async () => {}); // the sheet leaves (no motion in tests: at once)
+    await waitFor(() => expect(sheet()).toBeNull());
+    // More stands for the section, and says which one; the page names it too.
+    const current = bar().getByRole('button', { name: 'More, Members' });
+    expect(current.props['aria-current']).toBe('page');
+    expect(bar().getByRole('button', { name: 'Overview' }).props['aria-current']).toBeUndefined();
+    expect(
+      screen.getAllByLabelText('Members').filter((node) => node.props.role === 'region'),
+    ).toHaveLength(1);
+  });
+
+  it('marks the section shown in the sheet when the page opens on it', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/old?section=checklists' });
+    await screen.findByRole('header', { name: 'Old souks' });
+    await fireEvent.press(bar().getByRole('button', { name: 'More, Checklists' }));
+    const opened = await screen.findByTestId('trip-more-sheet');
+    expect(within(opened).getByRole('button', { name: 'Checklists' }).props['aria-current']).toBe(
+      'page',
+    );
+    expect(
+      within(opened).getByRole('button', { name: 'Members' }).props['aria-current'],
+    ).toBeUndefined();
+    await fireEvent.press(within(opened).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(screen).toHaveSearchParams({ id: 'old', section: 'checklists' });
+  });
+
+  it('moves Expenses into More with large text, rather than cutting the labels', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/old?section=expenses' });
+    await screen.findByRole('header', { name: 'Old souks' });
+    // The widest label as drawn at a large text size: four items fit in 390 px, not five.
+    await fireEvent(screen.getByTestId('trip-nav-measure', hidden), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 80, height: 16 } },
+    });
+    expect(
+      bar()
+        .getAllByRole('button')
+        .map((b) => b.props.accessibilityLabel),
+    ).toEqual(['Overview', 'Itinerary', 'Bookings', 'More, Expenses']);
+    expect(bar().getByRole('button', { name: 'More, Expenses' }).props.accessibilityHint).toBe(
+      'Shows Expenses, Checklists, Members',
+    );
+  });
+
+  it('closes the sheet when the page is left', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/old' });
+    await screen.findByRole('header', { name: 'Old souks' });
+    await fireEvent.press(bar().getByRole('button', { name: 'More' }));
+    await screen.findByTestId('trip-more-sheet');
+    await act(async () => router.navigate('/'));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    await waitFor(() => expect(sheet()).toBeNull());
+  });
+});
+
+describe('animated navigation keeps the page', () => {
+  it.each([
+    ['wide', 1280],
+    ['narrow', 390],
+  ])(
+    'does not remount the trip page once motion is ready, nor on a section change (%s)',
+    async (_name, width) => {
+      setWidth(width);
+      mockOverviewMounts.count = 0;
+      await renderRouter(routes, { initialUrl: '/trips/old' });
+      await screen.findByRole('header', { name: 'Old souks' });
+      // The first frames are drawn: the transitions turn on.
+      // renderRouter runs on fake timers: the first frames are drawn and the transitions turn on.
+      await act(async () => {
+        jest.advanceTimersByTime(120);
+      });
+      if (width >= 768) await fireEvent.press(screen.getByRole('tab', { name: 'Members' }));
+      else {
+        await fireEvent.press(screen.getByRole('button', { name: 'More' }));
+        const opened = await screen.findByTestId('trip-more-sheet');
+        await fireEvent.press(within(opened).getByRole('button', { name: 'Members' }));
+      }
+      await act(async () => {
+        jest.advanceTimersByTime(400); // past any transition
+      });
+      expect(screen).toHaveSearchParams({ id: 'old', section: 'members' });
+      expect(mockOverviewMounts.count).toBe(1);
+    },
+  );
+
+  it('hides the screen that was left from screen readers, without remounting it', async () => {
+    mockOverviewMounts.count = 0;
+    await renderRouter(routes, { initialUrl: '/' });
+    await act(async () => {
+      jest.advanceTimersByTime(120);
+    });
+    await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
+    await screen.findByRole('header', { name: 'Old souks' });
+    const hidden = () =>
+      screen
+        .getAllByTestId('scene-shield', { includeHiddenElements: true })
+        .map((shield) => shield.props.importantForAccessibility);
+    // My Trips is left (still drawn while it fades out) and out of the screen reader's reach.
+    expect(hidden()).toEqual(['no-hide-descendants', 'auto']);
+    expect(screen.queryByRole('header', { name: 'My Trips' })).toBeNull();
+
+    const crumb = screen.getAllByLabelText('My Trips').find((e) => e.props.accessibilityHint);
+    await fireEvent.press(crumb!);
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    expect(hidden()).toEqual(['auto', 'no-hide-descendants']);
+    await fireEvent.press(await screen.findByLabelText(/^Old souks\./));
+    await screen.findByRole('header', { name: 'Old souks' });
+    expect(hidden()).toEqual(['no-hide-descendants', 'auto']);
+    expect(mockOverviewMounts.count).toBe(1);
+  });
+});
+
+describe('the offline notice on a phone', () => {
+  it('stays mounted when a trip is opened and left (one health check)', async () => {
+    setWidth(390);
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByLabelText('Main navigation');
+    await act(async () => {
+      jest.advanceTimersByTime(120);
+    });
+    const before = mockHealthMounts.count;
+    expect(before).toBeGreaterThan(0);
+    await act(async () => router.navigate('/trips/old'));
+    await screen.findByRole('header', { name: 'Old souks' });
+    await act(async () => router.navigate('/'));
+    await waitFor(() => expect(screen).toHavePathname('/'));
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    expect(mockHealthMounts.count).toBe(before);
   });
 });

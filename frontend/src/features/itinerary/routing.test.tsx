@@ -22,6 +22,7 @@ import { dropFromList } from '@/features/trips/tripCache';
 import { itineraryKeys } from './itineraryCache';
 import { dropRoutes, routeKeys, startCalculation, type RouteWait } from './routeCache';
 import { CHANGED_WHILE_CALCULATING_MESSAGE } from './routeLogic';
+import { openSection } from '@/features/trips/sectionNav.testkit';
 
 /**
  * Routing in the Itinerary tab: real expo-router, trip stack and details page. Only the network
@@ -638,7 +639,7 @@ describe('calculating', () => {
     );
     await open();
     await show();
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     onServer('beta', { title: 'Beta renamed' });
     const reads = listMock.mock.calls.length;
     await act(async () => {
@@ -647,7 +648,7 @@ describe('calculating', () => {
     });
     await advance(0);
     expect(listMock.mock.calls.length).toBe(reads + 1);
-    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
+    await openSection('Itinerary');
     await advance(0);
 
     expect(figures()).toHaveLength(2);
@@ -1159,10 +1160,10 @@ describe('what was already calculated', () => {
     await dayTab(/13 March/);
     await advance(10 * 60_000);
     await dayTab(/12 March/);
-    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    await openSection('Overview');
     jest.setSystemTime(Date.now() + 25 * 60 * 60_000);
     await advance(60_000);
-    await fireEvent.press(screen.getByRole('tab', { name: 'Itinerary' }));
+    await openSection('Itinerary');
     await reread();
 
     expect(figures()).toHaveLength(2);
