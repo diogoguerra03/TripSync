@@ -266,7 +266,7 @@ automated checks use fakes.
   The user tested the corrected build on a physical Android device (Expo Go) and reported a significant improvement; not
   every manual QA scenario was individually verified. UX.7, UX.8 and UX.8.1 are **approved for development** and the UX
   phase is closed for development, **not for production**: broader Android QA, iOS, screen readers (TalkBack,
-  VoiceOver), real map tiles and a production build and backend are still required. Phase 12.3C remains paused.
+  VoiceOver), real map tiles and a production build and backend are still required. Phase 12.3C.1 (live Geoapify validation) has run; 12.3C.2 and Gemini validation await approval.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
 owner can transfer ownership to an existing member and then becomes a member; nobody is removed by a transfer, and a
@@ -1178,6 +1178,114 @@ Daily Geoapify credits (all configurable, checked together at startup): search 1
 reserve 300. A generation costs at most 6 credits; each user may spend 30 a day. These counters are in memory and per
 instance: **they are not a spending cap**; set budget alerts with the providers. Tests never use real credentials
 (`TestProviderGuard`). Live validation programs exist but need explicit approval: see `docs/live-validation-12.3B.md`.
+
+**Phase 12.3C.1 live Geoapify validation (run 2026-12-09, 40 of 40 authorised credits, no Gemini):** the contract held
+(40 answers, attribution on 630 of 630 places, 8 of 8 destinations resolved, filter and categories accepted), but
+Geoapify returns the 20 places *nearest the centre*, so landmarks are dominated by memorials and the best-known sights
+are absent; 15% of places are unnamed. Verdict: contract GO, candidate quality NO-GO for Gemini validation and Phase 12.4
+until the retrieval/ranking fixes proposed in the report are decided. Credit consumption still has to be read on the
+Geoapify dashboard. Report: `D:\tmp\tripsync-phase-12.3C.1-report.md`; evidence: `D:\tmp\live-geoapify-12.3C1\`.
+Nothing in the application changed.
+
+**Phase 12.3C.1B (offline only, no provider request, no credit):** quality gates are now written in
+`docs/live-validation-12.3B.md` (section 3) and PLAN.md. Only 18 of 86 independent reference places are in the saved
+answers, so the shortfall is a *retrieval* failure (our request orders by distance and asks for 20), not a ranking one.
+The candidate ranking was refined (`RankingStrategy`: minor memorials and artworks without a Wikipedia or heritage
+signal weigh less, a small documentation tie-breaker that is not popularity, less weight on nearness, a soft
+geographic cap); it lowers the share of minor memorials and keeps recall, but manual relevance stayed near 65%. Offline
+tools: `CandidateReplay`, `CandidateEvaluation <raw-dir> <out.md> [--lists <lists.md>]` and `--bench` (test tree, no
+network). A bounded retrieval experiment (at most 40 credits) is designed in `D:\tmp\tripsync-phase-12.3C.1B-report.md`
+and **not run**. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1C (offline only, no provider request, no credit):** a harness for the bounded retrieval experiment (4 phases,
+37 credits worst case, cap 40) was built in the test tree and verified against local fixtures. It is dry-run by default;
+live execution needs an explicit approval variable, a hand-read remaining quota of at least 340, a dashboard confirmation
+after each phase, one request per second and no retries, and it stops for good at the first anomaly. An offline evaluator
+compares variants against the frozen reference lists (source and final recall, landmarks and museums separately) and writes an
+anonymous relevance sheet. Commands and rules: `docs/live-validation-12.3B.md` section 4. **Not executed; awaiting approval.**
+
+**Phase 12.3C.1D (live, Paris only, 1-2 credits counted):** the first request (L1: targeted categories, `named`, proximity
+bias) returned 20 usable places (usable 40% to 100%, no minor memorials, landmark source recall 14% to 29%, all within
+500 m of the centre); the second (L2, no bias) timed out and the harness stopped for good as designed. Phase 1 was not
+executed, nothing else was sent, and no variant comparison, quadrant result or decision exists yet. The dashboard
+consumption (expected 41 or 42 used) is awaiting confirmation. Report: `D:\tmp\tripsync-phase-12.3C.1D-paris-report.md`.
+Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1D recovery (offline, no request):** the experiment harness gained a 30 s experimental deadline, a streaming
+size cap, per-request latency and one explicitly authorised recovery after a transport timeout (Paris L2 only, at most
+12 more credits, second authorisation, fresh dashboard reading, original evidence preserved, a second timeout is final).
+It has **not been executed**; see `docs/live-validation-12.3B.md` section 5. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1D recovery executed (Paris, 2 additional credits at most):** the L2 retry succeeded (20 places, 18.9 s) and
+the next request (L3, limit 40, no bias) returned an empty answer after 20.1 s, so the experiment stopped for good as
+designed (4 of 10 Paris requests; no further recovery exists). Without the proximity bias, current categories reached
+3 of 7 landmark references (baseline 1, targeted+bias 2), spread over 7.5 km with 100% usable places, but the filter-only
+order is undocumented and the request takes about 19-20 s. Nothing is adopted (one city, human relevance pending). The final
+dashboard reading (expected 42 or 43 used) is awaiting confirmation. Report: `D:\tmp\tripsync-phase-12.3C.1D-paris-report.md`.
+Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1E (research only, no request, no credit):** the Geoapify retrieval experiment is closed as incomplete and
+inconclusive (evidence and ranking kept). A documentation-based comparison of complementary sources found Wikidata
+(CC0, storable, stable ids, multilingual labels) the only viable candidate, to be used as a per-destination snapshot, not a
+live query (the Wikidata query service is migrating backends). Recommendation: Geoapify + Wikidata hybrid after one bounded
+experiment of at most 20 requests, or a reduced AI scope if it fails. Nothing was implemented. Report:
+`D:\tmp\tripsync-phase-12.3C.1E-report.md`. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1F (free public endpoints, 8 of 20 allowed requests, 0 Geoapify credits):** a bounded experiment with the
+Wikidata Query Service v2 (and Wikipedia geosearch as a separate, non-CC0 fallback arm) for Paris, Lisbon, Kyoto and Óbidos.
+Pooled landmark recall over the three large cities was 54.2% (13 of 24 exact matches, below the 60% gate; Geoapify's
+first-run answers had 8.3%), museums 83.3%, with 20/20 usable places, valid QIDs and coordinates, multilingual labels and
+1 to 2.4 s per request; Kyoto drove the shortfall (likely a generic class list without temples and shrines). Human relevance is
+still unassessed. Recommendation: the hybrid with Wikidata destination snapshots (never live queries), conditional on the same gates
+and a human review, with a reduced AI scope as the defined fallback. Nothing was implemented. Report:
+`D:\tmp\tripsync-phase-12.3C.1F-report.md`. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1G (implemented and tested offline; NOT validated; no provider request, no credit, no Gemini, no new
+dependency):** the Geoapify + Wikidata hybrid. A versioned, culturally inclusive class policy (`wd-classes-1`: museums,
+monuments, castles, palaces, Buddhist and Hindu temples, Shinto shrines, mosques, synagogues, churches, monasteries,
+archaeological sites, squares, gardens, towers; excluded: hotels, administrative entities, settlements and ancient cities,
+utilities, stations, zoos) written by rule with no landmark in it, every class identifier read on its official Wikidata page.
+Flyway `V17` (V11 was taken) widens `activities.location_source` to `WIKIDATA` and adds `destination_snapshots` and
+`snapshot_places` (structured CC0 data only, never Geoapify data) with one transaction for activation, a partial unique
+index per status and a regression guard: a failed or refused refresh leaves the active snapshot untouched. A manual command
+(`SnapshotCli`: `refresh`, `--dry-run`, `print-query`, `status`; no endpoint, scheduler or background job; the
+`WIKIDATA_USER_AGENT` comes from the environment and is never printed or stored) builds snapshots; freshness is 30 days
+and the maximum stale age 180. Candidate retrieval reads the snapshot from the database only (never Wikidata on a user
+request), joins it to the landmark and museum pools, deduplicates by QID and by name and distance, leaves the Geoapify
+requests and credits unchanged, and says `landmarkCoverage = LIMITED` when no usable snapshot exists. The frontend accepts
+saved `WIKIDATA` locations. The original frozen reference lists are untouched; a held-out set was written before any new
+response. The final live acceptance (14 requests, dry run, no Geoapify) is prepared and **not run**: it needs approval, the
+gates are unchanged and the fallback if it fails is B (reduced AI scope). Details: `docs/hybrid-candidates-12.3C.1G.md`;
+report `D:\tmp\tripsync-phase-12.3C.1G-report.md`. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1H (final acceptance prepared; the live run has NOT happened; no provider request, no Gemini):** technical
+verification passed (backend 5,245 tests, frontend 3,898 with `--runInBand`, Flyway from scratch and V16 to V17). The
+14-request Wikidata run was refused by the session's privacy guard (the authorised contact is a personal address), so the
+owner has to start it: set `WIKIDATA_USER_AGENT` and run `D:\tmp\live-wikidata-12.3C1H\run-acceptance.sh` from Git Bash.
+Review fixes: cross-provider duplicates are also matched on Wikidata labels in any language, and the evaluator is stricter.
+Open before relying on the hybrid: the gates, the human relevance review, duplicates that differ in wording, museum-classed
+sights absent from landmarks-only requests, and a selection that drops some far but famous landmarks. Report:
+`D:\tmp\tripsync-phase-12.3C.1H-report.md`.
+
+**Phase 12.3C.1H final offline refinement (tested offline; still NOT validated):** museums that are also sights can appear
+in a landmarks request (Flyway `V18`), ranking `significance-2` relies less on nearness and more on documented
+significance while keeping places of both providers, near-identical names are deduplicated conservatively, snapshot
+integrity checks are stricter, and an unwired validator for future AI answers exists. This supersedes the run folder above:
+use `D:\tmp\live-wikidata-12.3C1H-r2\run-acceptance.sh`. Details: section 7 of `docs/hybrid-candidates-12.3C.1G.md`;
+report `D:\tmp\tripsync-phase-12.3C.1H-final-refinement-report.md`.
+
+**Phase 12.3C.1H live acceptance (run by the owner on 2026-12-11, evaluated offline): INCOMPLETE until the human relevance
+review.** All 14 Wikidata requests completed (dry run, nothing written). On hand-verified matches over the 10 held-out
+destinations, landmark recall is 54/76 (71.1%) in the source and 51/76 (67.1%) in the final set, museum recall 20/21
+(95.2%) in both; the other measurable gates pass. The gates are pooled: final landmark recall is below 60% in Prague,
+Rome, Porto and Reykjavik. Pending: at least 144 of 180 rows labelled relevant in
+`D:\tmp\live-wikidata-12.3C1H-r2\relevance-review.html`. Gemini validation, 12.3C.2 and 12.4 have not started.
+
+**AI-assisted relevance assessment (2026-12-11), not independent human validation:** 168 of 180 rows relevant (93.3%,
+threshold 80%) with the existing scorer. The human relevance gate stays pending, so the formal verdict stays INCOMPLETE.
+Recommendation: keep the hybrid provisionally; no production release and no Phase 12.4 until the human review.
+**Phase 12.3C.2 (Gemini smoke test: at most 5 requests, synthetic data) is prepared and not run**; it needs explicit
+approval.
 
 ## Makefile shortcuts
 
