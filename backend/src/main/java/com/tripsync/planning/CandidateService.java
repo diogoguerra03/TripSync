@@ -5,7 +5,10 @@ import com.tripsync.itinerary.ItineraryStops;
 import com.tripsync.itinerary.ItineraryStops.Known;
 import com.tripsync.places.CandidateProperties;
 import com.tripsync.places.CandidateProvider;
+import com.tripsync.places.CandidateProvider.FoundPlace;
 import com.tripsync.places.CandidateProvider.PlacesAnswer;
+import com.tripsync.planning.CandidateSet.LandmarkCoverage;
+import com.tripsync.snapshot.LandmarkSnapshots;
 import com.tripsync.places.CandidateProviderException;
 import com.tripsync.planning.CandidateException.Code;
 import com.tripsync.planning.DestinationRules.Centre;
@@ -43,6 +46,10 @@ import org.springframework.stereotype.Service;
  *   <li>One Places request per chosen interest, in order, each through the key's shared {@link GeoapifyGate} (it
  *       leaves a place to interactive search and waits a little when the rate is reached), each with the time the
  *       generation has left. One failure ends the generation: there is no partial answer.</li>
+ *   <li>When landmarks or museums are chosen, the destination's stored Wikidata snapshot is read from OUR database (no
+ *       provider, no network, nothing started) and its places join those pools. A snapshot that is missing, too old,
+ *       invalid or for another place is not used: the provider's places stand alone and the set says its landmark
+ *       coverage is {@code LIMITED}. No refresh is ever started from here.</li>
  *   <li>{@link CandidateRules} filters, deduplicates, ranks and balances. Fewer than twice the wanted suggestions is
  *       "not enough places": never padded.</li>
  * </ol>
@@ -68,15 +75,33 @@ public class CandidateService {
     private final Semaphore generations;
     private final Set<UUID> usersBusy = ConcurrentHashMap.newKeySet();
     private final long gatePollMillis;
+    private final LandmarkSnapshots snapshots;
 
     @org.springframework.beans.factory.annotation.Autowired
     CandidateService(CandidateProvider provider, ItineraryStops itinerary, TripParticipation participation,
+            GeoapifyGate gate, CandidateProperties properties,
+            org.springframework.beans.factory.ObjectProvider<LandmarkSnapshots> snapshots) {
+        this(provider, itinerary, participation, gate, properties, Clock.systemUTC(), GATE_POLL_MILLIS,
+                snapshots.getIfAvailable(() -> LandmarkSnapshots.NONE));
+    }
+
+    /** Without snapshots: the provider's places alone. */
+    CandidateService(CandidateProvider provider, ItineraryStops itinerary, TripParticipation participation,
             GeoapifyGate gate, CandidateProperties properties) {
-        this(provider, itinerary, participation, gate, properties, Clock.systemUTC(), GATE_POLL_MILLIS);
+        this(provider, itinerary, participation, gate, properties, Clock.systemUTC(), GATE_POLL_MILLIS,
+                LandmarkSnapshots.NONE);
+    }
+
+    /** Without snapshots: the provider's places alone. */
+    CandidateService(CandidateProvider provider, ItineraryStops itinerary, TripParticipation participation,
+            GeoapifyGate gate, CandidateProperties properties, Clock clock, long gatePollMillis) {
+        this(provider, itinerary, participation, gate, properties, clock, gatePollMillis, LandmarkSnapshots.NONE);
     }
 
     CandidateService(CandidateProvider provider, ItineraryStops itinerary, TripParticipation participation,
-            GeoapifyGate gate, CandidateProperties properties, Clock clock, long gatePollMillis) {
+            GeoapifyGate gate, CandidateProperties properties, Clock clock, long gatePollMillis,
+            LandmarkSnapshots snapshots) {
+        this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
         this.provider = provider;
         this.itinerary = itinerary;
         this.participation = participation;
@@ -101,6 +126,14 @@ public class CandidateService {
      * @throws RuntimeException the usual 404 when the user is not a member of the trip
      */
     public CandidateSet retrieve(UUID user, UUID tripId, Set<Interest> interests, int wanted) {
+        return retrieve(user, tripId, interests, wanted, List.of());
+    }
+
+    /**
+     * As above, with the reader's languages (first choice first) for the names of Wikidata places: the chain is these, then
+     * the snapshot's local languages, then English.
+     */
+    public CandidateSet retrieve(UUID user, UUID tripId, Set<Interest> interests, int wanted, List<String> languages) {
         Objects.requireNonNull(user, "user");
         Objects.requireNonNull(tripId, "tripId");
         if (interests == null || interests.isEmpty() || interests.size() > CandidateProperties.MAX_INTERESTS
@@ -124,7 +157,7 @@ public class CandidateService {
                 throw new CandidateException(Code.BUSY, 1);
             }
             entered = true;
-            return generate(user, destination, known, chosen, wanted);
+            return generate(user, destination, known, chosen, wanted, List.copyOf(languages));
         } finally {
             if (entered) {
                 generations.release();
@@ -134,7 +167,7 @@ public class CandidateService {
     }
 
     private CandidateSet generate(UUID user, TripDestination destination, List<Known> known, Set<Interest> chosen,
-            int wanted) {
+            int wanted, List<String> languages) {
         long started = System.nanoTime();
         List<Interest> interests = new ArrayList<>(chosen); // the order of the table
         String key = DestinationRules.key(destination.city(), destination.country())
@@ -154,6 +187,8 @@ public class CandidateService {
         Run run = new Run(started + properties.generationDeadline().toNanos());
         String outcome = "UNEXPECTED";
         CandidateSet result = null;
+        LandmarkCoverage coverage = LandmarkCoverage.LIMITED;
+        String snapshotState = "NOT_USED";
         try {
             final Centre centre = cached.isPresent() ? cached.get() : resolve(run, destination, key);
             List<CandidateRules.Pool> pools = new ArrayList<>();
@@ -163,14 +198,28 @@ public class CandidateService {
                         CandidateProperties.creditsFor(limit), reply -> CandidateProperties.creditsFor(reply.returned()));
                 pools.add(new CandidateRules.Pool(interest, answer.places()));
             }
+            // Landmarks and museums also from the destination's stored Wikidata snapshot: our own database, no provider,
+            // no network, nothing started. Without a usable snapshot the provider's places stand alone and the set says so.
+            coverage = LandmarkCoverage.NOT_APPLICABLE;
+            if (chosen.contains(Interest.LANDMARKS) || chosen.contains(Interest.MUSEUMS)) {
+                LandmarkSnapshots.Lookup lookup = lookupSnapshot(key, centre, languages);
+                coverage = lookup.state() == LandmarkSnapshots.State.FRESH ? LandmarkCoverage.SNAPSHOT
+                        : lookup.state() == LandmarkSnapshots.State.STALE ? LandmarkCoverage.STALE_SNAPSHOT
+                        : LandmarkCoverage.LIMITED;
+                snapshotState = lookup.state().name();
+                if (lookup.usable()) {
+                    pools = withSnapshot(pools, lookup.places());
+                }
+            }
             CandidateRules.Result rules = CandidateRules.select(pools, centre.latitude(), centre.longitude(),
-                    properties.radiusMeters(), known, properties.maxCandidates());
+                    properties.radiusMeters(), known, properties.maxCandidates(), RankingStrategy.DEFAULT,
+                    destination.city());
             if (rules.set().candidates().size() < 2 * wanted) {
                 outcome = "NOT_ENOUGH_PLACES";
                 throw new CandidateException(Code.NOT_ENOUGH_PLACES);
             }
             outcome = "OK";
-            result = rules.set();
+            result = rules.set().withCoverage(coverage);
             return result;
         } catch (CandidateException e) {
             if (outcome.equals("UNEXPECTED")) {
@@ -180,10 +229,46 @@ public class CandidateService {
         } finally {
             credits.settle(decision.charge(), run.spent);
             log.info("Candidates outcome={} interests={} requests={} reservedCredits={} chargedCredits={} millis={} "
-                    + "candidates={}", outcome, interests.size(), run.sent, worst, run.spent,
+                    + "candidates={} snapshot={}", outcome, interests.size(), run.sent, worst, run.spent,
                     TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
-                    result == null ? 0 : result.candidates().size());
+                    result == null ? 0 : result.candidates().size(), snapshotState);
         }
+    }
+
+    /** Never throws: a snapshot that cannot be read is a snapshot that is not used. */
+    private LandmarkSnapshots.Lookup lookupSnapshot(String key, Centre centre, List<String> languages) {
+        try {
+            LandmarkSnapshots.Lookup lookup = snapshots.find(key, centre.latitude(), centre.longitude(), languages);
+            return lookup == null ? LandmarkSnapshots.Lookup.none(LandmarkSnapshots.State.UNAVAILABLE) : lookup;
+        } catch (RuntimeException e) {
+            log.warn("Destination snapshot unavailable: {}", e.getClass().getSimpleName());
+            return LandmarkSnapshots.Lookup.none(LandmarkSnapshots.State.UNAVAILABLE);
+        }
+    }
+
+    /**
+     * The pools with the snapshot's places added: a landmark to the landmarks and a museum to the museums (when chosen).
+     * A museum that is also a sight (a castle with a museum in it) goes to the landmarks when museums were not chosen, so
+     * it is in exactly one pool and the balance between the interests is unchanged. The order of the places is the snapshot's (by QID), and the rules order everything totally afterwards.
+     */
+    private static List<CandidateRules.Pool> withSnapshot(List<CandidateRules.Pool> pools, List<FoundPlace> places) {
+        List<CandidateRules.Pool> merged = new ArrayList<>();
+        boolean museumsChosen = pools.stream().anyMatch(pool -> pool.interest() == Interest.MUSEUMS);
+        for (CandidateRules.Pool pool : pools) {
+            if (pool.interest() == Interest.LANDMARKS || pool.interest() == Interest.MUSEUMS) {
+                boolean museums = pool.interest() == Interest.MUSEUMS;
+                List<FoundPlace> all = new ArrayList<>(pool.places());
+                places.stream().filter(place -> {
+                    boolean museum = place.categories().contains("entertainment.museum");
+                    return museums ? museum
+                            : !museum || (!museumsChosen && place.categories().contains("tourism.sights"));
+                }).forEach(all::add);
+                merged.add(new CandidateRules.Pool(pool.interest(), all));
+            } else {
+                merged.add(pool);
+            }
+        }
+        return merged;
     }
 
     private Centre resolve(Run run, TripDestination destination, String key) {

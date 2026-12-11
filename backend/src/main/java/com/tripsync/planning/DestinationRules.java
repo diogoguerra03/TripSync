@@ -98,7 +98,7 @@ public final class DestinationRules {
     }
 
     /** For the cache: whether a result can be reused for this city at all. */
-    static Optional<String> key(String city, String country) {
+    public static Optional<String> key(String city, String country) {
         String folded = fold(city);
         return folded.isEmpty() ? Optional.empty() : Optional.of(folded + "|" + country.toLowerCase(Locale.ROOT));
     }

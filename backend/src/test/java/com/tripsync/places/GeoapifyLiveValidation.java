@@ -26,7 +26,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * THE BOUNDED LIVE VALIDATION OF CANDIDATE RETRIEVAL AGAINST GEOAPIFY. Prepared, not run. It is a command-line program
  * (not a test, not an endpoint, not part of the application) and it spends the real provider's credits, so it needs
- * the user's separate approval; see tools/live-validation/README.md for the exact instructions.
+ * the user's separate approval; see docs/live-validation-12.3B.md for the exact instructions.
  *
  * <p>What it does: public destinations only (eight cities), for each one geocoding request (1 credit) and, if the
  * destination resolves, one Places request of 20 places (1 credit) for each of four interests: at most
@@ -131,7 +131,7 @@ public final class GeoapifyLiveValidation {
             return new Outcome(0, 0, "DRY_RUN", null);
         }
         refuseUnless(APPROVAL_VALUE.equals(config.approval()), "Missing approval: set " + APPROVAL_VARIABLE
-                + " to the exact value given in tools/live-validation/README.md, after the user approved the run.");
+                + " to the exact value given in docs/live-validation-12.3B.md, after the user approved the run.");
         refuseUnless(config.apiKey() != null && !config.apiKey().isBlank() && !config.apiKey().contains("replace_me"),
                 KEY_VARIABLE + " is not set in the environment.");
         refuseUnless(config.remainingCredits() >= MAX_CREDITS + RESERVE_CREDITS, "Check the credits remaining on the "
@@ -256,7 +256,7 @@ public final class GeoapifyLiveValidation {
                 : counts[3] == 0 ? "NO feature carries datasource.attribution: every result would be rejected; "
                         + "the fallback needs the user's decision" : "some features lack datasource.attribution");
         report.put("openPoint4_placeIdShapes", "see raw answers; compare with the autocomplete place ids by hand");
-        report.put("nextStep", "Run the offline replay (tools/live-validation/README.md) for the quality table.");
+        report.put("nextStep", "Run the offline replay (docs/live-validation-12.3B.md) for the quality table.");
         Path file = out.resolve("report.json");
         Files.writeString(file, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(report),
                 StandardCharsets.UTF_8);

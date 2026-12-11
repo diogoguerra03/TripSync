@@ -123,9 +123,9 @@ public final class TestDatabase {
         registry.add("spring.flyway.password", s::password);
     }
 
-    private static final Pattern SCRATCH_SCHEMA = Pattern.compile("^v(?:[3-9]|1[0-6])_scratch_[0-9a-f]{12}$");
+    private static final Pattern SCRATCH_SCHEMA = Pattern.compile("^v(?:[3-9]|1[0-8])_scratch_[0-9a-f]{12}$");
 
-    /** The only schema names tests may create and drop (CASCADE): v3..v16_scratch_ + 12 lower-case hex digits. */
+    /** The only schema names tests may create and drop (CASCADE): v3..v18_scratch_ + 12 lower-case hex digits. */
     public static boolean isScratchSchemaName(String name) {
         return name != null && SCRATCH_SCHEMA.matcher(name).matches();
     }

@@ -1,0 +1,107 @@
+{
+  "_about": "Independent reference lists for the offline candidate evaluation (Phase 12.3C.1B). Written from general knowledge of each city's best-known sights BEFORE any further look at provider answers; they are test data only and must never be read by production retrieval or ranking. A reference is 'found' when any alias, folded (lower case, no accents or punctuation), is contained in the folded name of a candidate (aliases shorter than 4 characters must equal it). Interest: the interest under which the place would reasonably be requested.",
+  "cities": {
+    "paris": [
+      {"name": "Eiffel Tower", "interest": "landmarks", "aliases": ["tour eiffel", "eiffel tower"]},
+      {"name": "Louvre", "interest": "museums", "aliases": ["louvre"]},
+      {"name": "Notre-Dame", "interest": "landmarks", "aliases": ["notre dame", "cathedrale notre"]},
+      {"name": "Arc de Triomphe", "interest": "landmarks", "aliases": ["arc de triomphe"]},
+      {"name": "Sacré-Cœur", "interest": "landmarks", "aliases": ["sacre coeur", "sacré-cœur", "basilique du sacre"]},
+      {"name": "Musée d'Orsay", "interest": "museums", "aliases": ["musee d orsay", "musee dorsay"]},
+      {"name": "Panthéon", "interest": "landmarks", "aliases": ["pantheon"]},
+      {"name": "Sainte-Chapelle", "interest": "landmarks", "aliases": ["sainte chapelle"]},
+      {"name": "Palais Garnier", "interest": "landmarks", "aliases": ["palais garnier", "opera garnier"]},
+      {"name": "Jardin du Luxembourg", "interest": "nature", "aliases": ["jardin du luxembourg"]},
+      {"name": "Centre Pompidou", "interest": "museums", "aliases": ["centre pompidou", "centre georges pompidou"]}
+    ],
+    "lisbon": [
+      {"name": "Torre de Belém", "interest": "landmarks", "aliases": ["torre de belem"]},
+      {"name": "Mosteiro dos Jerónimos", "interest": "landmarks", "aliases": ["mosteiro dos jeronimos"]},
+      {"name": "Castelo de São Jorge", "interest": "landmarks", "aliases": ["castelo de sao jorge"]},
+      {"name": "Praça do Comércio", "interest": "landmarks", "aliases": ["praca do comercio"]},
+      {"name": "Padrão dos Descobrimentos", "interest": "landmarks", "aliases": ["padrao dos descobrimentos"]},
+      {"name": "Sé de Lisboa", "interest": "landmarks", "aliases": ["se de lisboa", "se catedral"]},
+      {"name": "Elevador de Santa Justa", "interest": "landmarks", "aliases": ["elevador de santa justa", "elevador do carmo"]},
+      {"name": "Panteão Nacional", "interest": "landmarks", "aliases": ["panteao nacional", "igreja de santa engracia"]},
+      {"name": "Convento do Carmo", "interest": "museums", "aliases": ["convento do carmo", "museu arqueologico do carmo"]},
+      {"name": "Museu Nacional de Arte Antiga", "interest": "museums", "aliases": ["museu nacional de arte antiga"]},
+      {"name": "Miradouro de Santa Luzia", "interest": "nature", "aliases": ["santa luzia", "senhora do monte"]}
+    ],
+    "porto": [
+      {"name": "Torre dos Clérigos", "interest": "landmarks", "aliases": ["torre dos clerigos", "igreja dos clerigos"]},
+      {"name": "Livraria Lello", "interest": "landmarks", "aliases": ["livraria lello", "lello"]},
+      {"name": "Ponte Dom Luís I", "interest": "landmarks", "aliases": ["ponte luis i", "ponte dom luis", "ponte de dom luis"]},
+      {"name": "Palácio da Bolsa", "interest": "landmarks", "aliases": ["palacio da bolsa"]},
+      {"name": "Sé do Porto", "interest": "landmarks", "aliases": ["se do porto", "se catedral"]},
+      {"name": "Estação de São Bento", "interest": "landmarks", "aliases": ["sao bento"]},
+      {"name": "Igreja de São Francisco", "interest": "landmarks", "aliases": ["igreja de sao francisco"]},
+      {"name": "Casa da Música", "interest": "museums", "aliases": ["casa da musica"]},
+      {"name": "Mercado do Bolhão", "interest": "food", "aliases": ["bolhao"]},
+      {"name": "Jardins do Palácio de Cristal", "interest": "nature", "aliases": ["palacio de cristal", "jardins do palacio de cristal"]},
+      {"name": "Museu de Serralves", "interest": "museums", "aliases": ["serralves"]}
+    ],
+    "madrid": [
+      {"name": "Palacio Real", "interest": "landmarks", "aliases": ["palacio real"]},
+      {"name": "Museo del Prado", "interest": "museums", "aliases": ["museo del prado", "museo nacional del prado"]},
+      {"name": "Plaza Mayor", "interest": "landmarks", "aliases": ["plaza mayor"]},
+      {"name": "Puerta del Sol", "interest": "landmarks", "aliases": ["puerta del sol"]},
+      {"name": "Templo de Debod", "interest": "landmarks", "aliases": ["templo de debod"]},
+      {"name": "Parque del Retiro", "interest": "nature", "aliases": ["parque del retiro", "retiro"]},
+      {"name": "Puerta de Alcalá", "interest": "landmarks", "aliases": ["puerta de alcala"]},
+      {"name": "Catedral de la Almudena", "interest": "landmarks", "aliases": ["almudena"]},
+      {"name": "Palacio de Cibeles", "interest": "landmarks", "aliases": ["cibeles"]},
+      {"name": "Museo Reina Sofía", "interest": "museums", "aliases": ["reina sofia"]},
+      {"name": "Museo Thyssen-Bornemisza", "interest": "museums", "aliases": ["thyssen"]}
+    ],
+    "rome": [
+      {"name": "Colosseum", "interest": "landmarks", "aliases": ["colosseo", "colosseum", "anfiteatro flavio"]},
+      {"name": "Roman Forum", "interest": "landmarks", "aliases": ["foro romano", "roman forum"]},
+      {"name": "Pantheon", "interest": "landmarks", "aliases": ["pantheon", "santa maria ad martyres"]},
+      {"name": "Trevi Fountain", "interest": "landmarks", "aliases": ["fontana di trevi", "trevi"]},
+      {"name": "Piazza Navona", "interest": "landmarks", "aliases": ["piazza navona"]},
+      {"name": "Spanish Steps", "interest": "landmarks", "aliases": ["scalinata di trinita dei monti", "scalinata di piazza di spagna", "spanish steps"]},
+      {"name": "Castel Sant'Angelo", "interest": "landmarks", "aliases": ["castel sant angelo", "castel santangelo"]},
+      {"name": "St. Peter's Basilica", "interest": "landmarks", "aliases": ["basilica di san pietro", "san pietro in vaticano", "st peter"]},
+      {"name": "Capitoline Museums", "interest": "museums", "aliases": ["musei capitolini"]},
+      {"name": "Vittoriano", "interest": "landmarks", "aliases": ["vittoriano", "altare della patria"]},
+      {"name": "Villa Borghese", "interest": "nature", "aliases": ["villa borghese"]}
+    ],
+    "kyoto": [
+      {"name": "Kiyomizu-dera", "interest": "landmarks", "aliases": ["kiyomizu", "清水寺"]},
+      {"name": "Fushimi Inari Taisha", "interest": "landmarks", "aliases": ["fushimi inari", "伏見稲荷"]},
+      {"name": "Kinkaku-ji", "interest": "landmarks", "aliases": ["kinkaku", "金閣寺", "鹿苑寺"]},
+      {"name": "Nijō Castle", "interest": "landmarks", "aliases": ["nijo", "二条城"]},
+      {"name": "Heian Shrine", "interest": "landmarks", "aliases": ["heian jingu", "平安神宮"]},
+      {"name": "Ginkaku-ji", "interest": "landmarks", "aliases": ["ginkaku", "銀閣寺", "慈照寺"]},
+      {"name": "Kyoto Imperial Palace", "interest": "landmarks", "aliases": ["京都御所", "imperial palace"]},
+      {"name": "Tō-ji", "interest": "landmarks", "aliases": ["東寺", "to ji", "toji"]},
+      {"name": "Sanjūsangen-dō", "interest": "landmarks", "aliases": ["三十三間堂", "sanjusangen"]},
+      {"name": "Nishiki Market", "interest": "food", "aliases": ["錦市場", "nishiki"]},
+      {"name": "Kyoto National Museum", "interest": "museums", "aliases": ["京都国立博物館", "kyoto national museum"]}
+    ],
+    "reykjavik": [
+      {"name": "Hallgrímskirkja", "interest": "landmarks", "aliases": ["hallgrimskirkja"]},
+      {"name": "Harpa", "interest": "landmarks", "aliases": ["harpa"]},
+      {"name": "Sun Voyager", "interest": "landmarks", "aliases": ["solfar", "sun voyager"]},
+      {"name": "Perlan", "interest": "landmarks", "aliases": ["perlan"]},
+      {"name": "Höfði", "interest": "landmarks", "aliases": ["hofdi"]},
+      {"name": "National Museum of Iceland", "interest": "museums", "aliases": ["thjodminjasafn", "national museum of iceland", "thjodminjasafn islands"]},
+      {"name": "Reykjavík Art Museum", "interest": "museums", "aliases": ["hafnarhus", "kjarvalsstadir", "listasafn reykjavikur"]},
+      {"name": "Settlement Exhibition", "interest": "museums", "aliases": ["landnamssyningin", "reykjavik 871", "settlement exhibition"]},
+      {"name": "Tjörnin", "interest": "nature", "aliases": ["tjornin"]},
+      {"name": "Laugardalur Botanical Garden", "interest": "nature", "aliases": ["grasagardur", "botanical garden", "laugardalur"]}
+    ],
+    "obidos": [
+      {"name": "Óbidos Castle", "interest": "landmarks", "aliases": ["castelo de obidos", "castelo"]},
+      {"name": "Porta da Vila", "interest": "landmarks", "aliases": ["porta da vila"]},
+      {"name": "Igreja de Santa Maria", "interest": "landmarks", "aliases": ["igreja de santa maria"]},
+      {"name": "Aqueduto de Óbidos", "interest": "landmarks", "aliases": ["aqueduto"]},
+      {"name": "Igreja da Misericórdia", "interest": "landmarks", "aliases": ["misericordia"]},
+      {"name": "Igreja de São Pedro", "interest": "landmarks", "aliases": ["igreja de sao pedro"]},
+      {"name": "Museu Municipal de Óbidos", "interest": "museums", "aliases": ["museu municipal"]},
+      {"name": "Santuário do Senhor da Pedra", "interest": "landmarks", "aliases": ["senhor da pedra"]},
+      {"name": "Lagoa de Óbidos", "interest": "nature", "aliases": ["lagoa de obidos"]},
+      {"name": "Pelourinho", "interest": "landmarks", "aliases": ["pelourinho"]}
+    ]
+  }
+}

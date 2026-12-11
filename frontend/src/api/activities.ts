@@ -13,7 +13,9 @@ export const ACTIVITY_CATEGORIES = [
   'OTHER',
 ] as const;
 export const ACTIVITY_STATUSES = ['PLANNED', 'COMPLETED', 'CANCELLED'] as const;
-export const PLACE_SOURCES = ['GEOAPIFY'] as const;
+// A location's source is what the client that saved it claimed; WIKIDATA places (placeId is a QID) come from the
+// candidate pipeline's destination snapshots. Neither says anything about the other's identifiers.
+export const PLACE_SOURCES = ['GEOAPIFY', 'WIKIDATA'] as const;
 
 export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
 export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];

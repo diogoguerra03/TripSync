@@ -17,7 +17,25 @@ import tools.jackson.databind.node.ObjectNode;
  * @param interestsWithoutCandidates chosen interests that have no usable place: said, never padded
  * @param radiusMeters the distance from the centre the places were searched within
  */
-public record CandidateSet(List<Candidate> candidates, Set<Interest> interestsWithoutCandidates, int radiusMeters) {
+public record CandidateSet(List<Candidate> candidates, Set<Interest> interestsWithoutCandidates, int radiusMeters,
+        LandmarkCoverage landmarkCoverage) {
+
+    /**
+     * How complete the discovery of landmarks and museums was, so that nothing downstream claims more than was done.
+     * {@code SNAPSHOT}: a fresh Wikidata snapshot of the destination was used with the provider's places.
+     * {@code STALE_SNAPSHOT}: the same, from a snapshot older than the freshness period (still within the maximum age).
+     * {@code LIMITED}: no usable snapshot (missing, too old, invalid or for another place): only the provider's nearest
+     * places were used and landmark coverage is NOT comprehensive. {@code NOT_APPLICABLE}: neither landmarks nor
+     * museums were asked for.
+     */
+    public enum LandmarkCoverage {
+        SNAPSHOT, STALE_SNAPSHOT, LIMITED, NOT_APPLICABLE
+    }
+
+    /** A set whose landmark coverage is the provider's alone: {@link LandmarkCoverage#LIMITED}. */
+    public CandidateSet(List<Candidate> candidates, Set<Interest> interestsWithoutCandidates, int radiusMeters) {
+        this(candidates, interestsWithoutCandidates, radiusMeters, LandmarkCoverage.LIMITED);
+    }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -25,6 +43,12 @@ public record CandidateSet(List<Candidate> candidates, Set<Interest> interestsWi
         candidates = List.copyOf(candidates);
         interestsWithoutCandidates = interestsWithoutCandidates.isEmpty() ? Set.of()
                 : Set.copyOf(EnumSet.copyOf(interestsWithoutCandidates));
+        landmarkCoverage = landmarkCoverage == null ? LandmarkCoverage.LIMITED : landmarkCoverage;
+    }
+
+    /** The same candidates with the coverage the retrieval reached. */
+    public CandidateSet withCoverage(LandmarkCoverage coverage) {
+        return new CandidateSet(candidates, interestsWithoutCandidates, radiusMeters, coverage);
     }
 
     /** The candidate a reference stands for; empty for any text that is not one of this set's references. */
@@ -46,7 +70,11 @@ public record CandidateSet(List<Candidate> candidates, Set<Interest> interestsWi
             place.put("interest", candidate.interest().wireName());
             place.put("distance", candidate.distanceBand());
         }
-        return JSON.writeValueAsString(JSON.createObjectNode().<ObjectNode>set("places", places));
+        ObjectNode input = JSON.createObjectNode();
+        input.set("places", places);
+        // Said to the model so that it never presents the list as a complete survey of a destination's landmarks.
+        input.put("landmarkCoverage", landmarkCoverage.name().toLowerCase(java.util.Locale.ROOT));
+        return JSON.writeValueAsString(input);
     }
 
     /** How many candidates each interest has, in the order of the table. */

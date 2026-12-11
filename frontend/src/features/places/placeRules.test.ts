@@ -116,6 +116,26 @@ describe('savedCredits', () => {
       ['Some <b>Source</b>', undefined],
     ]);
   });
+
+  it('credits places that are all from Wikidata with Wikidata only, linked to wikidata.org', () => {
+    expect(texts(['Wikidata (CC0 1.0)', 'Wikidata (CC0 1.0)'])).toEqual([
+      ['Wikidata (CC0 1.0)', 'https://www.wikidata.org/'],
+    ]);
+  });
+
+  it('keeps the provider credits when any saved place may be from the provider', () => {
+    expect(texts(['Wikidata (CC0 1.0)', null])).toEqual([
+      geoapify,
+      ['© OpenStreetMap contributors', osm],
+      ['Wikidata (CC0 1.0)', 'https://www.wikidata.org/'],
+    ]);
+    expect(texts(['Wikidata (CC0 1.0)', 'GeoNames (CC BY 4.0)'])).toEqual([
+      geoapify,
+      ['© OpenStreetMap contributors', osm],
+      ['Wikidata (CC0 1.0)', 'https://www.wikidata.org/'],
+      ['GeoNames (CC BY 4.0)', 'https://www.geonames.org/'],
+    ]);
+  });
 });
 
 describe('search text and failures', () => {

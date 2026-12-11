@@ -124,14 +124,14 @@ class TestDatabaseGuardTest {
         "v6_scratch_abcdef012345", "v7_scratch_abcdef012345", "v8_scratch_abcdef012345", "v9_scratch_abcdef012345",
         "v10_scratch_0123456789ab", "v11_scratch_0123456789ab", "v12_scratch_0123456789ab",
         "v13_scratch_0123456789ab", "v14_scratch_0123456789ab", "v15_scratch_0123456789ab",
-        "v16_scratch_0123456789ab"})
+        "v16_scratch_0123456789ab", "v17_scratch_0123456789ab", "v18_scratch_0123456789ab"})
     void scratchSchemaNamesAreAcceptedOnlyWithTheKnownPrefixes(String name) {
         assertThat(TestDatabase.isScratchSchemaName(name)).isTrue();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"public", "v6_scratch_", "v6_scratch_0123456789a", "v6_scratch_0123456789abc",
-        "v6_scratch_0123456789AB", "v17_scratch_0123456789ab", "v100_scratch_0123456789ab",
+        "v6_scratch_0123456789AB", "v19_scratch_0123456789ab", "v100_scratch_0123456789ab",
         "v1_scratch_0123456789ab", "v2_scratch_0123456789ab", "V6_scratch_0123456789ab",
         "v6_scratch_0123456789ab;drop", "v6_scratch_0123456789ab\n", " v6_scratch_0123456789ab",
         "x_v6_scratch_0123456789ab", ""})

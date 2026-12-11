@@ -206,9 +206,9 @@ class CandidateRulesTest {
     }
 
     @Test
-    void theScoreHasNoClaimToPopularityAndNeverUsesTheProvidersFields() {
-        // Only categories and distance enter: the same two places differing in nothing else tie, and the tie is broken
-        // by distance, name, id and position alone.
+    void placesDifferingInNothingTheScoreSeesTieAndTheTieIsBrokenByDistanceNameIdAndPosition() {
+        // Categories, metadata flags and distance enter the score, none of them a popularity claim: two places that
+        // differ in none of them tie, and the tie is broken by distance, name, id and position alone.
         CandidateRules.Result result = select(List.of(pool(Interest.LANDMARKS,
                 place("Beta Tower", "2", 1000, "tourism.sights"), place("Alpha Tower", "1", 1000, "tourism.sights"))));
 
@@ -374,6 +374,78 @@ class CandidateRulesTest {
         assertThat(select(List.of(new Pool(Interest.LANDMARKS, many)), List.of(), 10).set().candidates()).hasSize(10);
     }
 
+    // --- Wikidata identity (Phase 12.3C.1G) ---
+
+    @Test
+    void theSameWikidataItemIsOneCandidateEvenFromTwoGeoapifyFeaturesWithDifferentNamesFarApart() {
+        CandidateRules.Result result = select(List.of(pool(Interest.LANDMARKS,
+                place("Igreja Velha", "geo-1", 100, "tourism.sights").withWikidataId("Q77"),
+                place("Convento Novo", "geo-2", 5000, "tourism.sights").withWikidataId("Q77"),
+                place("Outro Lugar", "geo-3", 300, "tourism.sights"))));
+
+        assertThat(result.set().candidates()).hasSize(2);
+        assertThat(result.duplicates()).isEqualTo(1);
+    }
+
+    @Test
+    void aPlaceThatIsAlreadyAnActivityByItsQidIsNotOfferedAgain() {
+        CandidateRules.Result result = select(List.of(pool(Interest.LANDMARKS,
+                place("Igreja Velha", "geo-1", 100, "tourism.sights").withWikidataId("Q77"),
+                place("Outro Lugar", "geo-3", 300, "tourism.sights"))),
+                List.of(new Known("Visita", null, "Q77", null, null)), 60);
+
+        assertThat(result.set().candidates()).extracting(Candidate::name).containsExactly("Outro Lugar");
+    }
+
+    @Test
+    void aProvidersPlaceNamedLikeAnotherLanguageLabelOfANearbyWikidataPlaceIsTheSamePlace() {
+        FoundPlace wikidata = new FoundPlace("Torre de Belém", 38.7, -9.15, "Q1", "Wikidata (CC0 1.0)",
+                List.of("tourism.sights"), true, false, false, com.tripsync.itinerary.PlaceSource.WIKIDATA, "Q1",
+                java.util.Map.of("en", "Belem Tower", "pt", "Torre de Belém"), 50);
+        FoundPlace nearby = new FoundPlace("Belém Tower", 38.7001, -9.15, "geo-1", "c", List.of("tourism.sights"), false,
+                false, false);
+        FoundPlace farAway = new FoundPlace("Belém Tower", 38.72, -9.15, "geo-2", "c", List.of("tourism.sights"), false,
+                false, false);
+
+        CandidateRules.Result result = select(List.of(pool(Interest.LANDMARKS, wikidata, nearby, farAway)));
+
+        assertThat(result.set().candidates()).extracting(Candidate::placeId).containsExactlyInAnyOrder("Q1", "geo-2");
+        assertThat(result.duplicates()).isEqualTo(1);
+    }
+
+    @Test
+    void aQidThatIsNotInTheStrictFormIsNeverAnIdentity() {
+        // The Geoapify parser only passes Q + digits; a null identity never matches another null identity.
+        CandidateRules.Result result = select(List.of(pool(Interest.LANDMARKS,
+                place("Um Lugar", "geo-1", 100, "tourism.sights"), place("Outro Lugar", "geo-2", 3000, "tourism.sights"))));
+
+        assertThat(result.set().candidates()).hasSize(2);
+    }
+
+    @Test
+    void theLabelsOfACandidateIterateInTheOrderOfTheirLanguageWhateverTheInput() {
+        Candidate candidate = new Candidate("p1", "Torre", 1, 1, "Q1", "Wikidata (CC0 1.0)", Interest.LANDMARKS, "tourism.sights",
+                0, 1, com.tripsync.itinerary.PlaceSource.WIKIDATA, "Q1", java.util.Map.of("pt", "Torre", "en", "Tower", "de", "Turm"),
+                9);
+
+        assertThat(candidate.labels().keySet()).containsExactly("de", "en", "pt");
+    }
+
+    @Test
+    void theSitelinkTermRaisesAWikidataPlaceByDocumentationBreadthOnlyAndNeverAGeoapifyPlace() {
+        double none = CandidateRules.score(place("A", "id", 500, "tourism.sights"), 500, 8000);
+        double wikidata = CandidateRules.score(new FoundPlace("A", 38.7, -9.15, "Q1", "c", List.of("tourism.sights"), true, false,
+                false, com.tripsync.itinerary.PlaceSource.WIKIDATA, "Q1", java.util.Map.of("en", "A"), 100), 500, 8000);
+        double wikidataMore = CandidateRules.score(new FoundPlace("A", 38.7, -9.15, "Q1", "c", List.of("tourism.sights"), true,
+                false, false, com.tripsync.itinerary.PlaceSource.WIKIDATA, "Q1", java.util.Map.of("en", "A"), 1_000_000), 500, 8000);
+
+        // The full documentation weight, plus the Wikipedia flag of the same place.
+        assertThat(wikidata - none).isCloseTo(RankingStrategy.DEFAULT.sitelinkWeight()
+                + RankingStrategy.DEFAULT.wikipediaBonus(), org.assertj.core.data.Offset.offset(1e-9));
+        assertThat(wikidataMore).isEqualTo(wikidata); // capped: untrusted counts cannot dominate
+        assertThat(CandidateRules.score(place("A", "id", 500, "tourism.sights"), 500, 8000)).isEqualTo(none);
+    }
+
     // --- what goes to the model ---
 
     @Test
@@ -384,7 +456,9 @@ class CandidateRulesTest {
         String input = result.set().modelInput();
         JsonNode json = JsonMapper.builder().build().readTree(input);
 
-        assertThat(json.propertyNames()).containsExactly("places");
+        // The coverage is said too (Phase 12.3C.1G): the model must not present the list as a complete survey.
+        assertThat(json.propertyNames()).containsExactly("places", "landmarkCoverage");
+        assertThat(json.get("landmarkCoverage").asString()).isEqualTo("limited");
         JsonNode first = json.get("places").get(0);
         assertThat(first.propertyNames()).containsExactly("ref", "name", "interest", "distance");
         assertThat(first.get("ref").asString()).isEqualTo("p1");
