@@ -2,7 +2,7 @@ package com.tripsync.ai;
 
 /**
  * A request to the provider that gave nothing usable. It carries a category, the usage when the provider reported it,
- * and the wait the provider asked for: never a cause, a message of the provider, the request or the key.
+ * the wait the provider asked for and safe {@link AiDiagnostics}: never a cause, a message of the provider, the request or the key.
  */
 public final class AiProviderException extends RuntimeException {
 
@@ -11,6 +11,8 @@ public final class AiProviderException extends RuntimeException {
         NOT_CONFIGURED,
         /** The request is over the size limit. Nothing was sent. */
         REQUEST_TOO_LARGE,
+        /** Recent requests found the provider unavailable ({@link AiCircuitBreaker}). Nothing was sent. */
+        TEMPORARILY_UNAVAILABLE,
         /** The request could not be built or handed to the HTTP client. Nothing was sent. */
         CLIENT_SETUP,
         KEY_REJECTED,
@@ -43,16 +45,32 @@ public final class AiProviderException extends RuntimeException {
     private final Category category;
     private final transient AiUsage usage;
     private final Long retryAfterSeconds;
+    private final transient AiDiagnostics diagnostics;
 
     AiProviderException(Category category) {
         this(category, null, null);
     }
 
     AiProviderException(Category category, AiUsage usage, Long retryAfterSeconds) {
+        this(category, usage, retryAfterSeconds, AiDiagnostics.NONE);
+    }
+
+    private AiProviderException(Category category, AiUsage usage, Long retryAfterSeconds, AiDiagnostics diagnostics) {
         super("AI provider failure: " + category, null, false, false);
         this.category = category;
         this.usage = usage;
         this.retryAfterSeconds = retryAfterSeconds;
+        this.diagnostics = diagnostics;
+    }
+
+    /** The same failure, saying what is known about the exchange. */
+    AiProviderException with(AiDiagnostics known) {
+        return new AiProviderException(category, usage, retryAfterSeconds, known);
+    }
+
+    /** Never null; all its values are when nothing is known. */
+    public AiDiagnostics diagnostics() {
+        return diagnostics;
     }
 
     public Category category() {

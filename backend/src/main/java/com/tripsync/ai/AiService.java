@@ -22,12 +22,24 @@ public final class AiService {
     private final AiBudget budget;
     private final String model;
     private final int maxOutputTokens;
+    private final AiCircuitBreaker circuit;
 
+    /** Without a circuit breaker. */
     AiService(AiProvider provider, AiBudget budget, AiProperties properties) {
+        this(provider, budget, properties, AiCircuitBreaker.disabled());
+    }
+
+    AiService(AiProvider provider, AiBudget budget, AiProperties properties, AiCircuitBreaker circuit) {
+        this.circuit = circuit;
         this.provider = provider;
         this.budget = budget;
         this.model = properties.model();
         this.maxOutputTokens = properties.maxOutputTokens();
+    }
+
+    /** The tokens {@link #generate} reserves for this request. Sends nothing. */
+    long reservation(AiRequest request) {
+        return (long) provider.prepare(request).requestBytes() + maxOutputTokens;
     }
 
     public boolean available() {
@@ -36,13 +48,24 @@ public final class AiService {
 
     /**
      * @throws AiLimitException a limit of this application; nothing was sent
-     * @throws AiProviderException not available, too large, or the provider gave nothing usable
+     * @throws AiProviderException not available, too large, temporarily unavailable (nothing was sent), or the
+     *     provider gave nothing usable. Nothing is retried.
      */
     public AiResult generate(UUID user, AiRequest request) {
         Objects.requireNonNull(user, "user");
         AiProvider.Call call = provider.prepare(request);
         // A byte of the request is at least as much as a token of it, and the output cap includes thinking.
         long reserved = (long) call.requestBytes() + maxOutputTokens;
+        // Before the budget: a request refused here costs nothing.
+        AiCircuitBreaker.Permit permit = circuit.acquire();
+        try {
+            return send(user, call, reserved, permit);
+        } finally {
+            permit.abandoned(); // only when no end was reported
+        }
+    }
+
+    private AiResult send(UUID user, AiProvider.Call call, long reserved, AiCircuitBreaker.Permit permit) {
         try (AiBudget.Admission admission = budget.admit(user, reserved)) {
             long started = System.nanoTime();
             try {
@@ -53,8 +76,14 @@ public final class AiService {
                     admission.settle(charged);
                 }
                 report("OK", started, reserved, charged);
+                permit.succeeded();
                 return result;
             } catch (AiProviderException e) {
+                permit.failed(e);
+                AiDiagnostics known = e.diagnostics();
+                log.info("AI request failed: category={} httpStatus={} interactionStatus={} errorCode={} requestId={}",
+                        e.category(), known.httpStatus(), known.interactionStatus(), known.errorCode(),
+                        known.requestId());
                 report(e.category().name(), started, reserved, reconcile(admission, e, reserved));
                 throw e;
             } catch (RuntimeException | Error e) {
@@ -66,6 +95,7 @@ public final class AiService {
 
     /** What stays charged after a failure. */
     private static long reconcile(AiBudget.Admission admission, AiProviderException failure, long reserved) {
+        // TEMPORARILY_UNAVAILABLE never gets here: the breaker refuses before anything is admitted.
         if (failure.category() == AiProviderException.Category.CLIENT_SETUP) {
             admission.cancel();
             return 0;

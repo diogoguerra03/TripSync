@@ -234,6 +234,54 @@ class GeminiAiProviderTest {
         assertThat(requests).hasSize(1);
     }
 
+    @Test
+    void aServerErrorSaysItsStatusCodeAndRequestId() {
+        handler = exchange -> {
+            exchange.getResponseHeaders().add("x-request-id", "req-123");
+            json(503, "{\"error\":{\"code\":\"service_unavailable\",\"message\":\"provider-detail\"}}").handle(exchange);
+        };
+
+        assertThat(failure().diagnostics())
+                .isEqualTo(new AiDiagnostics(503, null, "service_unavailable", "req-123"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"failed", "cancelled"})
+    void aFailedInteractionIsToldApartFromAServerStatus(String status) {
+        handler = json(200, "{\"id\":\"int_9\",\"status\":\"" + status + "\",\"usage\":" + AiTestSupport.USAGE + "}");
+
+        AiProviderException failure = failure();
+
+        assertThat(failure.category()).isEqualTo(Category.SERVER_ERROR);
+        assertThat(failure.diagnostics()).isEqualTo(new AiDiagnostics(200, status, null, "int_9"));
+        assertThat(failure.usage()).isNotNull();
+    }
+
+    @Test
+    void diagnosticsNeverCarryTextOrTheKey() {
+        handler = exchange -> {
+            exchange.getResponseHeaders().add("x-request-id", FAKE_KEY);
+            json(500, "{\"id\":\"two words\",\"status\":\"provider-detail " + FAKE_KEY
+                    + "\",\"error\":{\"code\":\"provider-detail " + SECRET_INPUT + "\"}}").handle(exchange);
+        };
+
+        AiDiagnostics known = failure().diagnostics();
+
+        assertThat(known).isEqualTo(new AiDiagnostics(500, null, null, null));
+    }
+
+    @Test
+    void aDeadlineHasNoStatus() {
+        handler = exchange -> Thread.sleep(1_000);
+        AiTestSupport.Props props = new AiTestSupport.Props();
+        props.timeout = Duration.ofMillis(200);
+
+        AiProviderException failure = failureOf(() -> provider(props).prepare(REQUEST).send());
+
+        assertThat(failure.category()).isEqualTo(Category.TIMEOUT);
+        assertThat(failure.diagnostics()).isEqualTo(AiDiagnostics.NONE);
+    }
+
     @ParameterizedTest
     @CsvSource({"30, 30", "0, 1", "999999999, 86400", "'Wed, 21 Oct 2026 07:28:00 GMT',", "-1,", "'',"})
     void theProvidersWaitIsReadWhenItIsANumberOfSeconds(String header, Long expected) {
