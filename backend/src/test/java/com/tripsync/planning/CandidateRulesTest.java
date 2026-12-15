@@ -414,6 +414,27 @@ class CandidateRulesTest {
     }
 
     @Test
+    void theTripsOwnLandmarkInAnotherLanguageIsNotOfferedAndAPlaceOnAnotherContinentNeverIs() {
+        // The visual-QA screenshots showed a landmark twice, one the trip already had and a Tokyo place in Lisbon: all
+        // fixture artefacts, and what the rules must always do.
+        FoundPlace monastery = new FoundPlace("Mosteiro dos Jerónimos", LAT, LON + 0.0010, "Q1", "Wikidata (CC0 1.0)",
+                List.of("tourism.sights"), true, false, false, com.tripsync.itinerary.PlaceSource.WIKIDATA, "Q1",
+                java.util.Map.of("en", "Jerónimos Monastery", "pt", "Mosteiro dos Jerónimos"), 50);
+        FoundPlace sameByProvider = new FoundPlace("Mosteiro dos Jerónimos", LAT, LON + 0.0011, "geo-j", "c",
+                List.of("tourism.sights"), false, false, false).withWikidataId("Q1");
+        FoundPlace tokyo = at("Tokyo Tower", "geo-t", 35.6586, 139.7454, "tourism.sights");
+        List<Known> known = List.of(new Known("Jerónimos Monastery", null, null, LAT, LON + 0.0009));
+
+        CandidateRules.Result excluded = select(List.of(pool(Interest.LANDMARKS, monastery, sameByProvider, tokyo,
+                place("Outro Lugar", "geo-o", 900, "tourism.sights"))), known, 60);
+        CandidateRules.Result offered = select(List.of(pool(Interest.LANDMARKS, monastery, sameByProvider, tokyo,
+                place("Outro Lugar", "geo-o", 900, "tourism.sights"))));
+
+        assertThat(names(excluded)).containsExactly("Outro Lugar");
+        assertThat(names(offered)).containsExactlyInAnyOrder("Mosteiro dos Jerónimos", "Outro Lugar");
+    }
+
+    @Test
     void aQidThatIsNotInTheStrictFormIsNeverAnIdentity() {
         // The Geoapify parser only passes Q + digits; a null identity never matches another null identity.
         CandidateRules.Result result = select(List.of(pool(Interest.LANDMARKS,

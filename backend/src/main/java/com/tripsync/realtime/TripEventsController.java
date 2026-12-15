@@ -3,6 +3,8 @@ package com.tripsync.realtime;
 import com.tripsync.trip.PathIds;
 import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
@@ -50,7 +52,7 @@ class TripEventsController {
 
     @GetMapping("/api/v1/trips/{tripId}/events")
     ResponseEntity<SseEmitter> events(@AuthenticationPrincipal Jwt jwt, @PathVariable String tripId,
-            HttpMethod method) {
+            HttpMethod method, HttpServletResponse response) {
         // GET mappings serve HEAD too, and a body nobody receives would hold a place until its deadline.
         if (HttpMethod.HEAD.equals(method)) {
             return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).header(HttpHeaders.ALLOW, "GET").build();
@@ -76,14 +78,36 @@ class TripEventsController {
                     emitter.complete();
                 }
             });
+            if (!commit(response)) {
+                hub.discard(subscription);
+                return null; // nobody is there to answer
+            }
             hub.open(subscription, new SseEventSink(emitter));
             return ResponseEntity.ok()
                     .contentType(MediaType.TEXT_EVENT_STREAM)
-                    .header("X-Accel-Buffering", "no") // nginx: do not buffer this response
                     .body(emitter);
         } catch (RuntimeException e) {
             hub.discard(subscription);
             throw e;
+        }
+    }
+
+    /**
+     * Sends status and headers now, on the request thread, before the hub may write. The security headers are added
+     * when the response is first committed; left to a writer thread's first message, that can happen while this thread
+     * is still adding them, and the response goes out without some of them ({@code Cache-Control} included).
+     *
+     * @return false if the client has already gone
+     */
+    private static boolean commit(HttpServletResponse response) {
+        response.setStatus(HttpStatus.OK.value());
+        response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+        response.setHeader("X-Accel-Buffering", "no"); // nginx: do not buffer this response
+        try {
+            response.flushBuffer();
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 }

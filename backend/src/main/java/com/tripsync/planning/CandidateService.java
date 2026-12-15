@@ -33,7 +33,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Real places for a trip's destination, to choose among: the first half of an AI suggestion, with no model involved.
- * No endpoint uses it yet. It writes nothing to the database, publishes no event and stores nothing.
+ * Used by {@link ItinerarySuggestionService}. It writes nothing to the database, publishes no event and stores nothing.
  *
  * <p>One generation, for a member of the trip:
  * <ol>
@@ -51,7 +51,8 @@ import org.springframework.stereotype.Service;
  *       invalid or for another place is not used: the provider's places stand alone and the set says its landmark
  *       coverage is {@code LIMITED}. No refresh is ever started from here.</li>
  *   <li>{@link CandidateRules} filters, deduplicates, ranks and balances. Fewer than twice the wanted suggestions is
- *       "not enough places": never padded.</li>
+ *       "not enough places" for {@link #retrieve}, whose caller chooses among them: never padded.
+ *       {@link #retrieveAvailable} returns whatever there is, none included.</li>
  * </ol>
  *
  * <p>Bounds: at most {@code 1 + 5} provider requests; the generation deadline covers everything from the first wait;
@@ -134,10 +135,25 @@ public class CandidateService {
      * the snapshot's local languages, then English.
      */
     public CandidateSet retrieve(UUID user, UUID tripId, Set<Interest> interests, int wanted, List<String> languages) {
+        if (wanted < 1 || wanted > properties.maxCandidates() / 2) {
+            throw new CandidateException(Code.INVALID_REQUEST);
+        }
+        return admit(user, tripId, interests, 2 * wanted, languages);
+    }
+
+    /**
+     * Every candidate there is, however few, for a caller that offers fewer places rather than none. Same checks and
+     * limits as {@link #retrieve}; never {@code NOT_ENOUGH_PLACES}.
+     */
+    public CandidateSet retrieveAvailable(UUID user, UUID tripId, Set<Interest> interests, List<String> languages) {
+        return admit(user, tripId, interests, 0, languages);
+    }
+
+    private CandidateSet admit(UUID user, UUID tripId, Set<Interest> interests, int minimum, List<String> languages) {
         Objects.requireNonNull(user, "user");
         Objects.requireNonNull(tripId, "tripId");
         if (interests == null || interests.isEmpty() || interests.size() > CandidateProperties.MAX_INTERESTS
-                || interests.stream().anyMatch(Objects::isNull) || wanted < 1 || wanted > properties.maxCandidates() / 2) {
+                || interests.stream().anyMatch(Objects::isNull)) {
             throw new CandidateException(Code.INVALID_REQUEST);
         }
         if (!provider.available()) {
@@ -157,7 +173,7 @@ public class CandidateService {
                 throw new CandidateException(Code.BUSY, 1);
             }
             entered = true;
-            return generate(user, destination, known, chosen, wanted, List.copyOf(languages));
+            return generate(user, destination, known, chosen, minimum, List.copyOf(languages));
         } finally {
             if (entered) {
                 generations.release();
@@ -167,7 +183,7 @@ public class CandidateService {
     }
 
     private CandidateSet generate(UUID user, TripDestination destination, List<Known> known, Set<Interest> chosen,
-            int wanted, List<String> languages) {
+            int minimum, List<String> languages) {
         long started = System.nanoTime();
         List<Interest> interests = new ArrayList<>(chosen); // the order of the table
         String key = DestinationRules.key(destination.city(), destination.country())
@@ -214,7 +230,7 @@ public class CandidateService {
             CandidateRules.Result rules = CandidateRules.select(pools, centre.latitude(), centre.longitude(),
                     properties.radiusMeters(), known, properties.maxCandidates(), RankingStrategy.DEFAULT,
                     destination.city());
-            if (rules.set().candidates().size() < 2 * wanted) {
+            if (rules.set().candidates().size() < minimum) {
                 outcome = "NOT_ENOUGH_PLACES";
                 throw new CandidateException(Code.NOT_ENOUGH_PLACES);
             }

@@ -156,6 +156,8 @@ public final class CandidateRules {
         int duplicates = 0;
 
         Index index = new Index(known, city);
+        // Before anything is chosen: what the trip has is also known by the other identities its twins carry.
+        pools.forEach(pool -> pool.places().forEach(index::learnIdentities));
         Map<Interest, List<Scored>> kept = new EnumMap<>(Interest.class);
         for (Interest interest : Interest.values()) {
             Pool pool = byInterest.get(interest);
@@ -219,6 +221,31 @@ public final class CandidateRules {
             }
         }
         return new Result(new CandidateSet(chosen, empty, radiusMeters), considered, rejected, duplicates);
+    }
+
+    /**
+     * Whether any of these places is already the trip's, or is the same place as another of them: the exclusion rule of
+     * {@link #select}, applied again to places chosen earlier.
+     *
+     * @param known what the trip has now, cancelled activities excluded
+     */
+    static boolean anyTaken(List<Candidate> places, List<Known> known, String city) {
+        Index index = new Index(known, city);
+        List<Scored> chosen = places.stream().map(c -> new Scored(c.interest(), new FoundPlace(c.name(), c.latitude(),
+                c.longitude(), c.placeId(), c.attribution(), c.subCategory() == null ? List.of()
+                        : List.of(c.subCategory()), false, false, false, c.source(), c.wikidataId(), c.labels(), 0),
+                DestinationRules.fold(c.name()), c.subCategory(), 0, 0, "")).toList();
+        chosen.forEach(scored -> index.learnIdentities(scored.place()));
+        for (Scored scored : chosen) {
+            if (index.seen(scored)) {
+                return true;
+            }
+            index.add(scored);
+            // The sort of a place (museum, viewpoint) comes from its categories, which only the generation had; it has
+            // applied the similar-name rule among these places already. What the trip has is matched under every sort.
+            index.bySimilarName.clear();
+        }
+        return false;
     }
 
     /**
@@ -457,6 +484,26 @@ public final class CandidateRules {
                                 .add(new double[] {activity.latitude(), activity.longitude()});
                     }
                 }
+            }
+        }
+
+        /**
+         * An activity keeps one provider's id, never the Wikidata item. A place found now that is the trip's, by its id or
+         * by its name where the activity is, lends the activity its other id, so that the same place under another name is
+         * recognised too. It cannot help when the provider no longer returns the place that links the two.
+         */
+        void learnIdentities(FoundPlace place) {
+            if (place.wikidataId() == null || place.placeId() == null) {
+                return;
+            }
+            // By any of the place's names, a Wikidata label in another language included: the trip may know it as that.
+            Set<String> folded = new HashSet<>();
+            folded.add(DestinationRules.fold(place.name()));
+            place.labels().values().forEach(label -> folded.add(DestinationRules.fold(label)));
+            if (existingIds.contains(place.placeId()) || existingIds.contains(place.wikidataId())
+                    || folded.stream().anyMatch(name -> near(existingByName.get(name), place, SAME_PLACE_METERS))) {
+                existingIds.add(place.placeId());
+                existingIds.add(place.wikidataId());
             }
         }
 

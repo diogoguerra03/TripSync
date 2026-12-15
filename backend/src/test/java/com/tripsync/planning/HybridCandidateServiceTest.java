@@ -82,6 +82,21 @@ class HybridCandidateServiceTest {
     }
 
     @Test
+    void aPlaceOfTheTripIsNotOfferedUnderItsWikidataTwinWithAnotherName() {
+        // The trip has the provider's place (its id, no Wikidata item); the snapshot knows it by another name.
+        FoundPlace saved = CandidateTestData.place("Old Fort", "geo-fort", 300, "tourism.sights").withWikidataId("Q900");
+        FoundPlace twin = wikidata("Castle of the Hill", "Q900", 900, false, 50);
+        for (var known : List.of(new com.tripsync.itinerary.ItineraryStops.Known("Visit", "x", "geo-fort", null, null),
+                new com.tripsync.itinerary.ItineraryStops.Known("Old Fort", null, null, saved.latitude(),
+                        saved.longitude()))) {
+            var result = CandidateRules.select(List.of(new CandidateRules.Pool(Interest.LANDMARKS,
+                    List.of(saved, twin))), LAT, LON, 8_000, List.of(known), 20);
+
+            assertThat(result.set().candidates()).isEmpty();
+        }
+    }
+
+    @Test
     void aFreshSnapshotAddsWikidataLandmarksAndMuseumsWithoutAnyExtraProviderRequest() {
         CandidateService with = service(snapshots(State.FRESH, snapshotPlaces()));
 

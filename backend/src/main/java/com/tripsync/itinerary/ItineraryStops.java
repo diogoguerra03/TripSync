@@ -132,6 +132,26 @@ public class ItineraryStops {
                 .toList();
     }
 
+    /** An activity and the number its edits advance. A reorder changes neither. */
+    public record Revision(UUID id, int version) {
+    }
+
+    /**
+     * Every activity of the trip, cancelled ones included, as a way to notice that something was added, removed or
+     * edited; the usual 404 for a caller who is not a member. One statement.
+     */
+    public List<Revision> revisions(UUID userId, UUID tripId) {
+        List<ActivityRow> rows = activities.findItinerary(tripId, userId);
+        if (rows.isEmpty()) {
+            throw TripParticipation.tripNotFound();
+        }
+        return rows.stream()
+                .map(ActivityRow::activity)
+                .filter(a -> a != null)
+                .map(a -> new Revision(a.getId(), a.getVersion()))
+                .toList();
+    }
+
     /** The usual 404 for a caller who is not a member. */
     public void requireMember(UUID userId, UUID tripId) {
         participation.requireMember(userId, tripId);
