@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.tripsync.booking.BookingSchedule;
 import com.tripsync.booking.BookingService;
 import com.tripsync.checklist.ChecklistService;
 import com.tripsync.expense.CancellationService;
@@ -12,22 +13,23 @@ import com.tripsync.expense.ExpenseStore;
 import com.tripsync.expense.FinanceService;
 import com.tripsync.expense.SettlementService;
 import com.tripsync.expense.SettlementStore;
-import com.tripsync.trip.TripFinances;
+import com.tripsync.expense.TripSpending;
 import com.tripsync.invitation.InvitationRepository;
 import com.tripsync.invitation.InvitationService;
 import com.tripsync.invitation.InviteeInvitationService;
-import com.tripsync.trip.TripAccess;
-import com.tripsync.trip.TripCovers;
-import com.tripsync.trip.TripJoiner;
-import com.tripsync.trip.TripOwnership;
-import com.tripsync.trip.TripParticipation;
 import com.tripsync.itinerary.ActivityService;
+import com.tripsync.itinerary.ItineraryAdditions;
 import com.tripsync.itinerary.ItineraryOrdering;
 import com.tripsync.itinerary.ItineraryStops;
-import com.tripsync.booking.BookingSchedule;
-import com.tripsync.expense.TripSpending;
 import com.tripsync.planning.InsightService;
+import com.tripsync.planning.SuggestionApplicationService;
+import com.tripsync.trip.TripAccess;
+import com.tripsync.trip.TripCovers;
+import com.tripsync.trip.TripFinances;
+import com.tripsync.trip.TripJoiner;
 import com.tripsync.trip.TripMemberService;
+import com.tripsync.trip.TripOwnership;
+import com.tripsync.trip.TripParticipation;
 import com.tripsync.trip.TripService;
 import com.tripsync.user.UserService;
 import com.tripsync.user.UsernameService;
@@ -133,6 +135,12 @@ class ApplicationContextSecurityTest {
 
     @MockitoBean
     private InsightService insightService; // needs a transaction manager (JPA)
+
+    @MockitoBean
+    private ItineraryAdditions itineraryAdditions; // needs ActivityRepository (JPA)
+
+    @MockitoBean
+    private SuggestionApplicationService suggestionApplicationService; // needs a transaction manager and a JdbcTemplate
 
     @MockitoBean
     private InvitationService invitationService;

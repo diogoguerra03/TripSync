@@ -13,7 +13,9 @@ export const ACTIVITY_CATEGORIES = [
   'OTHER',
 ] as const;
 export const ACTIVITY_STATUSES = ['PLANNED', 'COMPLETED', 'CANCELLED'] as const;
-export const PLACE_SOURCES = ['GEOAPIFY'] as const;
+// A location's source is what the client that saved it claimed; WIKIDATA places (placeId is a QID) come from the
+// candidate pipeline's destination snapshots. Neither says anything about the other's identifiers.
+export const PLACE_SOURCES = ['GEOAPIFY', 'WIKIDATA'] as const;
 
 export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
 export type ActivityStatus = (typeof ACTIVITY_STATUSES)[number];
@@ -200,9 +202,17 @@ export async function updateActivity(
  * The order of the activities without a time of one day (`date: null`: the unscheduled ones). The
  * ids must be all of that group.
  */
-export type ReorderInput = { date: string | null; activityIds: string[] };
+export type ReorderInput = {
+  date: string | null;
+  activityIds: string[];
+  /**
+   * The order of the group as the caller saw it. When it is not the server's any more nothing is
+   * written (409 `itinerary_changed`), so that two members never silently overwrite each other.
+   */
+  expectedActivityIds?: string[];
+};
 
-/** PUT: 204. A group that changed meanwhile answers 409 `itinerary_changed`. Never retried. */
+/** PUT: 204. A group (or, with `expectedActivityIds`, an order) that changed meanwhile answers 409 `itinerary_changed`. Never retried. */
 export async function reorderActivities(
   tripId: string,
   input: ReorderInput,

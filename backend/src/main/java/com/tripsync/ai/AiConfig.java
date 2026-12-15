@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
  * otherwise one that is not available, so the application starts and works without either.
  */
 @Configuration
-@EnableConfigurationProperties(AiProperties.class)
+@EnableConfigurationProperties({AiProperties.class, AiCircuitProperties.class})
 public class AiConfig {
 
     private static final Logger log = LoggerFactory.getLogger(AiConfig.class);
@@ -33,8 +33,10 @@ public class AiConfig {
     }
 
     @Bean
-    AiService aiService(AiProvider provider, AiProperties properties) {
+    AiService aiService(AiProvider provider, AiProperties properties, AiCircuitProperties circuit) {
         properties.validate();
-        return new AiService(provider, new AiBudget(properties, Clock.systemUTC()), properties);
+        circuit.validate();
+        return new AiService(provider, new AiBudget(properties, Clock.systemUTC()), properties, new AiCircuitBreaker(
+                circuit.failureThreshold(), circuit.cooldown(), circuit.maxCooldown(), Clock.systemUTC()));
     }
 }

@@ -266,7 +266,7 @@ automated checks use fakes.
   The user tested the corrected build on a physical Android device (Expo Go) and reported a significant improvement; not
   every manual QA scenario was individually verified. UX.7, UX.8 and UX.8.1 are **approved for development** and the UX
   phase is closed for development, **not for production**: broader Android QA, iOS, screen readers (TalkBack,
-  VoiceOver), real map tiles and a production build and backend are still required. Phase 12.3C remains paused.
+  VoiceOver), real map tiles and a production build and backend are still required. Phase 12.3C.1 (live Geoapify validation) has run; 12.3C.2 and Gemini validation await approval.
 
 A member can leave a trip and the owner can remove a member; rejoining needs an invitation created afterwards. The
 owner can transfer ownership to an existing member and then becomes a member; nobody is removed by a transfer, and a
@@ -335,7 +335,7 @@ routing backend; later phases are **proposed and not implemented**:
 | 9     | Bookings and reservations |
 | 10    | Real-time collaboration   |
 | 11    | Routing and public transport (11.3 UI awaiting approval)  |
-| 12    | Smart travel planning (to 12.2B.1 closed; 12.2C awaiting final approval; 12.3A and 12.3B approved for development, live validation not authorized) |
+| 12    | Smart travel planning (rule-based suggestions and itinerary ordering implemented through 12.5.2; 12.6 integration QA awaiting final approval; AI off; 11.5 still open) |
 | 13    | Production and launch     |
 
 ## Expenses (Phase 7)
@@ -1178,6 +1178,253 @@ Daily Geoapify credits (all configurable, checked together at startup): search 1
 reserve 300. A generation costs at most 6 credits; each user may spend 30 a day. These counters are in memory and per
 instance: **they are not a spending cap**; set budget alerts with the providers. Tests never use real credentials
 (`TestProviderGuard`). Live validation programs exist but need explicit approval: see `docs/live-validation-12.3B.md`.
+
+**Phase 12.3C.1 live Geoapify validation (run 2026-12-09, 40 of 40 authorised credits, no Gemini):** the contract held
+(40 answers, attribution on 630 of 630 places, 8 of 8 destinations resolved, filter and categories accepted), but
+Geoapify returns the 20 places *nearest the centre*, so landmarks are dominated by memorials and the best-known sights
+are absent; 15% of places are unnamed. Verdict: contract GO, candidate quality NO-GO for Gemini validation and Phase 12.4
+until the retrieval/ranking fixes proposed in the report are decided. Credit consumption still has to be read on the
+Geoapify dashboard. Report: `D:\tmp\tripsync-phase-12.3C.1-report.md`; evidence: `D:\tmp\live-geoapify-12.3C1\`.
+Nothing in the application changed.
+
+**Phase 12.3C.1B (offline only, no provider request, no credit):** quality gates are now written in
+`docs/live-validation-12.3B.md` (section 3) and PLAN.md. Only 18 of 86 independent reference places are in the saved
+answers, so the shortfall is a *retrieval* failure (our request orders by distance and asks for 20), not a ranking one.
+The candidate ranking was refined (`RankingStrategy`: minor memorials and artworks without a Wikipedia or heritage
+signal weigh less, a small documentation tie-breaker that is not popularity, less weight on nearness, a soft
+geographic cap); it lowers the share of minor memorials and keeps recall, but manual relevance stayed near 65%. Offline
+tools: `CandidateReplay`, `CandidateEvaluation <raw-dir> <out.md> [--lists <lists.md>]` and `--bench` (test tree, no
+network). A bounded retrieval experiment (at most 40 credits) is designed in `D:\tmp\tripsync-phase-12.3C.1B-report.md`
+and **not run**. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1C (offline only, no provider request, no credit):** a harness for the bounded retrieval experiment (4 phases,
+37 credits worst case, cap 40) was built in the test tree and verified against local fixtures. It is dry-run by default;
+live execution needs an explicit approval variable, a hand-read remaining quota of at least 340, a dashboard confirmation
+after each phase, one request per second and no retries, and it stops for good at the first anomaly. An offline evaluator
+compares variants against the frozen reference lists (source and final recall, landmarks and museums separately) and writes an
+anonymous relevance sheet. Commands and rules: `docs/live-validation-12.3B.md` section 4. **Not executed; awaiting approval.**
+
+**Phase 12.3C.1D (live, Paris only, 1-2 credits counted):** the first request (L1: targeted categories, `named`, proximity
+bias) returned 20 usable places (usable 40% to 100%, no minor memorials, landmark source recall 14% to 29%, all within
+500 m of the centre); the second (L2, no bias) timed out and the harness stopped for good as designed. Phase 1 was not
+executed, nothing else was sent, and no variant comparison, quadrant result or decision exists yet. The dashboard
+consumption (expected 41 or 42 used) is awaiting confirmation. Report: `D:\tmp\tripsync-phase-12.3C.1D-paris-report.md`.
+Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1D recovery (offline, no request):** the experiment harness gained a 30 s experimental deadline, a streaming
+size cap, per-request latency and one explicitly authorised recovery after a transport timeout (Paris L2 only, at most
+12 more credits, second authorisation, fresh dashboard reading, original evidence preserved, a second timeout is final).
+It has **not been executed**; see `docs/live-validation-12.3B.md` section 5. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1D recovery executed (Paris, 2 additional credits at most):** the L2 retry succeeded (20 places, 18.9 s) and
+the next request (L3, limit 40, no bias) returned an empty answer after 20.1 s, so the experiment stopped for good as
+designed (4 of 10 Paris requests; no further recovery exists). Without the proximity bias, current categories reached
+3 of 7 landmark references (baseline 1, targeted+bias 2), spread over 7.5 km with 100% usable places, but the filter-only
+order is undocumented and the request takes about 19-20 s. Nothing is adopted (one city, human relevance pending). The final
+dashboard reading (expected 42 or 43 used) is awaiting confirmation. Report: `D:\tmp\tripsync-phase-12.3C.1D-paris-report.md`.
+Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1E (research only, no request, no credit):** the Geoapify retrieval experiment is closed as incomplete and
+inconclusive (evidence and ranking kept). A documentation-based comparison of complementary sources found Wikidata
+(CC0, storable, stable ids, multilingual labels) the only viable candidate, to be used as a per-destination snapshot, not a
+live query (the Wikidata query service is migrating backends). Recommendation: Geoapify + Wikidata hybrid after one bounded
+experiment of at most 20 requests, or a reduced AI scope if it fails. Nothing was implemented. Report:
+`D:\tmp\tripsync-phase-12.3C.1E-report.md`. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1F (free public endpoints, 8 of 20 allowed requests, 0 Geoapify credits):** a bounded experiment with the
+Wikidata Query Service v2 (and Wikipedia geosearch as a separate, non-CC0 fallback arm) for Paris, Lisbon, Kyoto and Óbidos.
+Pooled landmark recall over the three large cities was 54.2% (13 of 24 exact matches, below the 60% gate; Geoapify's
+first-run answers had 8.3%), museums 83.3%, with 20/20 usable places, valid QIDs and coordinates, multilingual labels and
+1 to 2.4 s per request; Kyoto drove the shortfall (likely a generic class list without temples and shrines). Human relevance is
+still unassessed. Recommendation: the hybrid with Wikidata destination snapshots (never live queries), conditional on the same gates
+and a human review, with a reduced AI scope as the defined fallback. Nothing was implemented. Report:
+`D:\tmp\tripsync-phase-12.3C.1F-report.md`. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1G (implemented and tested offline; NOT validated; no provider request, no credit, no Gemini, no new
+dependency):** the Geoapify + Wikidata hybrid. A versioned, culturally inclusive class policy (`wd-classes-1`: museums,
+monuments, castles, palaces, Buddhist and Hindu temples, Shinto shrines, mosques, synagogues, churches, monasteries,
+archaeological sites, squares, gardens, towers; excluded: hotels, administrative entities, settlements and ancient cities,
+utilities, stations, zoos) written by rule with no landmark in it, every class identifier read on its official Wikidata page.
+Flyway `V17` (V11 was taken) widens `activities.location_source` to `WIKIDATA` and adds `destination_snapshots` and
+`snapshot_places` (structured CC0 data only, never Geoapify data) with one transaction for activation, a partial unique
+index per status and a regression guard: a failed or refused refresh leaves the active snapshot untouched. A manual command
+(`SnapshotCli`: `refresh`, `--dry-run`, `print-query`, `status`; no endpoint, scheduler or background job; the
+`WIKIDATA_USER_AGENT` comes from the environment and is never printed or stored) builds snapshots; freshness is 30 days
+and the maximum stale age 180. Candidate retrieval reads the snapshot from the database only (never Wikidata on a user
+request), joins it to the landmark and museum pools, deduplicates by QID and by name and distance, leaves the Geoapify
+requests and credits unchanged, and says `landmarkCoverage = LIMITED` when no usable snapshot exists. The frontend accepts
+saved `WIKIDATA` locations. The original frozen reference lists are untouched; a held-out set was written before any new
+response. The final live acceptance (14 requests, dry run, no Geoapify) is prepared and **not run**: it needs approval, the
+gates are unchanged and the fallback if it fails is B (reduced AI scope). Details: `docs/hybrid-candidates-12.3C.1G.md`;
+report `D:\tmp\tripsync-phase-12.3C.1G-report.md`. Gemini validation and Phase 12.4 stay blocked.
+
+**Phase 12.3C.1H (final acceptance prepared; the live run has NOT happened; no provider request, no Gemini):** technical
+verification passed (backend 5,245 tests, frontend 3,898 with `--runInBand`, Flyway from scratch and V16 to V17). The
+14-request Wikidata run was refused by the session's privacy guard (the authorised contact is a personal address), so the
+owner has to start it: set `WIKIDATA_USER_AGENT` and run `D:\tmp\live-wikidata-12.3C1H\run-acceptance.sh` from Git Bash.
+Review fixes: cross-provider duplicates are also matched on Wikidata labels in any language, and the evaluator is stricter.
+Open before relying on the hybrid: the gates, the human relevance review, duplicates that differ in wording, museum-classed
+sights absent from landmarks-only requests, and a selection that drops some far but famous landmarks. Report:
+`D:\tmp\tripsync-phase-12.3C.1H-report.md`.
+
+**Phase 12.3C.1H final offline refinement (tested offline; still NOT validated):** museums that are also sights can appear
+in a landmarks request (Flyway `V18`), ranking `significance-2` relies less on nearness and more on documented
+significance while keeping places of both providers, near-identical names are deduplicated conservatively, snapshot
+integrity checks are stricter, and an unwired validator for future AI answers exists. This supersedes the run folder above:
+use `D:\tmp\live-wikidata-12.3C1H-r2\run-acceptance.sh`. Details: section 7 of `docs/hybrid-candidates-12.3C.1G.md`;
+report `D:\tmp\tripsync-phase-12.3C.1H-final-refinement-report.md`.
+
+**Phase 12.3C.1H live acceptance (run by the owner on 2026-12-11, evaluated offline): INCOMPLETE until the human relevance
+review.** All 14 Wikidata requests completed (dry run, nothing written). On hand-verified matches over the 10 held-out
+destinations, landmark recall is 54/76 (71.1%) in the source and 51/76 (67.1%) in the final set, museum recall 20/21
+(95.2%) in both; the other measurable gates pass. The gates are pooled: final landmark recall is below 60% in Prague,
+Rome, Porto and Reykjavik. Pending: at least 144 of 180 rows labelled relevant in
+`D:\tmp\live-wikidata-12.3C1H-r2\relevance-review.html`. Gemini validation, 12.3C.2 and 12.4 have not started.
+
+**AI-assisted relevance assessment (2026-12-11), not independent human validation:** 168 of 180 rows relevant (93.3%,
+threshold 80%) with the existing scorer. The human relevance gate stays pending, so the formal verdict stays INCOMPLETE.
+Recommendation: keep the hybrid provisionally; no production release and no Phase 12.4 until the human review.
+**Phase 12.3C.2 (Gemini smoke test: at most 5 requests, synthetic data) is prepared and not run**; it needs explicit
+approval.
+
+**Phase 12.3C.2 Gemini smoke test (run 2026-12-11): NO-GO.** Five requests to `gemini-3.5-flash-lite` with synthetic data,
+no retry: four succeeded with valid references; the fifth (60 candidates) failed with a provider `SERVER_ERROR`, so the
+largest input is unverified. AI remains disabled. The free tier may not serve users in the EEA, Switzerland or the UK.
+Report: `D:\tmp\tripsync-phase-12.3C.2-report.md`. Phases 12.3C.3 and 12.4 have not started.
+
+**Phase 12.3C.2A recovery (2026-12-11):** the original run stays NO-GO (4 of 5). One further request repeating only the
+60-candidate case succeeded, so every smoke scenario has now passed once; reliability is not measured and the cause of the
+first failure is unknown. Failed provider calls now record safe diagnostics (status codes and identifiers only). The
+Phase 12.3C.3 model evaluation (12 frozen scenarios, 24 requests, compared with a non-AI baseline) is prepared and **not
+run**. AI remains disabled. Report: `D:\tmp\tripsync-phase-12.3C.2A-report.md`.
+
+**Phase 12.3C.3 suggestion evaluation (2026-12-11): INCOMPLETE.** The run stopped after 4 of 24 requests: 2 answers
+accepted and 2 HTTP 503 errors from Gemini (stop rule, no retry). Suggestion quality is not measured. AI remains disabled
+and Phase 12.4 has not started. Report: `D:\tmp\tripsync-phase-12.3C.3-report.md`.
+
+**Phase 12.3C.3A (2026-12-11): resilience, fallback and one rerun.** The rerun of the same frozen specification sent 15 of
+24 requests: 13 accepted, 2 HTTP 503, stopped by the same rule. **Still INCOMPLETE**: no verdict on quality and no human
+comparison. Added offline, none of it exposed by an endpoint: a circuit breaker around the provider
+(`tripsync.ai.circuit.failure-threshold` 3, `cooldown` 30s, `max-cooldown` 5m; no retry), a deterministic suggestion
+component with stricter suggestion rules and an AI/deterministic origin, and a snapshot `import` command for answers saved
+earlier (`SnapshotCli import`; dry run of the 14 saved answers accepted, nothing written to any real database). AI remains
+disabled. Report: `D:\tmp\tripsync-phase-12.3C.3A-report.md`.
+
+**Phase 12.4A (2026-12-11): itinerary suggestions (backend only).**
+`POST /api/v1/trips/{tripId}/itinerary-suggestions` with `{"dates": [1-3 trip dates], "pace": "relaxed|balanced|intensive",
+"interests": [1-5], "language": "en" (optional)}` returns places to look at, per day. Any member. The choice is
+deterministic (`origin: DETERMINISTIC`); no AI is involved and nothing is saved or changed. It needs candidate retrieval
+(`TRIPSYNC_CANDIDATES_ENABLED=true` and `GEOAPIFY_API_KEY`), otherwise 503; the existing planning credit limits apply.
+Stored Wikidata snapshots add landmarks and museums. There is no screen yet. Report:
+`D:\tmp\tripsync-phase-12.4A-report.md`.
+
+**Phase 12.4B (2026-12-11): applying suggestions (backend only).**
+The generation answer now gives each suggestion an `id` and, unless nothing was suggested, a `proposal`:
+`{"token", "expiresAt", "itineraryBasis"}`. To add some of them to the itinerary:
+
+```
+POST /api/v1/trips/{tripId}/itinerary-suggestion-applications
+{"proposalToken": "<proposal.token>", "suggestionIds": ["s1", "s3"], "idempotencyKey": "<new UUID>"}
+
+200 {"proposalId": "<uuid>", "activities": [{"suggestionId": "s1", "activityId": "<uuid>"}, ...]}
+```
+
+Nothing about a place can be sent: names, positions, categories, dates and credits come from the token (encrypted and
+authenticated, bound to the user and the trip, valid 30 minutes). All selected suggestions become untimed `PLANNED`
+activities after the ones each day already has, or none does; open clients get one `itinerary` change. A proposal
+applies once. Repeating the same request returns the first answer; send the same `idempotencyKey` after a timeout or a
+5xx. Refusals are problem+json with `code`:
+
+| Status, code | Meaning | What to do |
+| --- | --- | --- |
+| 400 `invalid_proposal` | changed, another user's or trip's, or sealed with another key | generate again |
+| 410 `proposal_expired` | older than its validity | generate again |
+| 409 `itinerary_changed` | activities, dates or destination changed | generate again |
+| 409 `duplicate_place` | a selected place is in the itinerary | generate again |
+| 409 `proposal_already_applied` | applied under another key | reload the itinerary |
+| 409 `idempotency_conflict` | the key was used for another request | use a new key |
+| 409 `activity_limit_reached` | more than 500 activities | select fewer |
+
+400 (body or unknown suggestion) and 404 (not a member) are as elsewhere. No provider and no AI is called. The server
+stores no proposal and no provider data for it, only ids and a hash of applied requests (migration V19).
+Settings: `SUGGESTION_PROPOSAL_TTL` (1m to 24h) and `SUGGESTION_PROPOSAL_SECRET` (at least 32 characters; without it a
+restart or another instance refuses earlier proposals). Report: `D:\tmp\tripsync-phase-12.4B-report.md`.
+
+**Phase 12.5 (2026-12-11): suggested activities in the app.**
+The Itinerary tab has a quiet **Suggest activities** button beside *Add activity* on every day. It opens a dialog (the
+same kind as *Optimize day*; no new tab or screen). Nothing is asked until **Find suggestions** is pressed, and
+changing a choice asks nothing: 1 to 3 days of the trip (not necessarily consecutive; the day being looked at is
+chosen first), a pace (relaxed 2, balanced 3, intensive 4 places a day) and 1 to 5 of the 6 interests, with the most
+suggestions said before asking. The answer is listed by day and part of the day, every row ticked, with *Select all* /
+*Deselect all*, a count, and **Add N activities**. The list says that parts of the day are only a guide, that opening
+hours were not checked, and that the choice is made by simple rules (never "AI"); limited or old landmark coverage,
+sparse results and interests without places are said briefly. Adding sends only `proposalToken`, `suggestionIds` and an
+`idempotencyKey` (a new UUID for each confirmation; the identical request when an unknown outcome is retried with
+*Try again*). Nothing is created before the server confirms, the itinerary is read again (and the live event
+reconciles), and a toast says how many were added. The proposal token lives in the dialog's memory only: never in
+storage, the query cache, an address or a log. While an application runs the dialog cannot be closed or changed; every
+refusal of the backend has its own wording and, where it makes sense, an explicit *Suggest again*. Code:
+`frontend/src/api/suggestions.ts`, `frontend/src/features/suggestions/`. Report:
+`D:\tmp\tripsync-phase-12.5-report.md`.
+
+**Phase 12.5.1 (2026-12-15): final polish of the suggestions dialog.**
+Targeted refinements only. Paces show their places a day ("Relaxed (2 per day)"); unselected days, paces and
+interests have a quiet neutral outline while selected ones keep the teal fill and a tick; the review note reads
+"Suggested times are flexible. Opening hours are not verified." with the rule-based origin as its own small caption;
+the subtitle names the country ("Lisbon, Portugal"); there is one loading indicator and the dialog keeps its size
+from the choices to the wait; days are headed by their number in the trip ("Day 1", "Day 3", "Day 4" when days are
+not consecutive); once three days or five interests are chosen, the count line says why the others are off and the
+disabled options point to it (`aria-describedby`, `accessibilityHint` on native). The proposal token is still in
+memory only. One backend fix: a Wikidata place excluded because the trip already has it under another language's name
+now also passes on its Wikidata id, so the same monument from Geoapify is not offered under a different name
+(`CandidateRules`, regression test in `CandidateRulesTest`). Report: `D:\tmp\tripsync-phase-12.5.1-report.md`.
+
+**Phase 12.5.2 (2026-12-15): itinerary interaction refinements.**
+"Suggest activities" (outlined) and "Add activity" (filled) now share height, width, radius and type, sit beside the
+day heading on wide screens and split the width on phones (stacking at 320 px or with large text); `Button` has an
+optional `icon`, other buttons are unchanged. Planned activities without a time can be reordered by a compact drag
+handle (mouse, touch, keyboard: Space lifts, arrows move, Space drops, Escape cancels; screen readers get Move
+up/Move down actions, and the card menu keeps its Move up/Move down). Completed and cancelled activities keep their
+positions, timed ones stay chronological, nothing changes day, time or status. A drop shows the new order and map
+numbers at once and sends one request to the existing `PUT /trips/{id}/activities/order`; on failure, conflict or an
+uncertain outcome the server's order is shown again. Routes become stale as before and are never recalculated by a
+drop. No new dependency (React Native `PanResponder` and `Animated`). One backend fix: the order endpoint checked the
+set of ids but not the order, so two simultaneous reorders of a day silently overwrote each other; it now accepts an
+optional `expectedActivityIds` and answers 409 `itinerary_changed` if the day's order is no longer the one the client
+saw (requests without it behave as before). Native touch has not been tried on a device. Report:
+`D:\tmp\tripsync-phase-12.5.2-report.md`.
+
+**Phase 12.6 (2026-12-15): integration and final QA of Phase 12.**
+Refinements: a conventional six-dot drag grip that is a full 44 px target on the web too, completion boxes and titles
+aligned between movable and fixed rows, both day actions disabled while an order is saved, menu ordering that follows
+the drag rules (only planned, untimed activities move; completed and cancelled keep their places), a keyboard-moved
+row kept in view, and announcements for a drag cancelled by someone else's edit and for the result of a
+screen-reader move. The four raw ESLint errors in the Jest setup files are fixed with test-environment globals for
+those two files only.
+
+Integration was exercised end to end against the real backend (real security chain, JWT validation against a local key
+set, real Flyway schema) on a fresh isolated PostgreSQL database, with a local double of the place provider and a
+synthetic Wikidata snapshot: 61 HTTP checks with the real contracts and 30 browser checks with the exported app
+(generation, snapshot retrieval, exclusion of places the trip already has across providers and languages, sparse and
+empty results, provider failure and quota, partial and full application, idempotent retry, expiry, restarts with a
+stable and an ephemeral proposal secret, concurrent changes, lost membership, the activity limit, ordering with
+`expectedActivityIds`, simultaneous reorders, SSE between two signed-in clients, request limits, credential-free
+logs, no route calculation). Two defects were fixed: the handle was 32 px wide on the web, and applying a proposal
+took the trip lock before refusing an invalid token (now refused first, with a regression test). Results: frontend
+4103 tests, backend 4326 offline and 5425 with PostgreSQL, TypeScript, Expo lint, raw ESLint and Prettier clean.
+
+Not claimed as verified: native touch on Android and iOS, screen readers, two real devices with real accounts, a real
+destination with few places. What the owner has confirmed in the real environment (14 Wikidata snapshots imported, real
+deterministic suggestions for Lisbon, their application to the itinerary, drag and drop feels good) is recorded in the
+report separately from the automated results. Still open: Phase 11.5 (routing integration and QA), the independent human
+assessment of candidate relevance, Geoapify's written licensing clarification, the deferred Gemini quality evaluation
+(AI stays off) and production readiness work. The suggestions are rule-based, never described as AI-generated.
+Report: `D:\tmp\tripsync-phase-12.6-report.md`.
+
+To try it locally you need the backend with candidate retrieval on (`TRIPSYNC_CANDIDATES_ENABLED=true` and
+`GEOAPIFY_API_KEY`, which spends real Geoapify credits on each generation), migrations up to V19 and the saved Wikidata
+snapshots imported; see the report's section "Development setup". Gemini stays off.
+
 
 ## Makefile shortcuts
 

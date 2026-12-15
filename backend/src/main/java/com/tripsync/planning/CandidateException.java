@@ -2,7 +2,7 @@ package com.tripsync.planning;
 
 /**
  * Candidates could not be retrieved. It carries a code and a wait, nothing else: no provider message, no place, no
- * name of the trip. Whoever exposes it (no endpoint does yet) gives each code an HTTP answer.
+ * name of the trip. {@code ItinerarySuggestionException} gives each code its HTTP answer.
  */
 public final class CandidateException extends RuntimeException {
 

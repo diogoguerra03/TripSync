@@ -31,6 +31,12 @@ management:
         include: health,info
 
 tripsync:
+  suggestions:
+    # How long generated itinerary suggestions can be applied: 1m..24h.
+    proposal-ttl: ${SUGGESTION_PROPOSAL_TTL:30m}
+    # Key material of the encrypted proposal tokens, at least 32 characters (a secret: never commit one). Blank means a
+    # random key per process: after a restart, or on another instance, proposals are refused and generated again.
+    proposal-secret: ${SUGGESTION_PROPOSAL_SECRET:}
   cors:
     # Comma-separated list of allowed origins
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8081,http://localhost:19006}
@@ -94,7 +100,7 @@ tripsync:
     max-drive-meters: 1500000    # the same for driving
 
   candidates:
-    # Real places for AI trip suggestions (Geoapify Places, backend only; no endpoint uses it yet). OFF unless enabled AND
+    # Real places for trip suggestions (Geoapify Places, backend only; POST .../itinerary-suggestions). OFF unless enabled AND
     # a key is set (by default the key of place search, env GEOAPIFY_API_KEY). The provider URLs are fixed in code.
     # Credits are the provider's: a geocoding request is 1, a Places request 1 per 20 places asked for. Worst case of one
     # generation: 1 + 5 requests = 6 credits. Limits are in memory and PER INSTANCE and are NOT a spending cap.

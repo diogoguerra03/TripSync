@@ -67,6 +67,19 @@ final class GeminiResponses {
         return new AiProviderException(category, null, wait);
     }
 
+    /** The safe facts of an answer; {@code body} is null when it is not worth reading. */
+    static AiDiagnostics diagnostics(int status, byte[] body, String headerRequestId) {
+        JsonNode root = body == null ? null : read(body);
+        boolean object = root != null && root.isObject();
+        String code = object && root.get("error") != null ? string(root.get("error").get("code")) : null;
+        if (code == null && object && root.get("errors") != null && root.get("errors").isArray()
+                && !root.get("errors").isEmpty()) {
+            code = string(root.get("errors").get(0).get("code"));
+        }
+        String requestId = headerRequestId != null || !object ? headerRequestId : string(root.get("id"));
+        return new AiDiagnostics(status, object ? string(root.get("status")) : null, code, requestId);
+    }
+
     /** A 200 answer: the output, when the interaction completed and its text has the requested shape. */
     static AiResult result(byte[] body, AiSchema.Obj schema) {
         JsonNode root = read(body);

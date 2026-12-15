@@ -13,11 +13,18 @@ import {
 import { ApiError } from '@/api/client';
 import { applyDayOrder, type ApplyInput } from '@/api/dayOrder';
 import { isTripUnavailable, isUncertainOutcome } from '@/api/describeError';
+import { applySuggestions, type ApplicationInput } from '@/api/suggestions';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { dropUnavailableTrip } from '@/features/trips/tripCache';
 import { tripKeys } from '@/features/trips/useTrips';
 
 import { markBookingsStale } from '@/features/bookings/bookingCache';
+import {
+  isAlreadyApplied,
+  isLimitReached,
+  staleReason,
+  type StaleReason,
+} from '@/features/suggestions/suggestionLogic';
 
 import { isOrderedAs } from './grouping';
 import {
@@ -78,6 +85,19 @@ export type ApplyOrderOutcome =
   | { kind: 'uncertain'; refreshed: boolean; applied?: boolean }
   | Common;
 
+/**
+ * Adding suggested activities, all or none. `stale`: the server refused for good (expired, changed,
+ * a place already there): nothing was added and these suggestions cannot be used again. `limit`: too
+ * many for the itinerary; a smaller choice of the same suggestions can still work.
+ */
+export type AddSuggestionsOutcome =
+  | { kind: 'added'; count: number }
+  | { kind: 'alreadyApplied'; refreshed: boolean }
+  | { kind: 'stale'; reason: StaleReason; refreshed: boolean }
+  | { kind: 'limit' }
+  | { kind: 'uncertain'; refreshed: boolean }
+  | Common;
+
 type Read = { kind: 'ok'; items: ActivityDto[] } | { kind: 'gone' } | { kind: 'failed' };
 
 const isHttp = (error: unknown, status: number): error is ApiError =>
@@ -134,7 +154,10 @@ export function useActivityWrites(tripId: string) {
       const outcome = await mutation.execute(undefined);
       // What a booking shows of its activity (the title, or that it is gone) is old after an edit
       // or a deletion: it is read again the next time the bookings are looked at.
-      if (target !== 'new' && target !== 'order') markBookingsStale(queryClient, owner, tripId);
+      // Suggested activities are new ones: no booking points at them.
+      if (target !== 'new' && target !== 'order' && target !== 'suggestions') {
+        markBookingsStale(queryClient, owner, tripId);
+      }
       // Signed out or another account: the caches were cleared and nobody wants this answer.
       if (currentUser.current !== owner || !mutations.getAll().includes(mutation as never)) {
         return { kind: 'ignored' };
@@ -291,10 +314,16 @@ export function useActivityWrites(tripId: string) {
 
   /** One at a time per trip (target "order"): a second one would be built on a stale order. */
   const reorder = useCallback(
-    (date: string | null, activityIds: string[]) =>
+    (date: string | null, activityIds: string[], expectedActivityIds?: string[]) =>
       run<ReorderOutcome>('order', async (owner) => {
         try {
-          await reorderActivities(tripId, { date, activityIds }, owner);
+          await reorderActivities(
+            tripId,
+            expectedActivityIds
+              ? { date, activityIds, expectedActivityIds }
+              : { date, activityIds },
+            owner,
+          );
           await confirmed(owner, () => applyOrder(queryClient, owner, tripId, activityIds));
           return { kind: 'reordered' };
         } catch (error) {
@@ -346,8 +375,46 @@ export function useActivityWrites(tripId: string) {
     [confirmed, queryClient, reconcile, refused, run, tripId],
   );
 
+  /**
+   * Adds the chosen suggestions with the same token, ids and key every time it is called for one
+   * confirmation. Nothing is created here before the server says so, and nothing is sent again by
+   * itself. One at a time per trip (target "suggestions").
+   */
+  const addSuggestions = useCallback(
+    (input: ApplicationInput) =>
+      run<AddSuggestionsOutcome>('suggestions', async (owner) => {
+        try {
+          const done = await applySuggestions(tripId, input, owner);
+          // Reads that started before the write are dropped; then the itinerary is read again.
+          await confirmed(owner, () => undefined);
+          return { kind: 'added', count: done.activities.length };
+        } catch (error) {
+          if (error instanceof ApiError) {
+            const reason = staleReason(error);
+            const already = isAlreadyApplied(error);
+            if (reason || already) {
+              const read = await reconcile(owner);
+              if (read.gone) return { kind: 'unavailable' };
+              const refreshed = read.items !== undefined;
+              return already
+                ? { kind: 'alreadyApplied', refreshed }
+                : { kind: 'stale', reason: reason as StaleReason, refreshed };
+            }
+            if (isLimitReached(error)) return { kind: 'limit' };
+          }
+          if (isUncertainOutcome(error)) {
+            const read = await reconcile(owner);
+            if (read.gone) return { kind: 'unavailable' };
+            return { kind: 'uncertain', refreshed: read.items !== undefined };
+          }
+          return refused(owner, error);
+        }
+      }),
+    [confirmed, reconcile, refused, run, tripId],
+  );
+
   /** The ids of the activities (and "new", "order") with a write in flight. */
   const busy = useMemo(() => new Set(running), [running]);
 
-  return { create, update, remove, reorder, applySuggestion, readAgain, busy };
+  return { create, update, remove, reorder, applySuggestion, addSuggestions, readAgain, busy };
 }

@@ -1,0 +1,628 @@
+{
+ "_about": "HELD-OUT evaluation set for the Wikidata snapshot acceptance run (Phase 12.3C.1G). Written on 2026-12-09 from general knowledge of each city's best-known sights BEFORE any response of the acceptance run was requested or seen, and never used to choose or tune the class policy (WikidataClassPolicy, wd-classes-1), which was written from a reference-independent rule. Test data only: production retrieval and ranking never read it. 'destinations' holds an approximate city-centre position and the label languages to ask for, so the acceptance run needs no geocoding request and no Geoapify credit. 'cities' are six destinations not used in any earlier phase; 'frozenUnseen' are four destinations of the FROZEN list (references.json, unchanged, SHA-256 f24eaef1223a66491d922237abfe8e4744851e2f9fa8ffca2f5d5a1fe4a85d5a) whose Wikidata answers were never examined; their references stay in that file. Paris, Lisbon, Kyoto and Obidos were examined in Phase 12.3C.1F and are NOT held out: a run on them is a regression check, reported separately and never counted towards the gates. Matching: a reference is 'found' when any alias, folded (lower case, no accents or punctuation), is contained in the folded form of ANY label of a candidate (aliases shorter than 4 characters must equal it). Limits: references written by one author from memory (limited independence); the approximate centres may be a little off the destination's own geocoded centre (the 8 km radius absorbs it). 'regression' holds the centres (the saved ones of Phase 12.3C.1F) of the four examined destinations; their references stay in references.json.",
+ "destinations": {
+  "istanbul": {
+   "city": "Istanbul",
+   "country": "TR",
+   "latitude": 41.0082,
+   "longitude": 28.9784,
+   "languages": [
+    "tr",
+    "en"
+   ]
+  },
+  "bangkok": {
+   "city": "Bangkok",
+   "country": "TH",
+   "latitude": 13.7563,
+   "longitude": 100.5018,
+   "languages": [
+    "th",
+    "en"
+   ]
+  },
+  "mexico-city": {
+   "city": "Mexico City",
+   "country": "MX",
+   "latitude": 19.4326,
+   "longitude": -99.1332,
+   "languages": [
+    "es",
+    "en"
+   ]
+  },
+  "marrakesh": {
+   "city": "Marrakesh",
+   "country": "MA",
+   "latitude": 31.6258,
+   "longitude": -7.9891,
+   "languages": [
+    "fr",
+    "ar",
+    "en"
+   ]
+  },
+  "prague": {
+   "city": "Prague",
+   "country": "CZ",
+   "latitude": 50.0875,
+   "longitude": 14.4213,
+   "languages": [
+    "cs",
+    "en"
+   ]
+  },
+  "seoul": {
+   "city": "Seoul",
+   "country": "KR",
+   "latitude": 37.5665,
+   "longitude": 126.978,
+   "languages": [
+    "ko",
+    "en"
+   ]
+  },
+  "madrid": {
+   "city": "Madrid",
+   "country": "ES",
+   "latitude": 40.4168,
+   "longitude": -3.7038,
+   "languages": [
+    "es",
+    "en"
+   ]
+  },
+  "rome": {
+   "city": "Rome",
+   "country": "IT",
+   "latitude": 41.9028,
+   "longitude": 12.4964,
+   "languages": [
+    "it",
+    "en"
+   ]
+  },
+  "porto": {
+   "city": "Porto",
+   "country": "PT",
+   "latitude": 41.1496,
+   "longitude": -8.6109,
+   "languages": [
+    "pt",
+    "en"
+   ]
+  },
+  "reykjavik": {
+   "city": "Reykjavik",
+   "country": "IS",
+   "latitude": 64.1466,
+   "longitude": -21.9426,
+   "languages": [
+    "is",
+    "en"
+   ]
+  }
+ },
+ "frozenUnseen": [
+  "madrid",
+  "rome",
+  "porto",
+  "reykjavik"
+ ],
+ "regression": {
+  "paris": {
+   "city": "Paris",
+   "country": "FR",
+   "latitude": 48.8534951,
+   "longitude": 2.3483915,
+   "languages": [
+    "fr",
+    "en"
+   ]
+  },
+  "lisbon": {
+   "city": "Lisbon",
+   "country": "PT",
+   "latitude": 38.7077507,
+   "longitude": -9.1365919,
+   "languages": [
+    "pt",
+    "en"
+   ]
+  },
+  "kyoto": {
+   "city": "Kyoto",
+   "country": "JP",
+   "latitude": 35.0115754,
+   "longitude": 135.7681441,
+   "languages": [
+    "ja",
+    "en"
+   ]
+  },
+  "obidos": {
+   "city": "Óbidos",
+   "country": "PT",
+   "latitude": 39.3619514,
+   "longitude": -9.157153,
+   "languages": [
+    "pt",
+    "en"
+   ]
+  }
+ },
+ "cities": {
+  "istanbul": [
+   {
+    "name": "Hagia Sophia",
+    "interest": "landmarks",
+    "aliases": [
+     "hagia sophia",
+     "ayasofya",
+     "aya sofya"
+    ]
+   },
+   {
+    "name": "Blue Mosque",
+    "interest": "landmarks",
+    "aliases": [
+     "blue mosque",
+     "sultan ahmed",
+     "sultanahmet camii",
+     "sultan ahmet camii"
+    ]
+   },
+   {
+    "name": "Topkapi Palace",
+    "interest": "landmarks",
+    "aliases": [
+     "topkapi"
+    ]
+   },
+   {
+    "name": "Basilica Cistern",
+    "interest": "landmarks",
+    "aliases": [
+     "basilica cistern",
+     "yerebatan"
+    ]
+   },
+   {
+    "name": "Galata Tower",
+    "interest": "landmarks",
+    "aliases": [
+     "galata tower",
+     "galata kulesi"
+    ]
+   },
+   {
+    "name": "Suleymaniye Mosque",
+    "interest": "landmarks",
+    "aliases": [
+     "suleymaniye"
+    ]
+   },
+   {
+    "name": "Dolmabahce Palace",
+    "interest": "landmarks",
+    "aliases": [
+     "dolmabahce"
+    ]
+   },
+   {
+    "name": "Grand Bazaar",
+    "interest": "landmarks",
+    "aliases": [
+     "grand bazaar",
+     "kapali carsi",
+     "kapalicarsi"
+    ]
+   },
+   {
+    "name": "Istanbul Archaeology Museums",
+    "interest": "museums",
+    "aliases": [
+     "archaeology museum",
+     "arkeoloji muze"
+    ]
+   },
+   {
+    "name": "Museum of Turkish and Islamic Arts",
+    "interest": "museums",
+    "aliases": [
+     "turkish and islamic arts",
+     "turk ve islam eserleri"
+    ]
+   }
+  ],
+  "bangkok": [
+   {
+    "name": "Grand Palace",
+    "interest": "landmarks",
+    "aliases": [
+     "grand palace",
+     "phra borom maha ratchawang"
+    ]
+   },
+   {
+    "name": "Wat Pho",
+    "interest": "landmarks",
+    "aliases": [
+     "wat pho",
+     "wat phra chetuphon"
+    ]
+   },
+   {
+    "name": "Wat Arun",
+    "interest": "landmarks",
+    "aliases": [
+     "wat arun"
+    ]
+   },
+   {
+    "name": "Wat Saket",
+    "interest": "landmarks",
+    "aliases": [
+     "wat saket",
+     "golden mount"
+    ]
+   },
+   {
+    "name": "Wat Traimit",
+    "interest": "landmarks",
+    "aliases": [
+     "wat traimit"
+    ]
+   },
+   {
+    "name": "Giant Swing",
+    "interest": "landmarks",
+    "aliases": [
+     "giant swing",
+     "sao ching cha"
+    ]
+   },
+   {
+    "name": "Democracy Monument",
+    "interest": "landmarks",
+    "aliases": [
+     "democracy monument"
+    ]
+   },
+   {
+    "name": "Vimanmek Mansion",
+    "interest": "landmarks",
+    "aliases": [
+     "vimanmek"
+    ]
+   },
+   {
+    "name": "National Museum Bangkok",
+    "interest": "museums",
+    "aliases": [
+     "national museum"
+    ]
+   },
+   {
+    "name": "Jim Thompson House",
+    "interest": "museums",
+    "aliases": [
+     "jim thompson"
+    ]
+   }
+  ],
+  "mexico-city": [
+   {
+    "name": "Zocalo",
+    "interest": "landmarks",
+    "aliases": [
+     "zocalo",
+     "plaza de la constitucion"
+    ]
+   },
+   {
+    "name": "Metropolitan Cathedral",
+    "interest": "landmarks",
+    "aliases": [
+     "catedral metropolitana",
+     "metropolitan cathedral"
+    ]
+   },
+   {
+    "name": "National Palace",
+    "interest": "landmarks",
+    "aliases": [
+     "palacio nacional",
+     "national palace"
+    ]
+   },
+   {
+    "name": "Templo Mayor",
+    "interest": "landmarks",
+    "aliases": [
+     "templo mayor"
+    ]
+   },
+   {
+    "name": "Palacio de Bellas Artes",
+    "interest": "landmarks",
+    "aliases": [
+     "bellas artes"
+    ]
+   },
+   {
+    "name": "Angel of Independence",
+    "interest": "landmarks",
+    "aliases": [
+     "angel de la independencia",
+     "angel of independence"
+    ]
+   },
+   {
+    "name": "Chapultepec Castle",
+    "interest": "landmarks",
+    "aliases": [
+     "castillo de chapultepec",
+     "chapultepec castle"
+    ]
+   },
+   {
+    "name": "Monument to the Revolution",
+    "interest": "landmarks",
+    "aliases": [
+     "monumento a la revolucion"
+    ]
+   },
+   {
+    "name": "National Museum of Anthropology",
+    "interest": "museums",
+    "aliases": [
+     "antropologia",
+     "anthropology"
+    ]
+   },
+   {
+    "name": "Museo Nacional de Arte",
+    "interest": "museums",
+    "aliases": [
+     "museo nacional de arte",
+     "munal"
+    ]
+   }
+  ],
+  "marrakesh": [
+   {
+    "name": "Jemaa el-Fnaa",
+    "interest": "landmarks",
+    "aliases": [
+     "jemaa el fnaa",
+     "djemaa el fna",
+     "jemaa el fna",
+     "jamaa el fna"
+    ]
+   },
+   {
+    "name": "Koutoubia Mosque",
+    "interest": "landmarks",
+    "aliases": [
+     "koutoubia"
+    ]
+   },
+   {
+    "name": "Bahia Palace",
+    "interest": "landmarks",
+    "aliases": [
+     "bahia palace",
+     "palais de la bahia"
+    ]
+   },
+   {
+    "name": "El Badi Palace",
+    "interest": "landmarks",
+    "aliases": [
+     "badi palace",
+     "el badi"
+    ]
+   },
+   {
+    "name": "Saadian Tombs",
+    "interest": "landmarks",
+    "aliases": [
+     "saadian tombs",
+     "tombeaux saadiens"
+    ]
+   },
+   {
+    "name": "Majorelle Garden",
+    "interest": "landmarks",
+    "aliases": [
+     "majorelle"
+    ]
+   },
+   {
+    "name": "Ben Youssef Madrasa",
+    "interest": "landmarks",
+    "aliases": [
+     "ben youssef"
+    ]
+   },
+   {
+    "name": "Menara Gardens",
+    "interest": "landmarks",
+    "aliases": [
+     "menara"
+    ]
+   },
+   {
+    "name": "Marrakech Museum",
+    "interest": "museums",
+    "aliases": [
+     "marrakech museum",
+     "musee de marrakech"
+    ]
+   },
+   {
+    "name": "Yves Saint Laurent Museum",
+    "interest": "museums",
+    "aliases": [
+     "yves saint laurent"
+    ]
+   }
+  ],
+  "prague": [
+   {
+    "name": "Charles Bridge",
+    "interest": "landmarks",
+    "aliases": [
+     "charles bridge",
+     "karluv most"
+    ]
+   },
+   {
+    "name": "Prague Castle",
+    "interest": "landmarks",
+    "aliases": [
+     "prague castle",
+     "prazsky hrad"
+    ]
+   },
+   {
+    "name": "Old Town Square",
+    "interest": "landmarks",
+    "aliases": [
+     "old town square",
+     "staromestske namesti"
+    ]
+   },
+   {
+    "name": "Prague Astronomical Clock",
+    "interest": "landmarks",
+    "aliases": [
+     "astronomical clock",
+     "orloj"
+    ]
+   },
+   {
+    "name": "St. Vitus Cathedral",
+    "interest": "landmarks",
+    "aliases": [
+     "st vitus",
+     "svateho vita"
+    ]
+   },
+   {
+    "name": "Wenceslas Square",
+    "interest": "landmarks",
+    "aliases": [
+     "wenceslas square",
+     "vaclavske namesti"
+    ]
+   },
+   {
+    "name": "Petrin Lookout Tower",
+    "interest": "landmarks",
+    "aliases": [
+     "petrin"
+    ]
+   },
+   {
+    "name": "Vysehrad",
+    "interest": "landmarks",
+    "aliases": [
+     "vysehrad"
+    ]
+   },
+   {
+    "name": "National Museum",
+    "interest": "museums",
+    "aliases": [
+     "national museum",
+     "narodni muzeum"
+    ]
+   },
+   {
+    "name": "Jewish Museum in Prague",
+    "interest": "museums",
+    "aliases": [
+     "jewish museum",
+     "zidovske muzeum"
+    ]
+   }
+  ],
+  "seoul": [
+   {
+    "name": "Gyeongbokgung",
+    "interest": "landmarks",
+    "aliases": [
+     "gyeongbokgung"
+    ]
+   },
+   {
+    "name": "Changdeokgung",
+    "interest": "landmarks",
+    "aliases": [
+     "changdeokgung"
+    ]
+   },
+   {
+    "name": "N Seoul Tower",
+    "interest": "landmarks",
+    "aliases": [
+     "n seoul tower",
+     "namsan tower",
+     "seoul tower"
+    ]
+   },
+   {
+    "name": "Jogyesa",
+    "interest": "landmarks",
+    "aliases": [
+     "jogyesa"
+    ]
+   },
+   {
+    "name": "Deoksugung",
+    "interest": "landmarks",
+    "aliases": [
+     "deoksugung"
+    ]
+   },
+   {
+    "name": "Bukchon Hanok Village",
+    "interest": "landmarks",
+    "aliases": [
+     "bukchon"
+    ]
+   },
+   {
+    "name": "Jongmyo Shrine",
+    "interest": "landmarks",
+    "aliases": [
+     "jongmyo"
+    ]
+   },
+   {
+    "name": "Namdaemun",
+    "interest": "landmarks",
+    "aliases": [
+     "namdaemun",
+     "sungnyemun"
+    ]
+   },
+   {
+    "name": "National Museum of Korea",
+    "interest": "museums",
+    "aliases": [
+     "national museum of korea"
+    ]
+   },
+   {
+    "name": "National Palace Museum of Korea",
+    "interest": "museums",
+    "aliases": [
+     "national palace museum"
+    ]
+   }
+  ]
+ }
+}

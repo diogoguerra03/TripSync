@@ -114,6 +114,22 @@ describe('activities API', () => {
     await expect(listActivities('t1')).rejects.toMatchObject({ kind: 'invalid_response' });
   });
 
+  it('reads a saved Wikidata location (a QID as its id) like any other, and refuses an unknown source', async () => {
+    const wikidata = {
+      ...place,
+      source: 'WIKIDATA' as const,
+      placeId: 'Q243',
+      attribution: 'Wikidata (CC0 1.0)',
+    };
+    fetchMock.mockResolvedValue(json(200, { items: [{ ...activity, place: wikidata }] }));
+    const [item] = await listActivities('t1');
+    expect(item.place).toStrictEqual(wikidata);
+    fetchMock.mockResolvedValue(
+      json(200, { items: [{ ...activity, place: { ...place, source: 'OTHER' } }] }),
+    );
+    await expect(listActivities('t1')).rejects.toMatchObject({ kind: 'invalid_response' });
+  });
+
   it('gives a write answer without a place property the same null', async () => {
     fetchMock.mockResolvedValue(json(200, { ...activity, place: undefined }));
     await expect(updateActivity('t1', 'a1', { version: 3 }, 'user-1')).resolves.toStrictEqual(

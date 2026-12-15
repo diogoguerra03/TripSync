@@ -1,4 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ComponentRef } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -48,6 +55,8 @@ type ActivityCardProps = {
   /** Manual order; absent where there is nowhere to go, and for timed activities. */
   onMoveUp?: () => void;
   onMoveDown?: () => void;
+  /** The grip that drags the card to another place of its list (see `ReorderableList`). */
+  dragHandle?: ReactNode;
   /** The day picker, when this card shows it: the days that can be chosen. */
   picker: { min: IsoParts; max: IsoParts } | null;
   onPickDate: (activity: ActivityDto, date: string) => void;
@@ -99,6 +108,7 @@ export function ActivityCard({
   onUnschedule,
   onMoveUp,
   onMoveDown,
+  dragHandle = null,
   picker,
   onPickDate,
   onCancelPick,
@@ -293,6 +303,7 @@ export function ActivityCard({
       style={[styles.card, cancelled && styles.settled, selected && styles.chosen]}
     >
       <View style={styles.row}>
+        {dragHandle}
         {cancelled ? (
           // Nothing to tick off: it is restored from the menu.
           <View style={styles.box} aria-hidden importantForAccessibility="no-hide-descendants">

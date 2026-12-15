@@ -65,6 +65,15 @@ function TripPages() {
           contentStyle: { backgroundColor: 'transparent' },
         }}
       />
+      {/* Suggested activities for some days, reviewed before anything is added. */}
+      <Stack.Screen
+        name="activities/suggest"
+        options={{
+          presentation: 'transparentModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
       <Stack.Screen
         name="activities/[activityId]"
         options={{

@@ -35,8 +35,8 @@ class ActivityOrderRequestTest {
     @Test
     void readsADayOrTheBacklogAndKeepsTheOrderIgnoringOtherProperties() {
         assertThat(parse("{\"date\":\"2027-05-02\",\"activityIds\":[\"" + B + "\",\"" + A + "\"],\"position\":9}"))
-                .isEqualTo(new ActivityOrderRequest(LocalDate.of(2027, 5, 2), List.of(B, A)));
-        assertThat(parse("{\"date\":null,\"activityIds\":[]}")).isEqualTo(new ActivityOrderRequest(null, List.of()));
+                .isEqualTo(new ActivityOrderRequest(LocalDate.of(2027, 5, 2), List.of(B, A), null));
+        assertThat(parse("{\"date\":null,\"activityIds\":[]}")).isEqualTo(new ActivityOrderRequest(null, List.of(), null));
     }
 
     @ParameterizedTest
@@ -51,12 +51,22 @@ class ActivityOrderRequestTest {
             "{\"date\":null,\"activityIds\":[null]}|activityIds|must contain only activity ids",
             "{\"date\":null,\"activityIds\":[1]}|activityIds|must contain only activity ids",
             "{\"date\":null,\"activityIds\":[\"3-3-3-3-3\"]}|activityIds|must contain only activity ids",
+            "{\"date\":null,\"activityIds\":[],\"expectedActivityIds\":\"x\"}|expectedActivityIds|must be an array",
+            "{\"date\":null,\"activityIds\":[],\"expectedActivityIds\":[7]}|expectedActivityIds|must contain only activity ids",
             "{\"date\":null,\"activityIds\":[\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\","
                     + "\"AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA\"]}|activityIds|must not repeat an id",
     })
     void namesTheFieldThatIsWrong(String body, String field, String message) {
         assertThat(refused(body).getBody().getProperties().get("errors"))
                 .isEqualTo(List.of(Map.of("field", field, "message", message)));
+    }
+
+    @Test
+    void theOrderTheCallerWasLookingAtIsOptionalAndKeptInOrder() {
+        assertThat(parse("{\"date\":null,\"activityIds\":[\"" + B + "\",\"" + A + "\"],\"expectedActivityIds\":[\"" + A
+                + "\",\"" + B + "\"]}").expectedActivityIds()).containsExactly(A, B);
+        assertThat(parse("{\"date\":null,\"activityIds\":[],\"expectedActivityIds\":null}").expectedActivityIds())
+                .isNull();
     }
 
     @Test

@@ -30,6 +30,7 @@ public final class GeoapifyCandidates {
     public static final int MAX_MATCHES = 5;
     private static final int MAX_NAME = Place.MAX_LOCATION_NAME;
     private static final int MAX_CATEGORIES = 40;
+    private static final Pattern QID = Pattern.compile("Q[1-9][0-9]{0,15}");
     private static final Pattern CATEGORY = Pattern.compile("[a-z0-9_]+(\\.[a-z0-9_]+){0,6}");
 
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -108,7 +109,30 @@ public final class GeoapifyCandidates {
             return null;
         }
         return new FoundPlace(name, latitude, longitude, GeoapifyResults.exact(properties.get("place_id"),
-                Place.MAX_PLACE_ID), attribution, categories(properties.get("categories")));
+                Place.MAX_PLACE_ID), attribution, categories(properties.get("categories")),
+                wikipedia(properties.get("wiki_and_media")), hasText(properties.get("website")),
+                properties.get("heritage") != null && properties.get("heritage").isObject()
+                        && properties.get("heritage").size() > 0)
+                .withWikidataId(wikidataId(properties.get("wiki_and_media")));
+    }
+
+    /**
+     * The QID of the place's Wikidata item when the answer says one in the strict form {@code Q} and digits (nothing
+     * else is read from it). Kept in memory for the exact duplicate check against Wikidata places; never stored.
+     */
+    private static String wikidataId(JsonNode media) {
+        JsonNode value = media != null && media.isObject() ? media.get("wikidata") : null;
+        String text = value != null && value.isString() ? value.asString().strip() : null;
+        return text != null && QID.matcher(text).matches() ? text : null;
+    }
+
+    /** Whether the place links to Wikipedia or Wikidata. The text is not read beyond being a non-blank string. */
+    private static boolean wikipedia(JsonNode media) {
+        return media != null && media.isObject() && (hasText(media.get("wikipedia")) || hasText(media.get("wikidata")));
+    }
+
+    private static boolean hasText(JsonNode node) {
+        return node != null && node.isString() && !node.asString().isBlank();
     }
 
     private static List<String> categories(JsonNode categories) {

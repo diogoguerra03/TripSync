@@ -885,6 +885,7 @@ describe('optimize day', () => {
     expect(reorderMock.mock.calls[0][1]).toEqual({
       date: DAY,
       activityIds: ['square', 'tower', 'done', 'monastery'],
+      expectedActivityIds: ['tower', 'square', 'done', 'monastery'],
     });
     expect(applyMock).not.toHaveBeenCalled();
   });

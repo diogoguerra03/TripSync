@@ -23,6 +23,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -49,6 +50,7 @@ final class GeminiAiProvider implements AiProvider {
     private final int maxRequestBytes;
     private final int maxResponseBytes;
     private final int maxOutputTokens;
+    private final Consumer<byte[]> answers;
 
     GeminiAiProvider(AiProperties properties) {
         this(properties, ENDPOINT);
@@ -56,6 +58,12 @@ final class GeminiAiProvider implements AiProvider {
 
     /** Test seam: only tests pass another endpoint; there is no setting for it. */
     GeminiAiProvider(AiProperties properties, URI endpoint) {
+        this(properties, endpoint, body -> { });
+    }
+
+    /** Test seam: also hands a successful answer's body to the offline evaluation. Production never does. */
+    GeminiAiProvider(AiProperties properties, URI endpoint, Consumer<byte[]> answers) {
+        this.answers = answers;
         this.endpoint = endpoint;
         this.apiKey = properties.apiKey();
         this.model = properties.model();
@@ -147,6 +155,20 @@ final class GeminiAiProvider implements AiProvider {
         HttpResponse<byte[]> response = await(call);
         int status = response.statusCode();
         boolean oversized = response.body().length > maxResponseBytes;
+        byte[] readable = oversized || !isJson(response) ? null : response.body();
+        try {
+            return read(response, status, oversized, schema);
+        } catch (AiProviderException e) {
+            String header = response.headers().firstValue("x-request-id")
+                    .or(() -> response.headers().firstValue("x-goog-request-id")).orElse(null);
+            AiDiagnostics known = GeminiResponses.diagnostics(status, readable, header);
+            // An identifier that echoes the key is not one.
+            throw e.with(known.requestId() != null && known.requestId().contains(apiKey)
+                    ? new AiDiagnostics(status, known.interactionStatus(), known.errorCode(), null) : known);
+        }
+    }
+
+    private AiResult read(HttpResponse<byte[]> response, int status, boolean oversized, AiSchema.Obj schema) {
         if (status != 200) {
             throw GeminiResponses.failure(status, oversized || !isJson(response) ? null : response.body(),
                     response.headers().firstValue("Retry-After").orElse(null));
@@ -157,6 +179,7 @@ final class GeminiAiProvider implements AiProvider {
         if (!isJson(response)) {
             throw new AiProviderException(AiProviderException.Category.MALFORMED);
         }
+        answers.accept(response.body());
         return GeminiResponses.result(response.body(), schema);
     }
 

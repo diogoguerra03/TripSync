@@ -5,5 +5,19 @@ const prettier = require('eslint-config-prettier/flat');
 module.exports = defineConfig([
   expoConfig,
   prettier,
+  {
+    // The Jest setup files run inside Jest, which provides these globals.
+    files: ['jest.setup.js', 'jest.afterEnv.js'],
+    languageOptions: {
+      globals: {
+        jest: 'readonly',
+        beforeEach: 'readonly',
+        afterEach: 'readonly',
+        beforeAll: 'readonly',
+        afterAll: 'readonly',
+        expect: 'readonly',
+      },
+    },
+  },
   { ignores: ['dist/*', '.expo/*', 'public/maplibre-gl/*'] },
 ]);
