@@ -45,6 +45,8 @@ type ButtonProps = {
    * is as easy to hit and the rows around it are not any tighter.
    */
   size?: 'default' | 'compact';
+  /** `compact` only: the drawn shape fills the width it is given, so that two buttons side by side are one size. */
+  fill?: boolean;
   /** A small glyph before the label, in the label's colour. Left out by default. */
   icon?: ComponentProps<typeof Icon>['name'];
 };
@@ -62,6 +64,7 @@ export function Button({
   accessibilityHint,
   accessibilityLabel,
   size = 'default',
+  fill = false,
   icon,
 }: ButtonProps) {
   const primary = variant === 'primary';
@@ -108,6 +111,7 @@ export function Button({
             style={[
               styles.base,
               compact && styles.compact,
+              compact && fill && styles.compactFill,
               primary ? styles.primary : ghost ? styles.ghost : styles.secondary,
               danger && styles.danger,
               pressed &&
@@ -163,6 +167,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   compact: { alignSelf: 'center', minHeight: 32, paddingHorizontal: spacing.md },
+  compactFill: { alignSelf: 'stretch' },
   spinner: { marginRight: spacing.sm },
   icon: { marginRight: spacing.sm },
   // With a glyph beside it a long label may wrap rather than push the button wider than its room.

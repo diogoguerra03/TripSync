@@ -68,20 +68,40 @@ function paint(element: HTMLElement, place: MapPlace, selectedId: string | null)
   const shared = place.entries.length > 1;
   const completed = place.entries.every((e) => e.completed);
   const elsewhere = place.entries.every((e) => e.when !== 'day');
-  element.textContent = selected
+  // The button is the 44 px touch target and draws nothing; the disc inside it is what is seen (34 px,
+  // 44 px when selected), so that the target is as large as the rest of the app's without a bigger marker.
+  let disc = element.querySelector<HTMLElement>(':scope > span[data-disc]');
+  if (!disc) {
+    disc = document.createElement('span');
+    disc.dataset.disc = '';
+    element.replaceChildren(disc);
+  }
+  disc.textContent = selected
     ? String(selected.number)
     : shared
       ? `×${place.entries.length}`
       : String(place.entries[0].number);
   element.setAttribute('aria-label', markerName(place));
   element.setAttribute('aria-pressed', String(Boolean(selected)));
+  const frame = element.style;
+  frame.width = '44px';
+  frame.height = '44px';
+  frame.padding = '0';
+  frame.border = '0';
+  frame.background = 'transparent';
+  frame.cursor = 'pointer';
+  frame.zIndex = selected ? '2' : completed ? '0' : '1';
   const size = selected ? '44px' : '34px';
-  const style = element.style;
+  const style = disc.style;
+  style.display = 'flex';
+  style.alignItems = 'center';
+  style.justifyContent = 'center';
+  style.boxSizing = 'border-box';
   style.width = size;
   style.height = size;
-  style.padding = '0';
+  // Centred in the 44 px target: 5 px each side for the 34 px disc, none for the 44 px one.
+  style.margin = selected ? '0' : '5px';
   style.borderRadius = shared ? '10px' : '50%';
-  style.cursor = 'pointer';
   style.fontWeight = '700';
   style.fontSize = selected ? '16px' : '14px';
   style.borderStyle = elsewhere && !selected ? 'dashed' : 'solid';
@@ -98,7 +118,6 @@ function paint(element: HTMLElement, place: MapPlace, selectedId: string | null)
       ? colors.borderStrong
       : colors.surface;
   style.boxShadow = '0 1px 4px rgba(16, 34, 43, 0.4)';
-  style.zIndex = selected ? '2' : completed ? '0' : '1';
 }
 
 export function MapLibreCanvas(props: MapCanvasProps) {

@@ -898,8 +898,9 @@ describe('when the itinerary changes', () => {
     });
     await open();
     await show();
-    await press('Actions for Beta');
-    await fireEvent.press(screen.getByLabelText('Move Beta down'));
+    await fireEvent(screen.getByLabelText('Reorder Beta'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
     await advance(1000);
 
     expect(text(STALE)).not.toBeNull();

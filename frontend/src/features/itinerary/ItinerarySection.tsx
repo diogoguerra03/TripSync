@@ -313,9 +313,6 @@ export function ItinerarySection({
     setReveal(entry.activityId);
   }
 
-  // A glyph beside each label only where each button is wide enough to keep its words on one line.
-  const [actionsWidth, setActionsWidth] = useState(0);
-  const actionIcons = actionsWidth >= 384;
   /** The order being saved, to mark the card that was moved. */
   const [moved, setMoved] = useState<{ user: string | null; id: string } | null>(null);
   const ordering = writes.busy.has('order');
@@ -695,7 +692,9 @@ export function ItinerarySection({
         setPicking({ id: a.id, version: a.version, day: selected });
       }}
       onUnschedule={(a) => void unschedule(a)}
-      {...steps(activity)}
+      // The drag handle is the way to order (pointer, keyboard and screen reader, see `ReorderableList`): the menu
+      // offers Move up and Move down only for a movable activity shown without one.
+      {...(handle ? null : steps(activity))}
       picker={
         picking?.id === activity.id && firstDay && lastDay ? { min: firstDay, max: lastDay } : null
       }
@@ -945,18 +944,16 @@ export function ItinerarySection({
                     crossesYears ? ` ${selected.slice(0, 4)}` : ''
                   }`,
                   activeOf(day),
-                  <View
-                    style={styles.dayActions}
-                    onLayout={(e) => setActionsWidth(e.nativeEvent.layout.width)}
-                  >
-                    {/* Two actions of one size; the outlined one is the quieter, the day's primary stays one. */}
+                  <View style={styles.dayActions}>
+                    {/* Two compact actions of one size (a 32 px shape in a 44 px target); the outlined one is the quieter, the day's primary stays one. */}
                     <View style={styles.dayAction}>
                       <Button
                         label="Suggest activities"
                         accessibilityLabel="Suggest activities"
                         accessibilityHint="Opens choices for days, pace and interests. Nothing is added until you confirm."
                         variant="secondary"
-                        icon={actionIcons ? 'compass-outline' : undefined}
+                        size="compact"
+                        fill
                         onPress={() => router.push(suggestActivitiesHref(tripId, selected, view))}
                         disabled={disabled || ordering}
                       />
@@ -965,7 +962,8 @@ export function ItinerarySection({
                       <Button
                         label="Add activity"
                         accessibilityLabel="Add activity to this day"
-                        icon={actionIcons ? 'add' : undefined}
+                        size="compact"
+                        fill
                         onPress={() => add(selected)}
                         disabled={disabled || ordering}
                       />
@@ -1078,7 +1076,7 @@ export function ItinerarySection({
 
       {/* Names and pins that came from a place search must be credited where they are shown. */}
       {pinned.length > 0 ? (
-        <PlaceAttribution label="Location data:" credits={savedCredits(pinned)} />
+        <PlaceAttribution touch label="Location data:" credits={savedCredits(pinned)} />
       ) : null}
     </>,
   );
@@ -1142,18 +1140,10 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   list: { gap: spacing.sm },
-  // Suggest and Add: two actions of one size. Beside the day's title when there is room; below it
-  // they share the width equally, and where two do not fit in a row each takes a row of its own.
-  dayActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'stretch',
-    gap: spacing.sm,
-    flexGrow: 1,
-    flexBasis: 300,
-    maxWidth: 400,
-  },
-  dayAction: { flexGrow: 1, flexBasis: 150, minWidth: 0 },
+  // Suggest and Add: two compact actions of one size, side by side wherever they fit (never stretched
+  // across a wide screen), and one under the other, each across the width, only where they cannot.
+  dayActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  dayAction: { flexGrow: 1, flexBasis: 138, maxWidth: 156, minWidth: 0 },
   // The heading of the activities that can be reordered, with what reorders them.
   groupHead: {
     flexDirection: 'row',

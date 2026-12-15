@@ -879,8 +879,10 @@ describe('optimize day', () => {
       reorderServer(input.activityIds);
     });
     await open();
-    await press(/^(Actions|More options) for Tower|^Tower: actions|Actions for Tower/);
-    await fireEvent.press(screen.getByLabelText(/Move .*down|Move down/));
+    // The drag handle's own "move down" (what a screen reader offers); the menu no longer has one.
+    await fireEvent(screen.getByLabelText('Reorder Tower'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
     await advance(100);
     expect(reorderMock.mock.calls[0][1]).toEqual({
       date: DAY,

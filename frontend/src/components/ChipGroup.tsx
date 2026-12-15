@@ -41,6 +41,11 @@ type ChipGroupProps<T extends string> = {
   fill?: boolean;
   /** `choice` only: unselected pills in a neutral outline; the selected one keeps its fill. */
   quiet?: boolean;
+  /**
+   * `segmented` only: lighter pills (a 32 px shape each, no track) for a control that sits among
+   * actions. The pressable around each is still 44 px high: only what is drawn is smaller.
+   */
+  dense?: boolean;
 };
 
 /** How much of the next tab is left in sight beyond the selected one. */
@@ -62,9 +67,12 @@ export function ChipGroup<T extends string>({
   scroll = false,
   fill = false,
   quiet = false,
+  dense = false,
 }: ChipGroupProps<T>) {
   const tabs = kind === 'tabs';
   const segmented = kind === 'segmented';
+  const lean = segmented && dense;
+  const choice: boolean = kind === 'choice';
   const roving = useRovingFocus({
     values: options.map((option) => option.value),
     selected: value,
@@ -103,12 +111,46 @@ export function ChipGroup<T extends string>({
       aria-label={label}
       accessibilityLabel={label}
       style={[
-        tabs ? styles.tabs : segmented ? styles.segments : styles.group,
+        tabs
+          ? styles.tabs
+          : lean
+            ? styles.leanSegments
+            : segmented
+              ? styles.segments
+              : styles.group,
         scroll && styles.scrolling,
       ]}
     >
       {options.map((option) => {
         const selected = option.value === value;
+        const content = (
+          <>
+            {option.icon ? (
+              <Icon
+                name={option.icon}
+                size={16}
+                color={selected && choice ? colors.onPrimary : colors.primary}
+              />
+            ) : null}
+            <Text
+              variant="label"
+              style={(choice || fill) && styles.chipText}
+              color={
+                !choice
+                  ? selected
+                    ? 'primary'
+                    : 'muted'
+                  : selected
+                    ? 'onPrimary'
+                    : quiet
+                      ? 'text'
+                      : 'primary'
+              }
+            >
+              {option.label}
+            </Text>
+          </>
+        );
         return (
           <Pressable
             key={option.value}
@@ -137,8 +179,15 @@ export function ChipGroup<T extends string>({
                 : undefined
             }
             style={[
-              tabs ? styles.tab : segmented ? styles.segment : styles.chip,
+              tabs
+                ? styles.tab
+                : lean
+                  ? styles.leanTarget
+                  : segmented
+                    ? styles.segment
+                    : styles.chip,
               selected &&
+                !lean &&
                 (tabs ? styles.tabSelected : segmented ? styles.segmentSelected : styles.selected),
               quiet && kind === 'choice' && !selected && styles.quietChip,
               disabled && styles.disabled,
@@ -146,30 +195,11 @@ export function ChipGroup<T extends string>({
               fill && styles.filling,
             ]}
           >
-            {option.icon ? (
-              <Icon
-                name={option.icon}
-                size={16}
-                color={selected && kind === 'choice' ? colors.onPrimary : colors.primary}
-              />
-            ) : null}
-            <Text
-              variant="label"
-              style={(kind === 'choice' || fill) && styles.chipText}
-              color={
-                kind !== 'choice'
-                  ? selected
-                    ? 'primary'
-                    : 'muted'
-                  : selected
-                    ? 'onPrimary'
-                    : quiet
-                      ? 'text'
-                      : 'primary'
-              }
-            >
-              {option.label}
-            </Text>
+            {lean ? (
+              <View style={[styles.leanShape, selected && styles.leanSelected]}>{content}</View>
+            ) : (
+              content
+            )}
           </Pressable>
         );
       })}
@@ -260,6 +290,26 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     cursor: 'pointer',
   },
+  // Dense: the pressable is the 44 px target, the shape inside is what is seen.
+  leanSegments: { flexDirection: 'row', gap: spacing.xs },
+  leanTarget: {
+    minHeight: MIN_TOUCH,
+    minWidth: MIN_TOUCH,
+    justifyContent: 'center',
+    cursor: 'pointer',
+  },
+  leanShape: {
+    minHeight: 32,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  leanSelected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
   // An outline as well as the white fill: the fill alone barely differs from the track.
   segmentSelected: { backgroundColor: colors.surface, borderColor: colors.primary },
   disabled: { opacity: DISABLED_OPACITY, cursor: 'auto' },

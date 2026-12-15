@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
 import { createRef, useState, type ComponentRef } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { Button } from './Button';
 import { ChipGroup } from './ChipGroup';
@@ -320,6 +320,26 @@ describe('ChipGroup', () => {
     expect(screen.getByRole('radio', { name: 'First', checked: true })).toBeTruthy();
     await fireEvent.press(screen.getByRole('radio', { name: 'First' }));
     expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Second', checked: false }));
+    expect(onChange).toHaveBeenCalledWith('b');
+  });
+
+  it('draws a dense segmented switch with the same radios, a 44 px target around a 32 px shape', async () => {
+    const onChange = jest.fn();
+    await render(
+      <ChipGroup
+        label="Show"
+        kind="segmented"
+        dense
+        options={options}
+        value="a"
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: 'First', checked: true })).toBeTruthy();
+    const target = StyleSheet.flatten(screen.getByRole('radio', { name: 'Second' }).props.style);
+    expect(target.minHeight).toBe(44);
+    expect(target.minWidth).toBe(44);
     await fireEvent.press(screen.getByRole('radio', { name: 'Second', checked: false }));
     expect(onChange).toHaveBeenCalledWith('b');
   });

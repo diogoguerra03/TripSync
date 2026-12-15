@@ -51,6 +51,7 @@ export function RouteBar({ routes, disabled }: { routes: DayRoutes; disabled: bo
           <ChipGroup
             label="Default travel mode"
             kind="segmented"
+            dense
             value={state.mode}
             onChange={routes.setMode}
             disabled={disabled}
@@ -65,7 +66,8 @@ export function RouteBar({ routes, disabled }: { routes: DayRoutes; disabled: bo
           <Button
             ref={main}
             label={busy ? 'Calculating…' : state.shown ? 'Update routes' : 'Show routes'}
-            variant="secondary"
+            variant="ghost"
+            size="compact"
             loading={busy}
             disabled={disabled}
             inactive={state.shown && (!needsUpdate || wait > 0)}
@@ -76,6 +78,7 @@ export function RouteBar({ routes, disabled }: { routes: DayRoutes; disabled: bo
               label="Hide"
               accessibilityLabel="Hide routes"
               variant="ghost"
+              size="compact"
               onPress={() => {
                 // This button goes with the routes: the focus moves to the one that stays.
                 toMain();
@@ -97,6 +100,7 @@ export function RouteBar({ routes, disabled }: { routes: DayRoutes; disabled: bo
           <Button
             label="Reset leg modes"
             variant="ghost"
+            size="compact"
             disabled={disabled}
             onPress={() => {
               toMain();
@@ -124,19 +128,21 @@ export function RouteCredits({ routes }: { routes: DayRoutes }) {
       <Text variant="caption" color="muted">
         Estimates, without live traffic.
       </Text>
-      <PlaceAttribution label="Routes:" credits={state.result.response.attribution} />
+      <PlaceAttribution touch label="Routes:" credits={state.result.response.attribution} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: { gap: spacing.xs },
+  // Lighter than the day's two actions above it: pills and text, no filled or outlined buttons. The
+  // 44 px targets of its rows touch rather than being spaced apart, and take back the gap above (the shapes keep 12 px between them).
+  bar: { gap: 0, marginTop: -spacing.sm },
   controls: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    columnGap: spacing.sm,
-    rowGap: spacing.sm,
+    columnGap: spacing.xs,
+    rowGap: 0,
   },
   mode: { alignItems: 'flex-start' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

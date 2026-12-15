@@ -111,7 +111,7 @@ function RouteNote({ routes, dayShown }: { routes: DayRoutes; dayShown: boolean 
       {drawn ? (
         <>
           <Legend modes={ROUTE_MODES.filter((mode) => lines.some((l) => l.mode === mode))} />
-          <PlaceAttribution label="Routes:" credits={state.result.response.attribution} />
+          <PlaceAttribution touch label="Routes:" credits={state.result.response.attribution} />
         </>
       ) : null}
     </View>

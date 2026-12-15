@@ -1596,6 +1596,15 @@ describe('manual order and scheduling', () => {
   const untimed = () => titlesIn('Activities without a time');
   /** Opens the card's menu and picks the option spoken as `name`. */
   const choose = async (title: string, name: string) => {
+    // Ordering is the drag handle's (a screen reader's "move up" / "move down"), no longer the menu's.
+    const order = /^Move (.+) (up|down)$/.exec(name);
+    // (A day outside the trip's dates has no handles: its cards keep Move up / Move down in the menu.)
+    if (order && screen.queryByLabelText(`Reorder ${title}`)) {
+      await fireEvent(screen.getByLabelText(`Reorder ${title}`), 'accessibilityAction', {
+        nativeEvent: { actionName: order[2] === 'up' ? 'decrement' : 'increment' },
+      });
+      return;
+    }
     await press(`Actions for ${title}`);
     await fireEvent.press(screen.getByLabelText(name));
     await menuGone();
@@ -1618,19 +1627,18 @@ describe('manual order and scheduling', () => {
       'Edit Old town walk',
       'Move Old town walk to another day',
       'Unschedule Old town walk',
-      'Move Old town walk down',
       'Delete Old town walk',
     ]);
-    // The cancelled Park keeps the last place, so the Museum can only go up, and the Park nowhere.
-    const museumMenu = await menuOf('Museum');
-    expect(museumMenu).toContain('Move Museum up');
-    expect(museumMenu).not.toContain('Move Museum down');
+    // Ordering is the drag handle's (pointer, keyboard, screen reader), not the menu's: planned, untimed ones only.
+    for (const title of ['Old town walk', 'Museum', 'Surf lesson']) {
+      expect((await menuOf(title)).filter((n) => / (up|down)$/.test(n))).toEqual([]);
+    }
+    expect(screen.getByLabelText('Reorder Museum')).toBeTruthy();
     expect((await menuOf('Park')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
     expect((await menuOf('Breakfast')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
     expect(await menuOf('Surf lesson')).toEqual([
       'Edit Surf lesson',
       'Schedule Surf lesson',
-      'Move Surf lesson down',
       'Delete Surf lesson',
     ]);
     // Alone in its (outside) day: nowhere to go.
@@ -1655,7 +1663,8 @@ describe('manual order and scheduling', () => {
       },
       'user-1',
     );
-    expect(untimed()).toEqual(['Old town walk', 'Museum', 'Park']);
+    // The handle drops the card where it was put at once; the server is asked, and agrees or puts it back.
+    expect(untimed()).toEqual(['Museum', 'Old town walk', 'Park']);
     // The read that follows never answers: what moves the cards is the accepted order itself.
     const read = listMock.getMockImplementation()!;
     listMock.mockImplementation(() => new Promise(() => {}));
@@ -1688,6 +1697,9 @@ describe('manual order and scheduling', () => {
       activity('later', 'Later', { date: '2099-04-03' }),
     ];
     await open();
+    // No handles here, so the menu keeps its Move up / Move down.
+    expect(screen.queryByLabelText('Reorder Second')).toBeNull();
+    expect(await menuOf('Second')).toContain('Move Second up');
     await choose('Second', 'Move Second up');
     expect(reorderMock.mock.calls[0][1]).toEqual({
       date: '2099-04-02',
@@ -1701,10 +1713,15 @@ describe('manual order and scheduling', () => {
     const answer = deferred<void>();
     reorderMock.mockReturnValue(answer.promise);
     await open();
-    await press('Actions for Museum');
-    const up = screen.getByLabelText('Move Museum up') as ReturnType<typeof button>;
-    await pressAtOnce(up, up);
-    await menuGone();
+    // Two "move up" in one go (a screen reader's action twice): one order is sent.
+    await act(async () => {
+      const nudge = () =>
+        fireEvent(screen.getByLabelText('Reorder Museum'), 'accessibilityAction', {
+          nativeEvent: { actionName: 'decrement' },
+        });
+      nudge();
+      nudge();
+    });
     expect(reorderMock).toHaveBeenCalledTimes(1);
     expect(await screen.findByLabelText('Saving Museum')).toBeTruthy();
     expect(await menuOf('Surf lesson')).toEqual(['Edit Surf lesson', 'Delete Surf lesson']);
@@ -1713,7 +1730,7 @@ describe('manual order and scheduling', () => {
     expect(updateMock).toHaveBeenCalledTimes(1);
     await act(async () => answer.resolve());
     await waitFor(() => expect(screen.queryByLabelText('Saving Museum')).toBeNull());
-    expect(await menuOf('Surf lesson')).toContain('Move Surf lesson down');
+    expect((await menuOf('Surf lesson')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
   });
 
   it('on itinerary_changed reloads, explains and does not send again', async () => {
@@ -1880,11 +1897,17 @@ describe('manual order and scheduling', () => {
     expect(names).toContain('Move Museum to another day');
     await act(async () => answer.resolve(onServer('park', { status: 'COMPLETED' })));
     await waitFor(() => expect(screen.queryByLabelText('Saving Park')).toBeNull());
-    expect(await menuOf('Museum')).toContain('Move Museum up');
+    // Ordering is the handle's, not the menu's.
+    expect((await menuOf('Museum')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
   });
 
-  it('moves among the planned ones and leaves the cancelled one where it is, from the menu', async () => {
+  it('moves among the planned ones and leaves the cancelled one where it is, from the handle', async () => {
     await open();
+    // The cancelled Park keeps the last place, so the Museum cannot go down past it: nothing is sent.
+    await fireEvent(screen.getByLabelText('Reorder Museum'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
+    expect(reorderMock).not.toHaveBeenCalled();
     await choose('Museum', 'Move Museum up');
     expect(reorderMock).toHaveBeenCalledTimes(1);
     expect(reorderMock.mock.calls[0][1]).toEqual({
@@ -3151,9 +3174,9 @@ describe('itinerary workspace: list and map', () => {
     await split();
     await showOnMap('Swim');
     expect(button('Show Swim on map, marker 2')).toBeTruthy();
-    await press('Actions for Swim');
-    await fireEvent.press(screen.getByLabelText('Move Swim up'));
-    await menuGone();
+    await fireEvent(screen.getByLabelText('Reorder Swim'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'decrement' },
+    });
     await waitFor(() => expect(button('Show Swim on map, marker 1')).toBeTruthy());
     expect(places()).toEqual([['swim'], ['walk']]);
 
