@@ -49,9 +49,18 @@ export function savedCredits(attributions: (string | null)[]): Credit[] {
 }
 
 /** A compact, always visible line of credits. Texts are rendered as text, never as markup. */
-export function PlaceAttribution({ credits, label }: { credits: Credit[]; label?: string }) {
+export function PlaceAttribution({
+  credits,
+  label,
+  touch = false,
+}: {
+  credits: Credit[];
+  label?: string;
+  /** Links tall enough to press with a finger (a dialog that must meet the 44 dp rule). */
+  touch?: boolean;
+}) {
   return (
-    <View style={styles.line}>
+    <View style={[styles.line, touch && styles.touchLine]}>
       {label ? (
         <Text variant="caption" color="muted">
           {label}
@@ -59,7 +68,7 @@ export function PlaceAttribution({ credits, label }: { credits: Credit[]; label?
       ) : null}
       {credits.map(({ text, url }) =>
         url ? (
-          <ExternalLink key={text} url={url}>
+          <ExternalLink key={text} url={url} touch={touch}>
             {text}
           </ExternalLink>
         ) : (
@@ -73,5 +82,14 @@ export function PlaceAttribution({ credits, label }: { credits: Credit[]; label?
 }
 
 const styles = StyleSheet.create({
-  line: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: spacing.xs },
+  line: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: spacing.md,
+    rowGap: spacing.xs,
+  },
+  // Each link is 44 dp tall (its padding), so the line pulls in over the space round it instead of
+  // adding to it: the targets stay whole while the page does not look gappy.
+  touchLine: { rowGap: 0, marginVertical: -spacing.sm },
 });

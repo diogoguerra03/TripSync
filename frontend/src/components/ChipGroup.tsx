@@ -39,6 +39,8 @@ type ChipGroupProps<T extends string> = {
   scroll?: boolean;
   /** `segmented` only: the segments share the whole width, however narrow. */
   fill?: boolean;
+  /** `choice` only: unselected pills in a neutral outline; the selected one keeps its fill. */
+  quiet?: boolean;
 };
 
 /** How much of the next tab is left in sight beyond the selected one. */
@@ -59,6 +61,7 @@ export function ChipGroup<T extends string>({
   disabled = false,
   scroll = false,
   fill = false,
+  quiet = false,
 }: ChipGroupProps<T>) {
   const tabs = kind === 'tabs';
   const segmented = kind === 'segmented';
@@ -137,6 +140,7 @@ export function ChipGroup<T extends string>({
               tabs ? styles.tab : segmented ? styles.segment : styles.chip,
               selected &&
                 (tabs ? styles.tabSelected : segmented ? styles.segmentSelected : styles.selected),
+              quiet && kind === 'choice' && !selected && styles.quietChip,
               disabled && styles.disabled,
               scroll && styles.unshrunk,
               fill && styles.filling,
@@ -159,7 +163,9 @@ export function ChipGroup<T extends string>({
                     : 'muted'
                   : selected
                     ? 'onPrimary'
-                    : 'primary'
+                    : quiet
+                      ? 'text'
+                      : 'primary'
               }
             >
               {option.label}
@@ -210,6 +216,7 @@ const styles = StyleSheet.create({
     cursor: 'pointer',
   },
   chipText: { flexShrink: 1, minWidth: 0 },
+  quietChip: { borderColor: colors.borderStrong },
   selected: { backgroundColor: colors.primary },
   tabs: {
     flexDirection: 'row',

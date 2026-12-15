@@ -16,6 +16,9 @@ import { useAuth } from '@/features/auth/AuthProvider';
 export type DiscardCopy = {
   title: string;
   description: string;
+  /** Replace the default "Discard changes" / "Keep editing" where the question is not about edits. */
+  confirmLabel?: string;
+  cancelLabel?: string;
 };
 
 const BUTTONS = {
