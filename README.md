@@ -335,7 +335,7 @@ routing backend; later phases are **proposed and not implemented**:
 | 9     | Bookings and reservations |
 | 10    | Real-time collaboration   |
 | 11    | Routing and public transport (11.3 UI awaiting approval)  |
-| 12    | Smart travel planning (to 12.2B.1 closed; 12.2C awaiting final approval; 12.3A and 12.3B approved for development, live validation not authorized) |
+| 12    | Smart travel planning (rule-based suggestions and itinerary ordering implemented through 12.5.2; 12.6 integration QA awaiting final approval; AI off; 11.5 still open) |
 | 13    | Production and launch     |
 
 ## Expenses (Phase 7)
@@ -1286,6 +1286,145 @@ threshold 80%) with the existing scorer. The human relevance gate stays pending,
 Recommendation: keep the hybrid provisionally; no production release and no Phase 12.4 until the human review.
 **Phase 12.3C.2 (Gemini smoke test: at most 5 requests, synthetic data) is prepared and not run**; it needs explicit
 approval.
+
+**Phase 12.3C.2 Gemini smoke test (run 2026-12-11): NO-GO.** Five requests to `gemini-3.5-flash-lite` with synthetic data,
+no retry: four succeeded with valid references; the fifth (60 candidates) failed with a provider `SERVER_ERROR`, so the
+largest input is unverified. AI remains disabled. The free tier may not serve users in the EEA, Switzerland or the UK.
+Report: `D:\tmp\tripsync-phase-12.3C.2-report.md`. Phases 12.3C.3 and 12.4 have not started.
+
+**Phase 12.3C.2A recovery (2026-12-11):** the original run stays NO-GO (4 of 5). One further request repeating only the
+60-candidate case succeeded, so every smoke scenario has now passed once; reliability is not measured and the cause of the
+first failure is unknown. Failed provider calls now record safe diagnostics (status codes and identifiers only). The
+Phase 12.3C.3 model evaluation (12 frozen scenarios, 24 requests, compared with a non-AI baseline) is prepared and **not
+run**. AI remains disabled. Report: `D:\tmp\tripsync-phase-12.3C.2A-report.md`.
+
+**Phase 12.3C.3 suggestion evaluation (2026-12-11): INCOMPLETE.** The run stopped after 4 of 24 requests: 2 answers
+accepted and 2 HTTP 503 errors from Gemini (stop rule, no retry). Suggestion quality is not measured. AI remains disabled
+and Phase 12.4 has not started. Report: `D:\tmp\tripsync-phase-12.3C.3-report.md`.
+
+**Phase 12.3C.3A (2026-12-11): resilience, fallback and one rerun.** The rerun of the same frozen specification sent 15 of
+24 requests: 13 accepted, 2 HTTP 503, stopped by the same rule. **Still INCOMPLETE**: no verdict on quality and no human
+comparison. Added offline, none of it exposed by an endpoint: a circuit breaker around the provider
+(`tripsync.ai.circuit.failure-threshold` 3, `cooldown` 30s, `max-cooldown` 5m; no retry), a deterministic suggestion
+component with stricter suggestion rules and an AI/deterministic origin, and a snapshot `import` command for answers saved
+earlier (`SnapshotCli import`; dry run of the 14 saved answers accepted, nothing written to any real database). AI remains
+disabled. Report: `D:\tmp\tripsync-phase-12.3C.3A-report.md`.
+
+**Phase 12.4A (2026-12-11): itinerary suggestions (backend only).**
+`POST /api/v1/trips/{tripId}/itinerary-suggestions` with `{"dates": [1-3 trip dates], "pace": "relaxed|balanced|intensive",
+"interests": [1-5], "language": "en" (optional)}` returns places to look at, per day. Any member. The choice is
+deterministic (`origin: DETERMINISTIC`); no AI is involved and nothing is saved or changed. It needs candidate retrieval
+(`TRIPSYNC_CANDIDATES_ENABLED=true` and `GEOAPIFY_API_KEY`), otherwise 503; the existing planning credit limits apply.
+Stored Wikidata snapshots add landmarks and museums. There is no screen yet. Report:
+`D:\tmp\tripsync-phase-12.4A-report.md`.
+
+**Phase 12.4B (2026-12-11): applying suggestions (backend only).**
+The generation answer now gives each suggestion an `id` and, unless nothing was suggested, a `proposal`:
+`{"token", "expiresAt", "itineraryBasis"}`. To add some of them to the itinerary:
+
+```
+POST /api/v1/trips/{tripId}/itinerary-suggestion-applications
+{"proposalToken": "<proposal.token>", "suggestionIds": ["s1", "s3"], "idempotencyKey": "<new UUID>"}
+
+200 {"proposalId": "<uuid>", "activities": [{"suggestionId": "s1", "activityId": "<uuid>"}, ...]}
+```
+
+Nothing about a place can be sent: names, positions, categories, dates and credits come from the token (encrypted and
+authenticated, bound to the user and the trip, valid 30 minutes). All selected suggestions become untimed `PLANNED`
+activities after the ones each day already has, or none does; open clients get one `itinerary` change. A proposal
+applies once. Repeating the same request returns the first answer; send the same `idempotencyKey` after a timeout or a
+5xx. Refusals are problem+json with `code`:
+
+| Status, code | Meaning | What to do |
+| --- | --- | --- |
+| 400 `invalid_proposal` | changed, another user's or trip's, or sealed with another key | generate again |
+| 410 `proposal_expired` | older than its validity | generate again |
+| 409 `itinerary_changed` | activities, dates or destination changed | generate again |
+| 409 `duplicate_place` | a selected place is in the itinerary | generate again |
+| 409 `proposal_already_applied` | applied under another key | reload the itinerary |
+| 409 `idempotency_conflict` | the key was used for another request | use a new key |
+| 409 `activity_limit_reached` | more than 500 activities | select fewer |
+
+400 (body or unknown suggestion) and 404 (not a member) are as elsewhere. No provider and no AI is called. The server
+stores no proposal and no provider data for it, only ids and a hash of applied requests (migration V19).
+Settings: `SUGGESTION_PROPOSAL_TTL` (1m to 24h) and `SUGGESTION_PROPOSAL_SECRET` (at least 32 characters; without it a
+restart or another instance refuses earlier proposals). Report: `D:\tmp\tripsync-phase-12.4B-report.md`.
+
+**Phase 12.5 (2026-12-11): suggested activities in the app.**
+The Itinerary tab has a quiet **Suggest activities** button beside *Add activity* on every day. It opens a dialog (the
+same kind as *Optimize day*; no new tab or screen). Nothing is asked until **Find suggestions** is pressed, and
+changing a choice asks nothing: 1 to 3 days of the trip (not necessarily consecutive; the day being looked at is
+chosen first), a pace (relaxed 2, balanced 3, intensive 4 places a day) and 1 to 5 of the 6 interests, with the most
+suggestions said before asking. The answer is listed by day and part of the day, every row ticked, with *Select all* /
+*Deselect all*, a count, and **Add N activities**. The list says that parts of the day are only a guide, that opening
+hours were not checked, and that the choice is made by simple rules (never "AI"); limited or old landmark coverage,
+sparse results and interests without places are said briefly. Adding sends only `proposalToken`, `suggestionIds` and an
+`idempotencyKey` (a new UUID for each confirmation; the identical request when an unknown outcome is retried with
+*Try again*). Nothing is created before the server confirms, the itinerary is read again (and the live event
+reconciles), and a toast says how many were added. The proposal token lives in the dialog's memory only: never in
+storage, the query cache, an address or a log. While an application runs the dialog cannot be closed or changed; every
+refusal of the backend has its own wording and, where it makes sense, an explicit *Suggest again*. Code:
+`frontend/src/api/suggestions.ts`, `frontend/src/features/suggestions/`. Report:
+`D:\tmp\tripsync-phase-12.5-report.md`.
+
+**Phase 12.5.1 (2026-12-15): final polish of the suggestions dialog.**
+Targeted refinements only. Paces show their places a day ("Relaxed (2 per day)"); unselected days, paces and
+interests have a quiet neutral outline while selected ones keep the teal fill and a tick; the review note reads
+"Suggested times are flexible. Opening hours are not verified." with the rule-based origin as its own small caption;
+the subtitle names the country ("Lisbon, Portugal"); there is one loading indicator and the dialog keeps its size
+from the choices to the wait; days are headed by their number in the trip ("Day 1", "Day 3", "Day 4" when days are
+not consecutive); once three days or five interests are chosen, the count line says why the others are off and the
+disabled options point to it (`aria-describedby`, `accessibilityHint` on native). The proposal token is still in
+memory only. One backend fix: a Wikidata place excluded because the trip already has it under another language's name
+now also passes on its Wikidata id, so the same monument from Geoapify is not offered under a different name
+(`CandidateRules`, regression test in `CandidateRulesTest`). Report: `D:\tmp\tripsync-phase-12.5.1-report.md`.
+
+**Phase 12.5.2 (2026-12-15): itinerary interaction refinements.**
+"Suggest activities" (outlined) and "Add activity" (filled) now share height, width, radius and type, sit beside the
+day heading on wide screens and split the width on phones (stacking at 320 px or with large text); `Button` has an
+optional `icon`, other buttons are unchanged. Planned activities without a time can be reordered by a compact drag
+handle (mouse, touch, keyboard: Space lifts, arrows move, Space drops, Escape cancels; screen readers get Move
+up/Move down actions, and the card menu keeps its Move up/Move down). Completed and cancelled activities keep their
+positions, timed ones stay chronological, nothing changes day, time or status. A drop shows the new order and map
+numbers at once and sends one request to the existing `PUT /trips/{id}/activities/order`; on failure, conflict or an
+uncertain outcome the server's order is shown again. Routes become stale as before and are never recalculated by a
+drop. No new dependency (React Native `PanResponder` and `Animated`). One backend fix: the order endpoint checked the
+set of ids but not the order, so two simultaneous reorders of a day silently overwrote each other; it now accepts an
+optional `expectedActivityIds` and answers 409 `itinerary_changed` if the day's order is no longer the one the client
+saw (requests without it behave as before). Native touch has not been tried on a device. Report:
+`D:\tmp\tripsync-phase-12.5.2-report.md`.
+
+**Phase 12.6 (2026-12-15): integration and final QA of Phase 12.**
+Refinements: a conventional six-dot drag grip that is a full 44 px target on the web too, completion boxes and titles
+aligned between movable and fixed rows, both day actions disabled while an order is saved, menu ordering that follows
+the drag rules (only planned, untimed activities move; completed and cancelled keep their places), a keyboard-moved
+row kept in view, and announcements for a drag cancelled by someone else's edit and for the result of a
+screen-reader move. The four raw ESLint errors in the Jest setup files are fixed with test-environment globals for
+those two files only.
+
+Integration was exercised end to end against the real backend (real security chain, JWT validation against a local key
+set, real Flyway schema) on a fresh isolated PostgreSQL database, with a local double of the place provider and a
+synthetic Wikidata snapshot: 61 HTTP checks with the real contracts and 30 browser checks with the exported app
+(generation, snapshot retrieval, exclusion of places the trip already has across providers and languages, sparse and
+empty results, provider failure and quota, partial and full application, idempotent retry, expiry, restarts with a
+stable and an ephemeral proposal secret, concurrent changes, lost membership, the activity limit, ordering with
+`expectedActivityIds`, simultaneous reorders, SSE between two signed-in clients, request limits, credential-free
+logs, no route calculation). Two defects were fixed: the handle was 32 px wide on the web, and applying a proposal
+took the trip lock before refusing an invalid token (now refused first, with a regression test). Results: frontend
+4103 tests, backend 4326 offline and 5425 with PostgreSQL, TypeScript, Expo lint, raw ESLint and Prettier clean.
+
+Not claimed as verified: native touch on Android and iOS, screen readers, two real devices with real accounts, a real
+destination with few places. What the owner has confirmed in the real environment (14 Wikidata snapshots imported, real
+deterministic suggestions for Lisbon, their application to the itinerary, drag and drop feels good) is recorded in the
+report separately from the automated results. Still open: Phase 11.5 (routing integration and QA), the independent human
+assessment of candidate relevance, Geoapify's written licensing clarification, the deferred Gemini quality evaluation
+(AI stays off) and production readiness work. The suggestions are rule-based, never described as AI-generated.
+Report: `D:\tmp\tripsync-phase-12.6-report.md`.
+
+To try it locally you need the backend with candidate retrieval on (`TRIPSYNC_CANDIDATES_ENABLED=true` and
+`GEOAPIFY_API_KEY`, which spends real Geoapify credits on each generation), migrations up to V19 and the saved Wikidata
+snapshots imported; see the report's section "Development setup". Gemini stays off.
+
 
 ## Makefile shortcuts
 
