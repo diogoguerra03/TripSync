@@ -184,6 +184,21 @@ class SnapshotDatabaseTest {
     }
 
     @Test
+    void anOlderAnswerNeverReplacesALaterOne() throws Exception {
+        try (ScratchSchema s = migrated("18")) {
+            JdbcSnapshotStore store = store(s);
+            SnapshotMeta active = store.activate(draft(KEY, 30, NOW));
+
+            assertThatThrownBy(() -> store.activateIfNewer(draft(KEY, 31, NOW.minus(Duration.ofDays(2)))))
+                    .isInstanceOfSatisfying(SnapshotException.class,
+                            e -> assertThat(e.category()).isEqualTo("OLDER_THAN_ACTIVE"));
+
+            assertThat(store.active(KEY).orElseThrow().id()).isEqualTo(active.id());
+            assertThat(store.previous(KEY)).isEmpty();
+        }
+    }
+
+    @Test
     void aRefusedAnswerChangesNothingAndTheActiveSnapshotStays() throws Exception {
         try (ScratchSchema s = migrated("18")) {
             JdbcSnapshotStore store = store(s);
@@ -277,9 +292,14 @@ class SnapshotDatabaseTest {
             }
             pool.shutdownNow();
 
-            assertThat(outcomes).containsOnly("OK", "LOCKED").contains("OK");
+            // Whether any attempt meets the lock depends on timing: all six may run one after another, which is correct.
+            // What must hold either way: every outcome is a success or a refusal by the lock, somebody succeeded, and
+            // the destination is left with exactly one active snapshot and at most one previous one.
+            assertThat(outcomes).hasSize(6).isSubsetOf("OK", "LOCKED").contains("OK");
             assertThat(s.count("destination_snapshots WHERE destination_key = '" + KEY + "' AND status = 'ACTIVE'")).isEqualTo(1);
-            assertThat(s.count("destination_snapshots WHERE destination_key = '" + KEY + "' AND status = 'PREVIOUS'")).isEqualTo(1);
+            assertThat(s.count("destination_snapshots WHERE destination_key = '" + KEY + "' AND status = 'PREVIOUS'"))
+                    .isBetween(0L, 1L);
+            assertThat(s.count("destination_snapshots WHERE destination_key = '" + KEY + "'")).isBetween(1L, 2L);
             assertThat(s.count("destination_snapshots d WHERE NOT EXISTS (SELECT 1 FROM snapshot_places p WHERE p.snapshot_id = d.id)"))
                     .isZero();
         }

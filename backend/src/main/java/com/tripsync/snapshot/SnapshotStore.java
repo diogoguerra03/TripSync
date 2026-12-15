@@ -37,6 +37,15 @@ public interface SnapshotStore extends SnapshotReads {
      */
     SnapshotMeta activate(Draft draft);
 
+    /**
+     * The activation of an import, whose fetch time is old: as {@link #activate}, but under the same lock an intact
+     * snapshot fetched later is not replaced ({@code OLDER_THAN_ACTIVE}). A store without concurrent writers needs no
+     * more than {@link #activate}, since the caller has already compared the times.
+     */
+    default SnapshotMeta activateIfNewer(Draft draft) {
+        return activate(draft);
+    }
+
     /** The last good snapshot that the active one replaced, or empty. Kept as a copy for manual recovery: nothing serves it. */
     Optional<SnapshotMeta> previous(String destinationKey);
 }

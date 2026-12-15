@@ -42,6 +42,8 @@ public final class SnapshotRefresh {
         DRY_RUN_ACCEPTED,
         /** The active snapshot is still fresh: nothing was requested. */
         SKIPPED_FRESH,
+        /** An import of the answer the active snapshot already holds: nothing changed. */
+        SKIPPED_ALREADY_IMPORTED,
         /** The answer was refused or the request failed: the active snapshot is unchanged. */
         FAILED
     }
@@ -107,6 +109,53 @@ public final class SnapshotRefresh {
         }
     }
 
+    /**
+     * Imports an answer that was fetched earlier, with the time it was fetched: the same parse, checks and activation as
+     * a refresh, and no request. The caller has made sure that the answer is the one of {@link #query(Request)} and is
+     * the one it says (see {@link SnapshotCli}). A snapshot fetched later is never replaced by it, the same answer is
+     * not imported twice, and an answer already older than the maximum age is refused.
+     */
+    public Outcome importSaved(Request request, byte[] answer, Instant fetchedAt) {
+        Optional<String> key = DestinationRules.key(request.city(), request.country());
+        if (key.isEmpty() || request.country().length() != 2 || key.get().length() > 200) {
+            return Outcome.failed("INVALID_DESTINATION");
+        }
+        Instant now = Instant.now(clock);
+        if (fetchedAt.isAfter(now) || Duration.between(fetchedAt, now).compareTo(properties.maxStale()) > 0) {
+            return Outcome.failed("FETCH_TIME_OUT_OF_RANGE");
+        }
+        int activeCount = 0;
+        if (repository != null) {
+            Optional<SnapshotMeta> active = repository.active(key.get());
+            if (active.isPresent()) {
+                boolean intact = repository.intact(active.get());
+                boolean otherLocation = !near(active.get(), request);
+                if (otherLocation && !request.replaceLocation()) {
+                    return Outcome.failed("OTHER_LOCATION_SAME_NAME");
+                }
+                activeCount = otherLocation ? 0 : intact ? active.get().placeCount()
+                        : repository.previous(key.get()).filter(p -> near(p, request) && repository.intact(p))
+                                .map(SnapshotMeta::placeCount).orElse(0);
+                if (intact && !otherLocation) {
+                    long held = active.get().fetchedAt().getEpochSecond();
+                    if (held == fetchedAt.getEpochSecond() && sameRequest(active.get(), request)) {
+                        return new Outcome(Status.SKIPPED_ALREADY_IMPORTED, null, 0, activeCount, 0, false);
+                    }
+                    if (held > fetchedAt.getEpochSecond()) {
+                        return Outcome.failed("OLDER_THAN_ACTIVE");
+                    }
+                }
+            }
+        }
+        return accept(request, key.get(), answer, fetchedAt, activeCount, true);
+    }
+
+    /** The exact query of a request: what a saved answer must have been the answer to. */
+    static String query(Request request) {
+        return WikidataClassPolicy.query(request.latitude(), request.longitude(), request.radiusMeters(),
+                request.languages(), QUERY_LIMIT);
+    }
+
     public Outcome run(Request request) {
         Optional<String> key = DestinationRules.key(request.city(), request.country());
         if (key.isEmpty() || request.country().length() != 2 || key.get().length() > 200) {
@@ -155,6 +204,11 @@ public final class SnapshotRefresh {
                 return Outcome.failed("RAW_NOT_SAVED");
             }
         }
+        return accept(request, key.get(), answer, fetchedAt, activeCount, false);
+    }
+
+    private Outcome accept(Request request, String key, byte[] answer, Instant fetchedAt, int activeCount,
+            boolean imported) {
         WikidataSnapshotParser.Parsed parsed;
         try {
             parsed = WikidataSnapshotParser.parse(answer, request.languages());
@@ -172,11 +226,16 @@ public final class SnapshotRefresh {
                     parsed.rejectedTotal(), verdict.limitReached());
         }
         try {
-            repository.activate(new SnapshotStore.Draft(key.get(), request.latitude(), request.longitude(),
+            SnapshotStore.Draft draft = new SnapshotStore.Draft(key, request.latitude(), request.longitude(),
                     request.radiusMeters(), WikidataClassPolicy.QUERY_VERSION, WikidataClassPolicy.VERSION,
                     request.languages(), WikidataTransport.host(), fetchedAt, parsed.rejectedTotal(), QUERY_LIMIT,
                     JdbcLandmarkSnapshots.ATTRIBUTION, parsed, properties.maxCentreDistanceMeters(),
-                    request.replaceLocation()));
+                    request.replaceLocation());
+            if (imported) {
+                repository.activateIfNewer(draft);
+            } else {
+                repository.activate(draft);
+            }
         } catch (SnapshotException e) {
             return Outcome.failed(e.category());
         } catch (RuntimeException e) {

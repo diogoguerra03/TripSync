@@ -1,10 +1,18 @@
 package com.tripsync.snapshot;
 
 import com.tripsync.itinerary.Place;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -19,7 +27,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  *     refresh --city Lisbon --country PT --lat 38.7077507 --lon -9.1365919 --languages pt,en [--dry-run] [--force]
  * </pre>
  *
- * Commands: {@code refresh} (fetch, validate, activate), {@code refresh --dry-run} (fetch and validate, write nothing to
+ * Commands: {@code import} (activate an answer saved earlier, with NO request: {@code --file}, {@code --sha256} of the
+ * file, {@code --query-sha256} of the query that was sent, which must be the current query for these options, and
+ * {@code --fetched-at}, an ISO instant; it takes {@code --dry-run} and {@code --replace-location}), {@code refresh}
+ * (fetch, validate, activate), {@code refresh --dry-run} (fetch and validate, write nothing to
  * the database), {@code print-query} (the exact request, no network, no database), {@code status} (what is stored).
  * Other options: {@code --radius-m} (default 8000), {@code --force} (refresh even when fresh), {@code --save-raw DIR}
  * (keep the public answer for review), {@code --fresh-days} (default 30), {@code --replace-location} (replace the active
@@ -44,7 +55,7 @@ public final class SnapshotCli {
     static int run(String[] args, Map<String, String> env, PrintStream out, PrintStream err, WikidataTransport transport,
             Clock clock, SnapshotStore storage) {
         if (args.length == 0 || args[0].equals("--help") || args[0].equals("help")) {
-            out.println("Usage: refresh|print-query|status --city NAME --country CC --lat N --lon N [--languages en,pt] "
+            out.println("Usage: refresh|import|print-query|status --city NAME --country CC --lat N --lon N [--languages en,pt] "
                     + "[--radius-m 8000] [--dry-run] [--force] [--replace-location] [--save-raw DIR] [--fresh-days 30]");
             return args.length == 0 ? 2 : 0;
         }
@@ -92,6 +103,11 @@ public final class SnapshotCli {
                 out.println(WikidataClassPolicy.query(latitude, longitude, radius, languages, SnapshotRefresh.QUERY_LIMIT));
                 return 0;
             }
+            if (command.equals("import")) {
+                return importSaved(options, env, out, err, transport, clock, storage, new SnapshotRefresh.Request(city,
+                        country, latitude, longitude, radius, languages, options.containsKey("dry-run"), false, null,
+                        options.containsKey("replace-location")), properties);
+            }
             if (!command.equals("refresh") && !command.equals("status")) {
                 err.println("error: unknown command");
                 return 2;
@@ -114,16 +130,63 @@ public final class SnapshotCli {
                     radius, languages, options.containsKey("dry-run"), options.containsKey("force"),
                     options.containsKey("save-raw") ? Path.of(options.get("save-raw")) : null,
                     options.containsKey("replace-location")));
-            out.println("outcome=" + outcome.status() + (outcome.category() == null ? "" : " reason=" + outcome.category())
-                    + " rows=" + outcome.rows() + " places=" + outcome.places() + " rejected=" + outcome.rejected()
-                    + " limitReached=" + outcome.limitReached());
-            return outcome.status() == SnapshotRefresh.Status.FAILED ? 1 : 0;
+            return print(out, outcome);
         } catch (IllegalArgumentException e) {
             err.println("error: invalid or missing option");
             return 2;
         } catch (RuntimeException e) {
             err.println("error: " + e.getClass().getSimpleName()); // class only: a message could carry a connection string
             return 1;
+        }
+    }
+
+    /** The checks that a file is the answer it is said to be, then the import. No request is made. */
+    private static int importSaved(Map<String, String> options, Map<String, String> env, PrintStream out, PrintStream err,
+            WikidataTransport transport, Clock clock, SnapshotStore storage, SnapshotRefresh.Request request,
+            SnapshotProperties properties) {
+        Path file = Path.of(required(options, "file"));
+        String fileHash = required(options, "sha256");
+        String queryHash = required(options, "query-sha256");
+        Instant fetchedAt;
+        try {
+            fetchedAt = Instant.parse(required(options, "fetched-at"));
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("fetched-at");
+        }
+        if (!sha256(SnapshotRefresh.query(request).getBytes(StandardCharsets.UTF_8)).equalsIgnoreCase(queryHash)) {
+            // Another query or class policy, or other coordinates, radius or languages than the answer was made with.
+            out.println("outcome=FAILED reason=QUERY_MISMATCH");
+            return 1;
+        }
+        byte[] answer;
+        try (InputStream in = Files.newInputStream(file)) {
+            answer = in.readNBytes(WikidataTransport.MAX_BYTES + 1);
+        } catch (IOException e) {
+            err.println("error: the file cannot be read");
+            return 1;
+        }
+        if (answer.length > WikidataTransport.MAX_BYTES || !sha256(answer).equalsIgnoreCase(fileHash)) {
+            out.println("outcome=FAILED reason=FILE_MISMATCH");
+            return 1;
+        }
+        // A dry run opens no database and checks the answer by itself.
+        SnapshotStore repository = request.dryRun() ? storage : storage != null ? storage : open(env);
+        return print(out, new SnapshotRefresh(transport, repository, properties, clock, "unused")
+                .importSaved(request, answer, fetchedAt));
+    }
+
+    private static int print(PrintStream out, SnapshotRefresh.Outcome outcome) {
+        out.println("outcome=" + outcome.status() + (outcome.category() == null ? "" : " reason=" + outcome.category())
+                + " rows=" + outcome.rows() + " places=" + outcome.places() + " rejected=" + outcome.rejected()
+                + " limitReached=" + outcome.limitReached());
+        return outcome.status() == SnapshotRefresh.Status.FAILED ? 1 : 0;
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 

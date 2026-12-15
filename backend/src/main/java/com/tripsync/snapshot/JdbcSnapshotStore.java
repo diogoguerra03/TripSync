@@ -41,6 +41,15 @@ public class JdbcSnapshotStore implements SnapshotStore {
 
     @Override
     public SnapshotMeta activate(Draft draft) {
+        return activate(draft, false);
+    }
+
+    @Override
+    public SnapshotMeta activateIfNewer(Draft draft) {
+        return activate(draft, true);
+    }
+
+    private SnapshotMeta activate(Draft draft, boolean onlyIfNewer) {
         return transaction.execute(status -> {
             Boolean locked = jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(hashtext(?), hashtext(?))", Boolean.class,
                     LOCK_NAMESPACE, draft.destinationKey());
@@ -55,6 +64,11 @@ public class JdbcSnapshotStore implements SnapshotStore {
             boolean otherLocation = current.isPresent() && !near(current.get(), draft);
             if (otherLocation && !draft.replaceLocation()) {
                 throw new SnapshotException("OTHER_LOCATION_SAME_NAME");
+            }
+            // An import carries an old fetch time: it never replaces what was fetched later.
+            if (onlyIfNewer && current.isPresent() && !damaged && !otherLocation
+                    && current.get().fetchedAt().getEpochSecond() > draft.fetchedAt().getEpochSecond()) {
+                throw new SnapshotException("OLDER_THAN_ACTIVE");
             }
             // A damaged snapshot's size is not trusted: the intact PREVIOUS copy of this same place is the measure, if any.
             int activeCount = current.isEmpty() || otherLocation ? 0
