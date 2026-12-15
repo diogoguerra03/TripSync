@@ -18,20 +18,28 @@ import tools.jackson.databind.ObjectMapper;
  * service's business.
  *
  * <p>"date" must be present, so that a client cannot reorder the backlog by forgetting it.
+ *
+ * <p>"expectedActivityIds" is optional: the order the caller was looking at. When present it must be the group's order
+ * under the lock, or nothing is written (409 {@code itinerary_changed}), so that two members who reorder the same day
+ * from the same view do not silently overwrite each other. Without it the last reorder wins, as before.
  */
-record ActivityOrderRequest(LocalDate date, List<UUID> activityIds) {
+record ActivityOrderRequest(LocalDate date, List<UUID> activityIds, List<UUID> expectedActivityIds) {
 
     static final String ACTIVITY_IDS = "activityIds";
+    static final String EXPECTED_IDS = "expectedActivityIds";
 
     static ActivityOrderRequest parse(ObjectMapper json, byte[] body) {
         JsonNode root = ActivityRequest.object(json, body);
         List<Map<String, String>> errors = new ArrayList<>();
         LocalDate date = date(root.get(ActivityRequest.DATE), errors);
-        List<UUID> ids = ids(root.get(ACTIVITY_IDS), errors);
+        List<UUID> ids = ids(root.get(ACTIVITY_IDS), ACTIVITY_IDS, true, errors);
+        JsonNode expectedNode = root.get(EXPECTED_IDS);
+        List<UUID> expected = expectedNode == null || expectedNode.isNull() ? null
+                : ids(expectedNode, EXPECTED_IDS, false, errors);
         if (!errors.isEmpty()) {
             throw new ActivityValidationException(errors);
         }
-        return new ActivityOrderRequest(date, ids);
+        return new ActivityOrderRequest(date, ids, expected);
     }
 
     private static LocalDate date(JsonNode value, List<Map<String, String>> errors) {
@@ -51,24 +59,26 @@ record ActivityOrderRequest(LocalDate date, List<UUID> activityIds) {
         return null;
     }
 
-    private static List<UUID> ids(JsonNode value, List<Map<String, String>> errors) {
+    private static List<UUID> ids(JsonNode value, String field, boolean required, List<Map<String, String>> errors) {
         List<UUID> ids = new ArrayList<>();
         if (value == null || value.isNull()) {
-            error(errors, ACTIVITY_IDS, "is required");
+            if (required) {
+                error(errors, field, "is required");
+            }
         } else if (!value.isArray()) {
-            error(errors, ACTIVITY_IDS, "must be an array");
+            error(errors, field, "must be an array");
         } else if (value.size() > ActivityService.MAX_ACTIVITIES) {
-            error(errors, ACTIVITY_IDS, "must have at most " + ActivityService.MAX_ACTIVITIES + " items");
+            error(errors, field, "must have at most " + ActivityService.MAX_ACTIVITIES + " items");
         } else {
             Set<UUID> seen = new HashSet<>();
             for (JsonNode item : value) {
                 if (!item.isString() || !PathIds.isId(item.asString())) {
-                    error(errors, ACTIVITY_IDS, "must contain only activity ids");
+                    error(errors, field, "must contain only activity ids");
                     break;
                 }
                 UUID id = UUID.fromString(item.asString()); // one id, whatever its letter case
                 if (!seen.add(id)) {
-                    error(errors, ACTIVITY_IDS, "must not repeat an id");
+                    error(errors, field, "must not repeat an id");
                     break;
                 }
                 ids.add(id);

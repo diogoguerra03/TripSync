@@ -136,7 +136,8 @@ public class ActivityService {
      * Puts the activities without a time of one day (or the unscheduled ones) in the order given. Under the lock the
      * ids must be exactly that group's, or nothing is written (409): something was added, removed, moved or given a
      * time since the caller looked. Only positions change; an order that already holds writes nothing. A day outside
-     * the trip's dates can be reordered like any other: no activity gets a new date. The last reorder wins.
+     * the trip's dates can be reordered like any other: no activity gets a new date. The last reorder wins, unless the
+     * caller says which order it was looking at (expectedActivityIds): then a group in another order is a 409.
      */
     void reorder(Jwt jwt, UUID tripId, byte[] body) {
         UUID caller = TripService.subject(jwt);
@@ -146,6 +147,9 @@ public class ActivityService {
             participation.lockAsMember(caller, tripId);
             List<UUID> current = request.date() == null ? activities.findUnscheduledIds(tripId)
                     : activities.findUntimedIdsOn(tripId, request.date());
+            if (request.expectedActivityIds() != null && !request.expectedActivityIds().equals(current)) {
+                throw ActivityConflictException.itineraryChanged(); // someone ordered or changed the group meanwhile
+            }
             ItineraryOrdering.write(activities, changes, tripId, current, request.activityIds());
         });
     }

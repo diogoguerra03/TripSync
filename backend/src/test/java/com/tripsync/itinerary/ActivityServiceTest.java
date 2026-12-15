@@ -209,6 +209,44 @@ class ActivityServiceTest {
         org.mockito.Mockito.verifyNoMoreInteractions(activities);
     }
 
+    private void reorderExpecting(List<UUID> expected, UUID... ids) {
+        String wanted = java.util.Arrays.stream(ids).map(id -> "\"" + id + "\"")
+                .collect(java.util.stream.Collectors.joining(","));
+        String seen = expected.stream().map(id -> "\"" + id + "\"").collect(java.util.stream.Collectors.joining(","));
+        service.reorder(token(ME.toString()), TRIP,
+                bytes("{\"date\":null,\"activityIds\":[" + wanted + "],\"expectedActivityIds\":[" + seen + "]}"));
+    }
+
+    @Test
+    void aReorderThatSaysWhichOrderItSawIsRefusedWhenTheGroupHasBeenOrderedMeanwhile() {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        UUID c = UUID.randomUUID();
+        // Another member already put c first; this caller still looks at a, b, c and wants b, a, c.
+        when(activities.findUnscheduledIds(TRIP)).thenReturn(List.of(c, a, b));
+
+        assertThatThrownBy(() -> reorderExpecting(List.of(a, b, c), b, a, c))
+                .isInstanceOfSatisfying(ActivityConflictException.class,
+                        e -> assertThat(e.getBody().getProperties()).containsEntry("code", "itinerary_changed"));
+
+        verify(activities, never()).setPosition(any(), any(), anyInt());
+    }
+
+    @Test
+    void aReorderThatSawTheCurrentOrderIsWrittenAndOneThatSaysNothingStillWins() {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        when(activities.findUnscheduledIds(TRIP)).thenReturn(List.of(a, b), List.of(b, a));
+        when(activities.setPosition(any(), any(), anyInt())).thenReturn(1);
+
+        reorderExpecting(List.of(a, b), b, a);
+        // The old contract: no expectation, the last reorder wins.
+        reorder("null", a, b);
+
+        verify(activities).setPosition(TRIP, b, 0);
+        verify(activities).setPosition(TRIP, a, 0);
+    }
+
     @Test
     void anUnchangedOrderWritesNothingAndAnotherSetIsRefusedWithoutWriting() {
         UUID a = UUID.randomUUID();
