@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentRef,
@@ -50,6 +51,7 @@ import {
   newActivityHref,
   optimizeDayHref,
   parseView,
+  suggestActivitiesHref,
   type ItineraryView,
 } from './hrefs';
 import { ItineraryMap } from './ItineraryMap';
@@ -74,6 +76,8 @@ import { useActivities } from './useActivities';
 import { useActivityWrites } from './useActivityWrites';
 import { useDayRoutes } from './useDayRoutes';
 import { useMapWorkspace } from './useMapWorkspace';
+import { isMovable, overlayOrder, sameOrder, stepAmong, withMoved } from './dragOrder';
+import { ReorderableList } from './ReorderableList';
 import { mapActivityFieldErrors } from './validation';
 
 /**
@@ -227,7 +231,23 @@ export function ItinerarySection({
   // Made when first shown, then kept (hidden): its camera survives a look at the list.
   const [mapMade, setMapMade] = useState<string | null>(null);
   if (mapShown && mapMade !== owner) setMapMade(owner);
-  const map = useMapWorkspace(owner, result.activities, { startDate, endDate }, selected);
+  /**
+   * An order just dropped, shown (and numbered on the map) while it is being saved; gone when the
+   * save has ended, whichever way: the list then shows what the server has.
+   */
+  const [dropped, setDropped] = useState<{
+    user: string | null;
+    trip: string;
+    ids: string[];
+  } | null>(null);
+  const shown = useMemo(
+    () =>
+      result.activities && dropped && dropped.user === userId && dropped.trip === tripId
+        ? overlayOrder(result.activities, dropped.ids)
+        : result.activities,
+    [result.activities, dropped, userId, tripId],
+  );
+  const map = useMapWorkspace(owner, shown, { startDate, endDate }, selected);
   /** A card to scroll to: chosen on the map. */
   const [reveal, setReveal] = useState<string | null>(null);
   const [focusMap, setFocusMap] = useState(0);
@@ -293,6 +313,9 @@ export function ItinerarySection({
     setReveal(entry.activityId);
   }
 
+  // A glyph beside each label only where each button is wide enough to keep its words on one line.
+  const [actionsWidth, setActionsWidth] = useState(0);
+  const actionIcons = actionsWidth >= 384;
   /** The order being saved, to mark the card that was moved. */
   const [moved, setMoved] = useState<{ user: string | null; id: string } | null>(null);
   const ordering = writes.busy.has('order');
@@ -489,19 +512,64 @@ export function ItinerarySection({
     await reschedule(activity, null);
   }
 
-  /** One step up or down within its group: the whole group is sent in its new order. */
+  /**
+   * One step up or down among the movable activities of its group, by the same rules as dragging:
+   * the planned, untimed ones change places, the others keep theirs. The whole group is sent.
+   */
   async function move(activity: ActivityDto, group: ActivityDto[], step: -1 | 1) {
-    const ids = group.map((a) => a.id);
-    const from = ids.indexOf(activity.id);
-    const to = from + step;
-    if (sendingOrder.current === userId || from < 0 || to < 0 || to >= ids.length) return;
-    [ids[from], ids[to]] = [ids[to], ids[from]];
+    const slots = group.map((a) => ({ id: a.id, movable: isMovable(a) }));
+    const among = stepAmong(slots, activity.id, step);
+    if (sendingOrder.current === userId || among === null || !isMovable(activity)) return;
+    await sendOrder(
+      activity,
+      withMoved(slots, activity.id, among),
+      group.map((a) => a.id),
+      false,
+    );
+  }
+
+  /**
+   * A group put in another order by dragging: shown at once, sent once, and the visible order is
+   * the server's again when the answer is in. Returns whether it was taken.
+   */
+  const drop = (group: ActivityDto[], ids: string[], movedId: string): boolean => {
+    const activity = group.find((a) => a.id === movedId);
+    if (
+      !activity ||
+      ordering ||
+      sendingOrder.current === userId ||
+      sameOrder(
+        ids,
+        group.map((a) => a.id),
+      )
+    ) {
+      return false;
+    }
+    void sendOrder(
+      activity,
+      ids,
+      group.map((a) => a.id),
+      true,
+    );
+    return true;
+  };
+
+  /** Sends one order, saying which order it was made from (`expected`), and tells what came of it. */
+  async function sendOrder(
+    activity: ActivityDto,
+    ids: string[],
+    expected: string[],
+    showAtOnce: boolean,
+  ) {
+    // Two orders are never on their way at once (a drop is only taken while none is being saved).
+    if (sendingOrder.current === userId) return;
     sendingOrder.current = userId;
     setNotice(null);
     setPicking(null);
     setMoved({ user: userId, id: activity.id });
+    if (showAtOnce) setDropped({ user: userId, trip: tripId, ids });
     try {
-      const outcome = await writes.reorder(activity.date, ids);
+      const outcome = await writes.reorder(activity.date, ids, expected);
       switch (outcome.kind) {
         case 'reordered':
           safely(() => toast.success('Order updated'));
@@ -528,10 +596,11 @@ export function ItinerarySection({
       }
     } finally {
       sendingOrder.current = null;
+      setDropped(null);
     }
   }
 
-  const itinerary = groupActivities(result.activities ?? [], startDate, endDate);
+  const itinerary = groupActivities(shown ?? [], startDate, endDate);
   const day = selected ? dayOf(itinerary, selected) : null;
   const stops = day ? routeStops(day) : [];
   const routes = useDayRoutes(userId, tripId, selected, stops);
@@ -598,19 +667,24 @@ export function ItinerarySection({
   const steps = (activity: ActivityDto) => {
     const group = manualGroup(itinerary, activity);
     if (!group || group.some((a) => writes.busy.has(a.id))) return {};
-    const index = group.findIndex((a) => a.id === activity.id);
+    if (!isMovable(activity)) return {};
+    const slots = group.map((a) => ({ id: a.id, movable: isMovable(a) }));
     return {
-      onMoveUp: index > 0 ? () => void move(activity, group, -1) : undefined,
+      onMoveUp:
+        stepAmong(slots, activity.id, -1) !== null
+          ? () => void move(activity, group, -1)
+          : undefined,
       onMoveDown:
-        index >= 0 && index < group.length - 1 ? () => void move(activity, group, 1) : undefined,
+        stepAmong(slots, activity.id, 1) !== null ? () => void move(activity, group, 1) : undefined,
     };
   };
 
-  const card = (activity: ActivityDto, showDate = false) => (
+  const card = (activity: ActivityDto, showDate = false, handle: ReactNode = null) => (
     <ActivityCard
       key={activity.id}
       activity={activity}
       showDate={showDate}
+      dragHandle={handle}
       pending={
         writes.busy.has(activity.id) ||
         (ordering && moved?.user === userId && moved.id === activity.id)
@@ -687,6 +761,31 @@ export function ItinerarySection({
         </Fragment>
       ))}
     </View>
+  );
+  /** Untimed activities: the planned ones can be dragged by their handle (see `ReorderableList`). */
+  const orderable = (label: string, items: ActivityDto[]) => (
+    <ReorderableList
+      label={label}
+      rows={items.map((a) => ({ id: a.id, movable: isMovable(a), label: a.title }))}
+      disabled={disabled || ordering || items.some((a) => writes.busy.has(a.id))}
+      onLift={() => {
+        setMenu(null);
+        setLegMenu(null);
+        setPicking(null);
+      }}
+      // Runs when a row is dropped, never while rendering: the compiler's ref check cannot tell.
+      // eslint-disable-next-line react-hooks/refs
+      onCommit={(ids, movedId) => drop(items, ids, movedId)}
+      renderRow={(id, handle) => {
+        const a = items.find((x) => x.id === id);
+        return a ? (
+          <>
+            {card(a, false, handle)}
+            {travelAfter(a)}
+          </>
+        ) : null;
+      }}
+    />
   );
   const dayPicker =
     day && selected ? (
@@ -846,12 +945,32 @@ export function ItinerarySection({
                     crossesYears ? ` ${selected.slice(0, 4)}` : ''
                   }`,
                   activeOf(day),
-                  <Button
-                    label="Add activity"
-                    accessibilityLabel="Add activity to this day"
-                    onPress={() => add(selected)}
-                    disabled={disabled}
-                  />,
+                  <View
+                    style={styles.dayActions}
+                    onLayout={(e) => setActionsWidth(e.nativeEvent.layout.width)}
+                  >
+                    {/* Two actions of one size; the outlined one is the quieter, the day's primary stays one. */}
+                    <View style={styles.dayAction}>
+                      <Button
+                        label="Suggest activities"
+                        accessibilityLabel="Suggest activities"
+                        accessibilityHint="Opens choices for days, pace and interests. Nothing is added until you confirm."
+                        variant="secondary"
+                        icon={actionIcons ? 'compass-outline' : undefined}
+                        onPress={() => router.push(suggestActivitiesHref(tripId, selected, view))}
+                        disabled={disabled || ordering}
+                      />
+                    </View>
+                    <View style={styles.dayAction}>
+                      <Button
+                        label="Add activity"
+                        accessibilityLabel="Add activity to this day"
+                        icon={actionIcons ? 'add' : undefined}
+                        onPress={() => add(selected)}
+                        disabled={disabled || ordering}
+                      />
+                    </View>
+                  </View>,
                   cancelledOf(day),
                 )}
                 {countOf(day) === 0 ? (
@@ -885,7 +1004,7 @@ export function ItinerarySection({
                         />
                       ) : null}
                     </View>
-                    {list('Activities without a time', day.untimed)}
+                    {orderable('Activities without a time', day.untimed)}
                   </>
                 ) : null}
                 {stops.length > 1 ? <RouteCredits routes={routes} /> : null}
@@ -907,7 +1026,7 @@ export function ItinerarySection({
               {itinerary.unscheduled.length === 0 ? (
                 <EmptyState compact title="Ideas without a day yet will appear here." />
               ) : (
-                list('Unscheduled activities', itinerary.unscheduled)
+                orderable('Unscheduled activities', itinerary.unscheduled)
               )}
             </View>
 
@@ -1023,6 +1142,18 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   list: { gap: spacing.sm },
+  // Suggest and Add: two actions of one size. Beside the day's title when there is room; below it
+  // they share the width equally, and where two do not fit in a row each takes a row of its own.
+  dayActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'stretch',
+    gap: spacing.sm,
+    flexGrow: 1,
+    flexBasis: 300,
+    maxWidth: 400,
+  },
+  dayAction: { flexGrow: 1, flexBasis: 150, minWidth: 0 },
   // The heading of the activities that can be reordered, with what reorders them.
   groupHead: {
     flexDirection: 'row',

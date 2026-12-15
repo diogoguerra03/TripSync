@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ComponentRef,
@@ -19,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNavInset } from '@/components/navigation/navInset';
+import { PageScrollContext, type PageScroll } from '@/components/pageScroll';
 import { Text } from '@/components/Text';
 import {
   colors,
@@ -78,51 +80,86 @@ export function Screen({
   // scrolled above it (0 where there is no such bar).
   const navInset = useNavInset();
   const compact = compactHeader && !isWide;
+  // Read by a drag that scrolls the page when it nears an edge (see `pageScroll`).
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrolled = useRef(0);
+  // The furthest the page can scroll, once its size is known: a drag held at the bottom edge must
+  // not count scrolling that did not happen.
+  const sizes = useRef({ content: 0, view: 0 });
+  const pageScroll = useMemo<PageScroll>(
+    () => ({
+      offset: () => scrolled.current,
+      scrollBy: (dy) => {
+        const { content, view } = sizes.current;
+        const furthest = content > 0 && view > 0 ? Math.max(0, content - view) : Infinity;
+        const to = Math.min(furthest, Math.max(0, scrolled.current + dy));
+        scrolled.current = to;
+        scroller.current?.scrollTo({ y: to, animated: false });
+      },
+    }),
+    [],
+  );
 
   return (
-    <ScrollView
-      style={[styles.root, stableScrollbar && stableGutter]}
-      contentContainerStyle={[
-        styles.content,
-        {
-          paddingLeft: padding + insets.left,
-          paddingRight: padding + insets.right,
-          paddingTop: dense
-            ? Math.max(insets.top + spacing.xs, spacing.sm)
-            : Math.max(insets.top, spacing.lg) + spacing.sm,
-          // On phones a floating bar may cover the bottom of the window: its room is kept free.
-          paddingBottom: isWide
-            ? spacing.xxl + insets.bottom
-            : spacing.xl + Math.max(navInset, insets.bottom),
-        },
-      ]}
-    >
-      <View role="main" style={[styles.column, dense && styles.dense, width && styles[width]]}>
-        {compact ? (
-          <View style={styles.compactHeader}>
-            {leading}
-            <CompactTitle title={title} subtitle={subtitle} />
-            {action}
-          </View>
-        ) : (
-          <View style={[styles.header, dense && styles.headerDense]}>
-            {leading}
-            <View style={[styles.headerText, dense && styles.headerTextDense]}>
-              <Text variant="title" accessibilityRole="header">
-                {title}
-              </Text>
-              {subtitle ? (
-                <Text variant="body" color="muted">
-                  {subtitle}
-                </Text>
-              ) : null}
+    <PageScrollContext value={pageScroll}>
+      <ScrollView
+        ref={scroller}
+        scrollEventThrottle={16}
+        onLayout={(event) => {
+          sizes.current.view = event.nativeEvent.layout.height;
+        }}
+        onContentSizeChange={(_width, height) => {
+          sizes.current.content = height;
+          // A page that has become shorter cannot be scrolled further than its end.
+          const { view } = sizes.current;
+          if (view > 0) scrolled.current = Math.min(scrolled.current, Math.max(0, height - view));
+        }}
+        onScroll={(event) => {
+          scrolled.current = event.nativeEvent.contentOffset.y;
+        }}
+        style={[styles.root, stableScrollbar && stableGutter]}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingLeft: padding + insets.left,
+            paddingRight: padding + insets.right,
+            paddingTop: dense
+              ? Math.max(insets.top + spacing.xs, spacing.sm)
+              : Math.max(insets.top, spacing.lg) + spacing.sm,
+            // On phones a floating bar may cover the bottom of the window: its room is kept free.
+            paddingBottom: isWide
+              ? spacing.xxl + insets.bottom
+              : spacing.xl + Math.max(navInset, insets.bottom),
+          },
+        ]}
+      >
+        <View role="main" style={[styles.column, dense && styles.dense, width && styles[width]]}>
+          {compact ? (
+            <View style={styles.compactHeader}>
+              {leading}
+              <CompactTitle title={title} subtitle={subtitle} />
+              {action}
             </View>
-            {action}
-          </View>
-        )}
-        {children}
-      </View>
-    </ScrollView>
+          ) : (
+            <View style={[styles.header, dense && styles.headerDense]}>
+              {leading}
+              <View style={[styles.headerText, dense && styles.headerTextDense]}>
+                <Text variant="title" accessibilityRole="header">
+                  {title}
+                </Text>
+                {subtitle ? (
+                  <Text variant="body" color="muted">
+                    {subtitle}
+                  </Text>
+                ) : null}
+              </View>
+              {action}
+            </View>
+          )}
+          {children}
+        </View>
+      </ScrollView>
+    </PageScrollContext>
   );
 }
 

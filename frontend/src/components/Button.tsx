@@ -1,6 +1,13 @@
-import { useImperativeHandle, useRef, type ComponentRef, type Ref } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, type View } from 'react-native';
+import {
+  useImperativeHandle,
+  useRef,
+  type ComponentProps,
+  type ComponentRef,
+  type Ref,
+} from 'react';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, View } from 'react-native';
 
+import { Icon } from '@/components/Icon';
 import { Text } from '@/components/Text';
 import { usePressFeedback } from '@/components/usePressFeedback';
 import { useWebBusy } from '@/components/useWebBusy';
@@ -38,6 +45,8 @@ type ButtonProps = {
    * is as easy to hit and the rows around it are not any tighter.
    */
   size?: 'default' | 'compact';
+  /** A small glyph before the label, in the label's colour. Left out by default. */
+  icon?: ComponentProps<typeof Icon>['name'];
 };
 
 export function Button({
@@ -53,6 +62,7 @@ export function Button({
   accessibilityHint,
   accessibilityLabel,
   size = 'default',
+  icon,
 }: ButtonProps) {
   const primary = variant === 'primary';
   const ghost = variant === 'ghost';
@@ -82,45 +92,49 @@ export function Button({
       onPressOut={feedback.onPressOut}
       style={[styles.target, off && styles.targetOff]}
     >
-      {({ pressed }) => (
-        <Animated.View
-          style={[
-            styles.base,
-            compact && styles.compact,
-            primary ? styles.primary : ghost ? styles.ghost : styles.secondary,
-            danger && styles.danger,
-            pressed &&
-              !off &&
-              (primary
-                ? danger
-                  ? styles.dangerPressed
-                  : styles.primaryPressed
-                : styles.softPressed),
-            off && (ghost ? styles.ghostOff : styles.off),
-            feedback.style,
-          ]}
-        >
-          {loading ? (
-            <ActivityIndicator color={colors.muted} style={styles.spinner} aria-hidden />
-          ) : null}
-          <Text
-            variant="label"
-            color={
-              off
-                ? 'muted'
-                : primary
-                  ? 'onPrimary'
-                  : ghost && tone === 'danger'
-                    ? 'error'
-                    : pressed
-                      ? 'onPrimarySoft'
-                      : 'primary'
-            }
+      {({ pressed }) => {
+        const tint = off
+          ? 'muted'
+          : primary
+            ? 'onPrimary'
+            : ghost && tone === 'danger'
+              ? 'error'
+              : pressed
+                ? 'onPrimarySoft'
+                : 'primary';
+        const ink = colors[tint];
+        return (
+          <Animated.View
+            style={[
+              styles.base,
+              compact && styles.compact,
+              primary ? styles.primary : ghost ? styles.ghost : styles.secondary,
+              danger && styles.danger,
+              pressed &&
+                !off &&
+                (primary
+                  ? danger
+                    ? styles.dangerPressed
+                    : styles.primaryPressed
+                  : styles.softPressed),
+              off && (ghost ? styles.ghostOff : styles.off),
+              feedback.style,
+            ]}
           >
-            {label}
-          </Text>
-        </Animated.View>
-      )}
+            {loading ? (
+              <ActivityIndicator color={colors.muted} style={styles.spinner} aria-hidden />
+            ) : null}
+            {icon ? (
+              <View style={styles.icon}>
+                <Icon name={icon} size={18} color={ink} />
+              </View>
+            ) : null}
+            <Text variant="label" color={tint} style={icon ? styles.withIcon : undefined}>
+              {label}
+            </Text>
+          </Animated.View>
+        );
+      }}
     </Pressable>
   );
 }
@@ -150,6 +164,9 @@ const styles = StyleSheet.create({
   },
   compact: { alignSelf: 'center', minHeight: 32, paddingHorizontal: spacing.md },
   spinner: { marginRight: spacing.sm },
+  icon: { marginRight: spacing.sm },
+  // With a glyph beside it a long label may wrap rather than push the button wider than its room.
+  withIcon: { flexShrink: 1, textAlign: 'center' },
   primary: { backgroundColor: colors.primary },
   primaryPressed: { backgroundColor: colors.primaryPressed },
   danger: { backgroundColor: colors.error },

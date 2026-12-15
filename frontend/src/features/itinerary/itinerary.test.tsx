@@ -1575,7 +1575,7 @@ describe('cache cleanup', () => {
 
 describe('manual order and scheduling', () => {
   const museum = activity('museum', 'Museum', { position: 2 });
-  // Cancelled and completed activities are ordered like any other.
+  // A cancelled (or completed) activity keeps its place: it is not moved, and others move around it.
   const park = activity('park', 'Park', { position: 3, status: 'CANCELLED' });
   const other = activity('idea2', 'Cooking class', { date: null, position: 4 });
   const DAY = '2099-03-12';
@@ -1621,11 +1621,11 @@ describe('manual order and scheduling', () => {
       'Move Old town walk down',
       'Delete Old town walk',
     ]);
-    expect(await menuOf('Museum')).toEqual(
-      expect.arrayContaining(['Move Museum up', 'Move Museum down']),
-    );
-    expect(await menuOf('Park')).toContain('Move Park up');
-    expect(await menuOf('Park')).not.toContain('Move Park down');
+    // The cancelled Park keeps the last place, so the Museum can only go up, and the Park nowhere.
+    const museumMenu = await menuOf('Museum');
+    expect(museumMenu).toContain('Move Museum up');
+    expect(museumMenu).not.toContain('Move Museum down');
+    expect((await menuOf('Park')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
     expect((await menuOf('Breakfast')).filter((n) => / (up|down)$/.test(n))).toEqual([]);
     expect(await menuOf('Surf lesson')).toEqual([
       'Edit Surf lesson',
@@ -1648,7 +1648,11 @@ describe('manual order and scheduling', () => {
     await choose('Museum', 'Move Museum up');
     expect(reorderMock).toHaveBeenCalledWith(
       't1',
-      { date: DAY, activityIds: ['museum', 'walk', 'park'] },
+      {
+        date: DAY,
+        activityIds: ['museum', 'walk', 'park'],
+        expectedActivityIds: ['walk', 'museum', 'park'],
+      },
       'user-1',
     );
     expect(untimed()).toEqual(['Old town walk', 'Museum', 'Park']);
@@ -1667,7 +1671,11 @@ describe('manual order and scheduling', () => {
   it('orders the unscheduled ones with a null date', async () => {
     await open();
     await choose('Surf lesson', 'Move Surf lesson down');
-    expect(reorderMock.mock.calls[0][1]).toEqual({ date: null, activityIds: ['idea2', 'idea'] });
+    expect(reorderMock.mock.calls[0][1]).toEqual({
+      date: null,
+      activityIds: ['idea2', 'idea'],
+      expectedActivityIds: ['idea', 'idea2'],
+    });
     await waitFor(() =>
       expect(titlesIn('Unscheduled activities')).toEqual(['Cooking class', 'Surf lesson']),
     );
@@ -1684,6 +1692,7 @@ describe('manual order and scheduling', () => {
     expect(reorderMock.mock.calls[0][1]).toEqual({
       date: '2099-04-02',
       activityIds: ['stray2', 'stray'],
+      expectedActivityIds: ['stray', 'stray2'],
     });
     expect(await menuOf('Later')).not.toContain('Move Later up');
   });
@@ -1871,9 +1880,18 @@ describe('manual order and scheduling', () => {
     expect(names).toContain('Move Museum to another day');
     await act(async () => answer.resolve(onServer('park', { status: 'COMPLETED' })));
     await waitFor(() => expect(screen.queryByLabelText('Saving Park')).toBeNull());
-    expect(await menuOf('Museum')).toEqual(
-      expect.arrayContaining(['Move Museum up', 'Move Museum down']),
-    );
+    expect(await menuOf('Museum')).toContain('Move Museum up');
+  });
+
+  it('moves among the planned ones and leaves the cancelled one where it is, from the menu', async () => {
+    await open();
+    await choose('Museum', 'Move Museum up');
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+    expect(reorderMock.mock.calls[0][1]).toEqual({
+      date: DAY,
+      activityIds: ['museum', 'walk', 'park'],
+      expectedActivityIds: ['walk', 'museum', 'park'],
+    });
   });
 
   it('says so when a stale order cannot even be read back', async () => {
@@ -3281,5 +3299,160 @@ describe('itinerary workspace: list and map', () => {
       'list',
       'list',
     ]);
+  });
+});
+
+describe('ordering by the drag handle', () => {
+  const DAY = '2099-03-12';
+  const a = activity('a', 'Alpha', { position: 0 });
+  const b = activity('b', 'Bravo', { position: 1 });
+  const done = activity('done', 'Done thing', { position: 2, status: 'COMPLETED' });
+  const c = activity('c', 'Charlie', { position: 3 });
+  const d = activity('d', 'Delta', { position: 4 });
+  const gone = activity('gone', 'Gone thing', { position: 5, status: 'CANCELLED' });
+
+  beforeEach(() => {
+    server = [a, b, done, c, d, gone, breakfast, dinner, idea];
+    reorderMock.mockImplementation(async (_t, input: { activityIds: string[] }) => {
+      server = server.map((x) => {
+        const position = input.activityIds.indexOf(x.id);
+        return position < 0 ? x : { ...x, position };
+      });
+    });
+  });
+
+  const untimed = () => titlesIn('Activities without a time');
+  const handle = (title: string) => screen.getByLabelText(`Reorder ${title}`);
+  /** What a screen reader's "move down" / "move up" does to a handle. */
+  const nudge = (title: string, name: 'increment' | 'decrement') =>
+    fireEvent(handle(title), 'accessibilityAction', { nativeEvent: { actionName: name } });
+
+  it('gives a handle to planned, untimed activities only', async () => {
+    await open();
+    for (const title of ['Alpha', 'Bravo', 'Charlie', 'Delta']) expect(handle(title)).toBeTruthy();
+    for (const title of ['Done thing', 'Gone thing', 'Breakfast', 'Fado dinner']) {
+      expect(screen.queryByLabelText(`Reorder ${title}`)).toBeNull();
+    }
+    // One planned activity alone has nothing to be ordered with.
+    expect(screen.queryByLabelText('Reorder Surf lesson')).toBeNull();
+  });
+
+  it('moves past a completed one, which keeps its place, and sends one request saying what it saw', async () => {
+    await open();
+    await nudge('Bravo', 'increment');
+    await waitFor(() => expect(reorderMock).toHaveBeenCalledTimes(1));
+    expect(reorderMock.mock.calls[0][1]).toEqual({
+      date: DAY,
+      activityIds: ['a', 'c', 'done', 'b', 'd', 'gone'],
+      expectedActivityIds: ['a', 'b', 'done', 'c', 'd', 'gone'],
+    });
+    await waitFor(() =>
+      expect(untimed()).toEqual(['Alpha', 'Charlie', 'Done thing', 'Bravo', 'Delta', 'Gone thing']),
+    );
+  });
+
+  it('does nothing at the ends of the planned ones', async () => {
+    await open();
+    await nudge('Alpha', 'decrement');
+    await nudge('Delta', 'increment');
+    expect(reorderMock).not.toHaveBeenCalled();
+  });
+
+  it('several moves in a row each send their own order, from what the server then had', async () => {
+    await open();
+    await nudge('Delta', 'decrement');
+    await waitFor(() => expect(reorderMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(untimed().slice(0, 4)).toEqual(['Alpha', 'Bravo', 'Done thing', 'Delta']),
+    );
+    await nudge('Delta', 'decrement');
+    await waitFor(() => expect(reorderMock).toHaveBeenCalledTimes(2));
+    expect(reorderMock.mock.calls[1][1]).toEqual({
+      date: DAY,
+      activityIds: ['a', 'd', 'done', 'b', 'c', 'gone'],
+      expectedActivityIds: ['a', 'b', 'done', 'd', 'c', 'gone'],
+    });
+  });
+
+  it('shows the new order at once, before the server has answered, and keeps no other change', async () => {
+    const answer = deferred<void>();
+    reorderMock.mockReturnValue(answer.promise);
+    await open();
+    await nudge('Bravo', 'increment');
+    await waitFor(() =>
+      expect(untimed()).toEqual(['Alpha', 'Charlie', 'Done thing', 'Bravo', 'Delta', 'Gone thing']),
+    );
+    // Timed activities and the unscheduled ones are untouched.
+    expect(titlesIn('Timed activities')).toEqual(['Breakfast', 'Fado dinner']);
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+    // A second drag while one is being saved sends nothing.
+    await nudge('Delta', 'decrement');
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+    server = server.map((x) =>
+      x.id === 'b' ? { ...x, position: 3 } : x.id === 'c' ? { ...x, position: 1 } : x,
+    );
+    await act(async () => answer.resolve());
+    await waitFor(() => expect(screen.queryByLabelText('Saving Bravo')).toBeNull());
+  });
+
+  it('turns off both day actions while an order is being saved, and back on after', async () => {
+    const answer = deferred<void>();
+    reorderMock.mockReturnValue(answer.promise);
+    await open();
+    const stateOf = (name: string) =>
+      screen.getByRole('button', { name }).props.accessibilityState?.disabled;
+    expect(stateOf('Suggest activities')).toBeFalsy();
+    expect(stateOf('Add activity to this day')).toBeFalsy();
+    await nudge('Bravo', 'increment');
+    await waitFor(() => expect(stateOf('Suggest activities')).toBe(true));
+    expect(stateOf('Add activity to this day')).toBe(true);
+    await act(async () => answer.resolve());
+    await waitFor(() => expect(stateOf('Add activity to this day')).toBeFalsy());
+    expect(stateOf('Suggest activities')).toBeFalsy();
+  });
+
+  it('goes back to what the server has when the save fails, and says so', async () => {
+    reorderMock.mockRejectedValue(http(400));
+    await open();
+    await nudge('Bravo', 'increment');
+    await waitFor(() => expect(reorderMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(untimed()).toEqual(['Alpha', 'Bravo', 'Done thing', 'Charlie', 'Delta', 'Gone thing']),
+    );
+    expect((await screen.findAllByText('Not reordered')).length).toBeGreaterThan(0);
+  });
+
+  it('shows what another member did, not its own drop, when the order changed under it (409)', async () => {
+    reorderMock.mockImplementation(async () => {
+      // Someone else put Delta first meanwhile.
+      server = server.map((x) => (x.id === 'd' ? { ...x, position: -1 } : x));
+      throw http(409, 'itinerary_changed');
+    });
+    await open();
+    await nudge('Bravo', 'increment');
+    expect((await screen.findAllByText(ORDER_CONFLICT_MESSAGE)).length).toBeGreaterThan(0);
+    await waitFor(() =>
+      expect(untimed()).toEqual(['Delta', 'Alpha', 'Bravo', 'Done thing', 'Charlie', 'Gone thing']),
+    );
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('after an unclear result believes only what it reads', async () => {
+    reorderMock.mockRejectedValue(net());
+    await open();
+    await nudge('Bravo', 'increment');
+    expect((await screen.findAllByText(ORDER_UNCERTAIN_MESSAGE)).length).toBeGreaterThan(0);
+    expect(untimed()).toEqual(['Alpha', 'Bravo', 'Done thing', 'Charlie', 'Delta', 'Gone thing']);
+    expect(reorderMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the status toggle and the menu working, and does not touch statuses or dates', async () => {
+    await open();
+    await nudge('Bravo', 'increment');
+    await waitFor(() => expect(reorderMock).toHaveBeenCalledTimes(1));
+    expect(updateMock).not.toHaveBeenCalled();
+    await chooseStatus('Completed', 'Alpha');
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    expect(updateMock.mock.calls[0][3]).not.toHaveProperty('date');
   });
 });
