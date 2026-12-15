@@ -335,7 +335,7 @@ routing backend; later phases are **proposed and not implemented**:
 | 9     | Bookings and reservations |
 | 10    | Real-time collaboration   |
 | 11    | Routing and public transport (11.3 UI awaiting approval)  |
-| 12    | Smart travel planning (rule-based suggestions and itinerary ordering implemented through 12.5.2; 12.6 integration QA awaiting final approval; AI off; 11.5 still open) |
+| 12    | Smart travel planning (rule-based suggestions and itinerary ordering implemented through 12.5.2; 12.6 integration QA awaiting final approval; AI off; 11.5 routing QA and itinerary refinements implemented, awaiting final approval) |
 | 13    | Production and launch     |
 
 ## Expenses (Phase 7)
@@ -989,6 +989,27 @@ without moving the camera; native has the rows and menus, no map.
 
 Not verified: iOS and Android devices, other browsers, screen readers, and the live provider through the app.
 
+### Integration QA and itinerary refinements (Phase 11.5, awaiting final approval)
+
+Verified end to end with the **real backend, a fresh PostgreSQL schema and the exported web app** (two accounts),
+with a **local routing provider double** and **no request to Geoapify, Wikidata or Gemini**: 46 HTTP and 42
+browser checks (modes and leg overrides, ordering, completed/cancelled, missing locations, empty and single-activity
+days, cache TTL, provider timeout/unavailable/quota, throttle, coalesced concurrent requests, `itinerary_changed`,
+lost access, account isolation, no secrets in logs). Every create, edit, delete, drag, handle move, suggestion
+application and collaborator change marks the routes out of date and causes **no provider request**.
+
+Changes made in this phase (frontend only): Suggest activities and Add activity are compact (a 32 px shape in a
+44 px target, equal width, never stretched); the routing controls are lighter (two small mode pills and compact text
+buttons); **Move up / Move down are no longer in an activity's menu when it has a drag handle** (the handle keeps
+pointer, keyboard and screen-reader ordering; a card without a handle, on a day outside the trip's dates, keeps them);
+inline credit links and map markers now have 44 px targets (the markers draw the same 34 px disc inside a
+transparent 44 px button).
+
+Limits that remain: routing counters and limits are in memory and per instance (not a spending cap); real Geoapify
+from the UI, iOS/Android, other browsers, screen readers and the real base map under the lines are unverified; the
+18 px Unsplash credit links on cover photos are not changed. A short manual procedure for real routing (at most 5
+credits) is in the Phase 11.5 report. Phase 13 has not been started.
+
 ## Insights (Phase 12.2A)
 
 Things worth a look in a trip, computed from what is stored when asked. The Itinerary tab shows them (Phase 12.2C,
@@ -1416,7 +1437,7 @@ took the trip lock before refusing an invalid token (now refused first, with a r
 Not claimed as verified: native touch on Android and iOS, screen readers, two real devices with real accounts, a real
 destination with few places. What the owner has confirmed in the real environment (14 Wikidata snapshots imported, real
 deterministic suggestions for Lisbon, their application to the itinerary, drag and drop feels good) is recorded in the
-report separately from the automated results. Still open: Phase 11.5 (routing integration and QA), the independent human
+report separately from the automated results. Still open: the independent human
 assessment of candidate relevance, Geoapify's written licensing clarification, the deferred Gemini quality evaluation
 (AI stays off) and production readiness work. The suggestions are rule-based, never described as AI-generated.
 Report: `D:\tmp\tripsync-phase-12.6-report.md`.
