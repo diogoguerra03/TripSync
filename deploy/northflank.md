@@ -1,3 +1,5 @@
+> **Status note (2026-12-17):** this architecture has since been deployed; what was confirmed is summarised in [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md). The text below is the original pre-deployment guide: its *measured* and *unverified* markers describe what was known when it was written.
+
 # Deploying the backend on Northflank (Developer Sandbox) with Aiven Free PostgreSQL
 
 Architecture C of Phase 13.2. Nothing here has been executed against Northflank or Aiven: the sizes, the database roles and
