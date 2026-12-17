@@ -79,6 +79,15 @@ export function RootNavigator() {
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />
+        {/* Change password: a dialog over Profile. */}
+        <Stack.Screen
+          name="account/change-password"
+          options={{
+            presentation: 'transparentModal',
+            animation: 'fade',
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
         {/* The invitation preview with Accept and Decline: the same kind of dialog over My Trips. A
             link opened while signed out goes to the sign-in screen (nothing remembers it). */}
         <Stack.Screen

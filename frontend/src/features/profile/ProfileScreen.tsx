@@ -18,6 +18,7 @@ import { initialsOf } from '@/features/members/initials';
 import { UsernameSection } from '@/features/username/UsernameSection';
 import { colors, spacing } from '@/theme';
 
+import { ChangePasswordRow } from './ChangePasswordRow';
 import { LogoutRow } from './LogoutRow';
 import { useProfile } from './useProfile';
 
@@ -142,6 +143,8 @@ export function ProfileScreen({ now }: { now?: Date } = {}) {
             <View style={styles.rowDivider} />
           </>
         ) : null}
+        <ChangePasswordRow />
+        <View style={styles.rowDivider} />
         <LogoutRow onPress={() => void logout()} busy={signingOut} />
       </Card>
     </Screen>
