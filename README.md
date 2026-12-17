@@ -15,7 +15,8 @@ product plan and roadmap (written in Portuguese).
 > other members' changes live (see "Real-time events" below); it is closed for development (10.4 approved), with
 > native, reverse-proxy and hosted validation outstanding and public-release blockers open (PLAN.md section 15). Drag and drop
 > and real invitation email delivery are not implemented. Android and
-> iOS have not been validated on devices, and there is no CI or deployment yet.
+> iOS have not been validated on devices, there is no CI, and nothing is deployed to production (Phase 13.2 added a
+> deployment configuration, awaiting approval: see "Production deployment").
 
 ## Stack
 
@@ -336,7 +337,7 @@ routing backend; later phases are **proposed and not implemented**:
 | 10    | Real-time collaboration   |
 | 11    | Routing and public transport (11.3 UI awaiting approval)  |
 | 12    | Smart travel planning (rule-based suggestions and itinerary ordering implemented through 12.5.2; 12.6 integration QA awaiting final approval; AI off; 11.5 routing QA and itinerary refinements implemented, awaiting final approval) |
-| 13    | Production and launch     |
+| 13    | Production and launch (13.2 containers and deployment configuration awaiting approval; zero-cost Oracle Free Tier + Vercel + Supabase architecture) |
 
 ## Expenses (Phase 7)
 
@@ -1446,6 +1447,249 @@ To try it locally you need the backend with candidate retrieval on (`TRIPSYNC_CA
 `GEOAPIFY_API_KEY`, which spends real Geoapify credits on each generation), migrations up to V19 and the saved Wikidata
 snapshots imported; see the report's section "Development setup". Gemini stays off.
 
+
+## Production deployment (Phase 13.2, awaiting approval)
+
+TripSync is a portfolio project with a **zero recurring cost** requirement. The paid-VPS architecture of Phase 13.1 is
+superseded by three layouts that use the same backend image and the same code; only configuration differs (A and B are
+Oracle-based; **C, Northflank + Aiven, is now the preferred architecture; Oracle compatibility is kept but Oracle is no longer a dependency**). Nothing is
+deployed yet and nothing here is a production-readiness claim (see "Limits" at the end of this section).
+
+| | Architecture A (preferred) | Architecture B (low-memory fallback) |
+| --- | --- | --- |
+| Frontend | Vercel Hobby, static Expo export (already deployed) | the same |
+| VM | Oracle Cloud Free Tier, `VM.Standard.A1.Flex` (ARM64), about 4-6 GB RAM | the same family, 1-2 GB RAM (1 OCPU / 1 GB may be all that is available) |
+| Containers | backend + Nginx + PostgreSQL 17 (Docker Compose) | backend + Nginx |
+| Database | local container, named volume, never published | external PostgreSQL over verified TLS (provider not chosen yet) |
+| Auth | Supabase Auth (external) | the same |
+| Compose profile | `COMPOSE_PROFILES=local-db` | none |
+
+The browser talks to the backend **directly over HTTPS** (`EXPO_PUBLIC_API_URL`); nothing is proxied through Vercel.
+Gemini stays off: `docker-compose.prod.yml` hard-codes `TRIPSYNC_AI_ENABLED=false`.
+
+### What was added
+
+| Path | Purpose |
+| --- | --- |
+| `backend/Dockerfile`, `backend/.dockerignore` | Java 21, multi-stage (Maven Wrapper build stage, JRE-only Alpine runtime), `linux/amd64` and `linux/arm64` from one file, non-root uid 10001, layered jar, graceful shutdown, health check, OCI labels. Base images pinned by digest. |
+| `docker-compose.prod.yml` | backend, Nginx, optional `db` (profile `local-db`); two networks (`edge`, and `data` which is `internal`), read-only root file systems, dropped capabilities, memory/CPU limits, log rotation, restart policies, health-based start order. Only Nginx publishes ports. The development `docker-compose.yml` is untouched. |
+| `deploy/nginx/` | `nginx.conf` and the server template: TLS, redirect, REST proxy, SSE location, limits, hidden Actuator. |
+| `deploy/production.env.example`, `deploy/profiles/*.env` | every variable name with placeholders only; sizing profiles for Architecture A (4 GB) and B (1 GB). |
+| `deploy/scripts/` | `build-image.sh` (exact tag `<version>-<git sha>`), `make-test-cert.sh` (disposable test certificates only). |
+| `deploy/tests/` | the integration tests and measurement tooling described below (Linux + Docker). |
+| `backend/.../config/ProductionConfigGuard` | refuses to start the `prod` profile with unsafe or incomplete configuration. |
+| `frontend/scripts/check-public-env.mjs`, `scan-export.mjs`, `vercel.json` | build-time check of the public variables, scan of the export for credentials, rewrite and header rules. |
+
+### Build and run
+
+```bash
+# 1. Image (exact, traceable tag; refuses a dirty backend/ tree). Add PLATFORMS=linux/amd64,linux/arm64 and PUSH=<registry/name> to push a multi-arch image.
+deploy/scripts/build-image.sh                      # -> tripsync-backend:<version>-<sha>
+
+# 2. Configuration (placeholders only in the repository; the real file stays on the server, mode 600, git-ignored)
+cp deploy/production.env.example deploy/.env.production      # fill in every CHANGE_ME
+# Architecture A:  --env-file deploy/.env.production                                  (COMPOSE_PROFILES=local-db, DB_HOST=db, DB_SSL_MODE=disable)
+# Architecture B:  --env-file deploy/.env.production --env-file deploy/profiles/vm-1gb-external-db.env
+#                  and DB_HOST=<provider host>, DB_SSL_MODE=verify-full in the first file
+
+# 3. Certificates: fullchain.pem and privkey.pem in NGINX_CERT_DIR (real ones are a later phase; deploy/scripts/make-test-cert.sh makes disposable ones)
+docker compose --env-file deploy/.env.production -f docker-compose.prod.yml config   # fails and names any missing variable
+docker compose --env-file deploy/.env.production -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml ps                                          # backend becomes "healthy" once Flyway has finished
+```
+
+**Environment variables** (names only; see `deploy/production.env.example`). Mandatory, no default, startup refused if
+missing: `TRIPSYNC_IMAGE`, `DB_HOST`, `DB_SSL_MODE`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `SUPABASE_URL`,
+`SUPABASE_PUBLISHABLE_KEY`, `CORS_ALLOWED_ORIGINS`, `API_SERVER_NAME`, `NGINX_CERT_DIR`. Optional: `DB_PORT`,
+`DB_JDBC_OPTIONS`, `DB_POOL_MAX`, `DB_POOL_MIN_IDLE`, `GEOAPIFY_API_KEY`, `UNSPLASH_ACCESS_KEY`,
+`TRIPSYNC_CANDIDATES_ENABLED`, `SUGGESTION_PROPOSAL_SECRET`, `JAVA_OPTS`, `SERVER_THREADS_MAX`, `SHUTDOWN_TIMEOUT`,
+`BACKEND_MEM_LIMIT`, `BACKEND_CPUS`, `DB_MEM_LIMIT`, `DB_CPUS`, `PG_*`, `NGINX_MEM_LIMIT`, `NGINX_BIND_ADDRESS`,
+`NGINX_HTTP_PORT`, `NGINX_HTTPS_PORT`, `API_HSTS_MAX_AGE`, `API_SSE_READ_TIMEOUT`, `LOG_MAX_SIZE`, `LOG_MAX_FILE`.
+
+### The `prod` profile fails closed
+
+`application-prod.yml` has no defaults for the database, Supabase or CORS, and `ProductionConfigGuard` runs before any
+bean (so before a database connection) and refuses to start when:
+
+- the database password, user, host or name is missing, or `DB_SSL_MODE` is anything but `verify-full`; `disable` is
+  accepted only for a loopback or single-label host such as the Compose service `db` (`require`, `verify-ca`, `prefer`
+  and `allow` do not verify the server and are refused);
+- `CORS_ALLOWED_ORIGINS` is empty or contains a wildcard, `http://`, `localhost`, a path or anything that is not an exact
+  `https://host[:port]` origin;
+- `SUPABASE_URL` is missing or not https (JWKS validation is unchanged: ES256 only, issuer, audience, mandatory `exp`), or
+  `SUPABASE_PUBLISHABLE_KEY` is missing or not a publishable key (the existing rules refuse secret and `service_role` keys).
+
+Messages name the setting and never repeat a value. Other production settings: graceful shutdown (event streams are told
+to reconnect first, then in-flight requests drain), forwarded headers trusted from the proxy only, 16 KB headers and 64 KB
+bodies, no error detail in responses, HikariCP sized by `DB_POOL_MAX` (milliseconds; keep-alive 4 min, max lifetime
+25 min), Flyway strict and forward-only (no clean, no out-of-order), and a **separate management port** bound to
+127.0.0.1 of the container that exposes only `health` (probes on, no details). The public Nginx port serves
+`/api/v1/**` only; `/actuator/**` is a 404 there. Flyway takes a PostgreSQL advisory lock: use a **direct** connection to
+an external database, not a transaction-mode pooler.
+
+pgjdbc 42.7 with `sslmode=verify-full` and no `sslrootcert` looks for `~/.postgresql/root.crt` (and `sslrootcert=system` is read as a file named `system` in this driver version, measured) and does **not** fall back
+to the JVM trust store (measured: startup stops with "Could not open SSL root certificate file"). For an external
+provider, mount its CA certificate read-only and set `DB_JDBC_OPTIONS=&sslrootcert=/path/in/container` (the image's public
+CA bundle is `/etc/ssl/certs/ca-certificates.crt`; whether it suffices depends on the provider and is not verified here).
+
+### Nginx and event streams
+
+HTTP on 80 only redirects, answers the ACME HTTP-01 path (`/.well-known/acme-challenge/`, for later certificate issuance)
+and `/healthz`; HTTPS on 443 uses `fullchain.pem` and `privkey.pem` from a mounted directory (TLS 1.2/1.3, no tickets, HSTS
+with a configurable `max-age`, default 300 s until HTTPS is verified end to end). Unknown host names are rejected
+(`return 444`, `ssl_reject_handshake`). `X-Forwarded-For` is replaced with the real peer address, never appended to.
+`GET /api/v1/trips/{uuid}/events` has its own location: no proxy buffering or cache, no compression, `Connection` cleared,
+a 120 s read timeout (heartbeats come every 20 s and a stream is closed by the backend after 30 minutes or at token
+expiry), per-address limits of 25 concurrent streams and 20 requests/s with bursts, and the backend's own limits (5 per
+user, 200 in all) unchanged. REST has a 60 s read timeout, 128 KB bodies (the backend's largest cap is 96 KB, suggestion apply), 40 concurrent
+connections and 20 requests/s per address (429 above that). Only the methods the API uses are allowed. CORS is decided by the
+backend (exact allow-list, no credentials); Nginx adds no CORS headers. An address behind a shared NAT shares the per-address
+budget; if a CDN is put in front later, `real_ip` must be configured first.
+
+### Low-memory feasibility (measured)
+
+The real image, PostgreSQL 17, a cgroup memory limit with swap equal to the limit, and `--cpus 1`, on a native
+`linux/amd64` Intel i7-8700K under WSL2 (cgroup v1, kernel 5.15). **Everything below is x86-64; none of it is a
+measurement of an Ampere A1 core** (see "ARM64"). Workload: 30 users, 1,000 activities, 60 event streams, 16 concurrent
+workers with think time for 60 s ("stress"; the CPU limit was saturated), or 10 users, 20 streams, 4 workers, about
+70 requests/s for 90 s ("light"). No errors, no dropped stream and no OOM kill in any run listed.
+
+| Container limit | Heap / metaspace / code cache | JIT | Start (Spring "Started") | Idle RSS | Peak RSS (stress) | Stress req/s, `GET activities` p95 | Peak RSS (light) |
+| --- | --- | --- | ---: | ---: | ---: | --- | ---: |
+| 512 MiB | 160 m / 136 m / 56 m | C1+C2 | 13.8 s | 306 MiB | 388 MiB | 168 req/s, 75 ms | 374 MiB |
+| 512 MiB | 160 m / 136 m / 48 m | **C1 only** | **6.9 s** | **274 MiB** | **318 MiB** | **263 req/s, 32 ms** | **305 MiB** |
+| 640 MiB | 256 m / 128 m / 48 m | C1+C2 | 14.0 s | 314 MiB | 407 MiB | 134 req/s, 136 ms | 377 MiB |
+| 640 MiB | 224 m / 144 m / 48 m | C1 only | 7.1 s | 285 MiB | 325 MiB | 265 req/s, 33 ms | |
+| 768 MiB | 320 m / 144 m / 48 m | C1+C2 | 14.2 s | 322 MiB | 393 MiB | 155 req/s, 84 ms | |
+| 1 GiB | 512 m / 160 m / 64 m | C1+C2 | 14.1 s | 357 MiB | 435 MiB | 153 req/s, 81 ms | 414 MiB |
+
+Further: 200 simultaneous event streams (the backend's cap) fit in 512 MiB (peak 351 MiB with C1 only) with no refusals and
+first events after 0.8 s (p50) while 40 users wrote; a 5-minute soak at about 73 requests/s (21,868 requests, 0 errors) grew
+by 30 MiB at most; a 384 MiB limit also survived the light workload (peak 297 MiB; below the range asked for, informational).
+On the 1-OCPU limit C2 compilation competes with the requests: the C1-only setting halves start-up, lowers the peak by
+about 70 MiB and raises stress throughput by 56 %, without removing any feature. Full GCs (4 to 15 per run, up to 240 ms)
+are triggered by the code cache and metaspace thresholds, not by heap pressure (live set about 52 MiB).
+
+Findings that matter for sizing: **heap is not the constraint, native memory is.** The same code run with a 192 MiB heap and
+a 112 MiB metaspace cap stopped with `OutOfMemoryError: Metaspace` (exit code 3, container not OOM-killed) under load; 136 MiB
+was enough. The idle floor of the JVM is about 275-310 MiB of RSS whatever the heap, so a limit below about 384 MiB is not
+useful even if the light workload survives it.
+
+**Verdict for a 1 OCPU / 1 GB VM: marginal, not production-ready.** Counting the backend at its 512 MiB limit, Nginx
+(about 10 MiB), the Docker daemon and containerd (measured 164 MiB, 89 + 75, with one container on the x86 test host), and an Ubuntu 20.04 base with
+the Oracle Cloud agent (**not measured; assumed 200-300 MiB**), the worst case reaches or exceeds the roughly 950 MiB the VM
+exposes, and a realistic case (backend about 350 MiB) leaves about 150-200 MiB with no swap. That can serve a demo with a
+handful of users at low traffic; it leaves no room for log bursts, package updates or a second process, and a 1-core ARM
+host may be slower than the test host (unmeasured). 2 GB with the same image is a comfortable fallback; 4 GB or more is
+Architecture A. Do not take this table as a capacity claim before the Phase 13.3 measurement on the real VM.
+
+### Architecture C: Northflank Developer Sandbox + Aiven Free PostgreSQL (measured at 0.2 vCPU / 512 MB)
+
+Newer infrastructure facts supplied by the owner (not verified by me against the providers): Oracle capacity is still
+unavailable even at 1 OCPU / 1 GB; the preferred architecture is a Northflank Developer Sandbox service (`nf-compute-20`: 0.2
+shared vCPU, 512 MB RAM, one always-on instance, Europe West/London, managed HTTPS ingress) with an Aiven Free PostgreSQL
+(1 CPU, 1 GB RAM, 1 GB storage, **20 connections maximum**, PostgreSQL **18.7**). Same image, same code; there is **no Nginx
+container**, the platform terminates TLS. Step-by-step instructions (GHCR image, service, variables, CA secret file, health check, deployment order including the
+Vercel build, residual risks without Nginx) are in **`deploy/northflank.md`**; the variables are in
+`deploy/profiles/northflank-aiven.env`; the least-privilege PostgreSQL roles are in `deploy/postgres/`. Nothing was deployed
+and neither provider was contacted.
+
+**Separate database roles.** Flyway authenticates as `tripsync_migrator` (`FLYWAY_USER`/`FLYWAY_PASSWORD`, its own direct
+connection with the same verified TLS options) and the application as `tripsync_app` (`POSTGRES_USER`); without
+`FLYWAY_USER` both use the runtime role (local development and Architecture A/B unchanged). The start-up guard refuses `avnadmin` for
+either. `deploy/postgres/provision-roles.sql`, `migrator-grants.sql` and `verify-privileges.sql` set and check the privileges: the
+migrator owns every object, the app role has DML only (no DDL, no TRUNCATE, no temporary tables, no access to
+`flyway_schema_history`), and role connection limits (app 12, migrator 2) keep two overlapping instances plus Flyway inside the
+20 connections. Measured on a disposable PostgreSQL 18.7 over verify-full TLS with a non-superuser administrator
+(`run-integration.sh roles`, 45/45): migrations from empty applied as the migrator, normal CRUD through the API, 15 DDL and
+history-write attempts refused, a later migration's table usable at once, the history readable by the app role only until
+`migrator-grants.sql` is run the second time (right after the first deployment).
+
+Measured locally with the real image, a **disposable PostgreSQL 18.7** (`postgres:18-alpine`), `--memory 512m` with swap equal
+to the limit, **`--cpus 0.2`**, the C1-only profile, 20 threads, pool 8, the Supabase provider double. x86-64, WSL2.
+
+| Run | Start ("Started") | Idle RSS | Peak RSS / cgroup | Throughput | p50 / p95 of reads | Errors |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| light (10 users, 20 streams, 4 workers, 90 s) | 36.5 s | 276 MiB | 308 / 332 MiB | 41.5 req/s (CPU 19.7 % of the 0.2 limit) | 25-31 ms / 76-79 ms; writes p95 180-200 ms | 0 |
+| 200 streams (40 users writing, 90 s) | 40.5 s | 272 MiB | 338 / 418 MiB (68 MiB is reclaimable page cache) | 42.7 req/s | 21-26 ms / 72-79 ms; max 4.5 s | 0 |
+
+All 200 streams opened with none refused or dropped; first event after 3.7 s (p50) / 6.1 s (p95). No OOM kill, no
+`OutOfMemoryError`. Findings: (1) **the CPU, not the memory, is the limit**: the backend sat at the 0.2 ceiling, start-up is
+5 times slower than with 1 CPU (37-41 s against 7 s), and there are 6 full GCs of up to 0.7 s per run, so a health check needs an
+initial delay of at least 90 s; (2) memory fits 512 MB with about 90 MiB of margin at 200 streams, which is not much; (3) it
+serves a demo of a handful of users, not load. Flyway and the application ran on PostgreSQL 18.7 without changes (the
+migrations applied in the 37 s start-up above; the backend test suite on PostgreSQL 18 is listed under "Tests").
+
+**Final production configuration, measured** (pool 6 / min idle 1, verify-full TLS to PostgreSQL 18.7 with `max_connections=20`, the two roles, 0.2 vCPU, 512 MiB):
+start "Started" 37-38 s (healthy 44 s); light load 43 req/s, read p95 74-78 ms, peak RSS 309 MiB; 200 streams peak RSS 342 MiB, 0
+refused or dropped, first event 4.5 s p50; the app role never held more than 6 connections; 0 errors, 0 OOM kills. Pool 8 and pool 6
+give the same throughput, the CPU is the limit; production uses 6.
+
+What changes without Nginx, and what is **not** verified:
+- **Lost protections.** Per-IP request and stream limits, the 64 KB body limit and the method filter lived in Nginx. The
+  application keeps Tomcat's 16 KB header and 64 KB form limits, 20 worker threads, a pool of 6 and authentication on every
+  route except health; there is no application-level per-IP rate limit. Check whether the platform offers one.
+- **Health check.** The platform needs an HTTP path on the public port: use `GET /api/v1/health` on 8080 (public by design,
+  no details). The management port 8081 is loopback-only inside the container and is not reachable by the platform.
+- **Forwarded headers.** `server.forward-headers-strategy=native` trusts `X-Forwarded-*` only from Tomcat's default internal
+  ranges. The application never reads the client address or scheme, so an untrusted ingress address changes nothing today.
+- **Event streams.** Tested locally with the backend reached directly (no proxy). Unverified: whether Northflank's ingress
+  buffers `text/event-stream`, its idle and total timeouts (the backend sends a heartbeat every 20 s and closes a stream at
+  30 min, clients reconnect), and its connection cap. Set the heartbeat below the ingress idle timeout once known.
+- **Aiven TLS.** Use `DB_SSL_MODE=verify-full` and mount Aiven's project CA as a secret file, then
+  `DB_JDBC_OPTIONS=&sslrootcert=/path/to/ca.pem` (pgjdbc does not use the Java trust store for `verify-full`: measured, the
+  start-up fails without it). Pool 6 keeps two overlapping instances during a deploy (12) plus the Flyway connection under 20.
+- **Unverified on the platform:** the actual CPU share under neighbours (a "shared" vCPU may be slower than the 0.2 cap I
+  imposed), always-on behaviour, secret-file support, build from the Dockerfile, the Aiven CA/host/port, idle disconnects and
+  the free-plan power-off rules.
+
+### ARM64
+
+The image is one multi-platform Dockerfile; the Maven stage runs on the build machine's architecture and only the JRE
+stage is per target. Built and booted **under QEMU user emulation** on an AMD64 host (build, `uname -m` = `aarch64`,
+Temurin 21 `aarch64`, application start, Flyway, health): the details and the emulated timings are in the Phase 13.2 report;
+emulated speed says nothing about real Ampere performance, and no native ARM64 measurement exists yet.
+
+### Tests
+
+`deploy/tests/run-integration.sh [startup|modeA|modeB|browser|all]` (Linux with Docker Compose; everything is
+disposable: containers `t132*`, test certificates, a Supabase provider double `fake-supabase.mjs`, ports on 127.0.0.1) checks
+refusal of unsafe configuration, both architectures, TLS verification, Nginx, authentication and account isolation, CORS,
+event streams and reconnection, persistence, database outage and recovery, graceful stop, network isolation, secrets in
+image layers, and (with Windows Chrome via WSL interop) the cross-origin behaviour of a real browser. `deploy/tests/measure.sh`
+and `load.mjs` produce the measurements above. No real provider is ever called, and no existing database is touched.
+
+Results on the final image: start-up refusals 44/44; roles mode 45/45; architectures A and B, TLS, Nginx, authentication, CORS, streams,
+persistence, outage, shutdown and network isolation 161 PASS / 0 FAIL; real Chrome 27/27. The backend suite (5,468 tests,
+0 failures, 0 skipped) passes against **PostgreSQL 17 and against PostgreSQL 18.7** (`postgres:18-alpine`, the Aiven free
+version), and `ProductionConfigGuardTest` has 48 tests. Frontend: `tsc` clean; the full Jest run had 4 files time out under
+CPU contention and all 387 of their tests pass when run alone.
+
+### Frontend (Vercel) review
+
+`frontend/vercel.json` builds with `node scripts/check-public-env.mjs && npx expo export --platform web`. The check fails the
+**next** Vercel build, naming variables only, unless `EXPO_PUBLIC_API_URL` is an https URL that is not localhost,
+`EXPO_PUBLIC_SUPABASE_URL` is https, the Supabase key is `sb_publishable_...`, and no public variable looks like a secret
+or a provider key. In a production bundle `src/api/config.ts` throws instead of falling back to `http://localhost:8080`
+(the fallback exists only in development and tests, and does not reach the bundle). Rewrites send every application route
+(deep links, `/auth/callback`, `/reset-password`, `/invitations/<id>`, `/trips/<id>`, refreshes) to `index.html`, and leave
+missing files under `/_expo/`, `/assets/`, `/maplibre-gl/` or with an extension as real 404s. Static headers added:
+`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy`.
+
+**Required at the later deployment phase (nothing live was changed in 13.2):** set `EXPO_PUBLIC_API_URL` in the Vercel
+project before the next build (otherwise that build fails by design); add the Vercel origin to `CORS_ALLOWED_ORIGINS` and the
+API host to the frontend's CSP; keep the Supabase redirect URLs and Google OAuth origins as documented above. **CSP
+readiness:** the app needs `connect-src` for the API origin, the Supabase project (REST, auth, realtime not used) and the map
+style/tiles/glyph host (OpenFreeMap by default), `img-src` for Unsplash and tile images, `worker-src blob:` for MapLibre,
+`style-src 'unsafe-inline'` for React Native Web, and a `script-src 'self'` that still needs the inline bootstrap checked.
+It was not enabled: a wrong CSP breaks sign-in or maps, so it needs the real hosts and a report-only trial first.
+
+### Limits (not done in 13.2)
+
+No Oracle VM, DNS, real certificate, external database, production Supabase/OAuth/SMTP change, backup automation, CI/CD,
+persistent provider quota ledger or public release. Ubuntu 20.04 (the owner's choice) is past standard support: security
+updates need Ubuntu Pro/ESM or an upgrade before launch, and Docker's package support for that release is unverified. The
+in-memory provider limits remain per instance and are not spending caps (PLAN.md section 15).
 
 ## Makefile shortcuts
 
