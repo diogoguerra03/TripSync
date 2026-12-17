@@ -1,0 +1,6 @@
+# Build context of backend/Dockerfile: sources and the Maven Wrapper only.
+**
+!pom.xml
+!mvnw
+!.mvn/wrapper/maven-wrapper.properties
+!src/main/**

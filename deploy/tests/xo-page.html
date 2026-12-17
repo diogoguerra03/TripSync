@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>xo</title>
+<pre id="out"></pre>
+<script>
+  // Cross-origin requests the way the app makes them: fetch() with Authorization (a preflighted request) and
+  // credentials omitted; the event stream is read with fetch() and a stream reader.
+  const q = new URLSearchParams(location.search);
+  const token = q.get('token');
+  const trip = q.get('trip');
+  const API = 'https://api.tripsync.test/api/v1';
+  const results = {};
+  const rec = (k, ok, extra = {}) => (results[k] = { ok, ...extra });
+  const authHeaders = (json) => ({ Authorization: 'Bearer ' + token, Accept: 'application/json', ...(json ? { 'Content-Type': 'application/json' } : {}) });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const allowed = location.origin === 'https://app.tripsync.test';
+
+  async function attempt(name, fn) {
+    try {
+      const r = await fn();
+      return { name, value: r };
+    } catch (e) {
+      return { name, error: String(e) };
+    }
+  }
+
+  (async () => {
+    if (allowed) {
+      const me = await attempt('GET /me', async () => {
+        const r = await fetch(API + '/me', { headers: authHeaders(false), credentials: 'omit' });
+        return { status: r.status, body: await r.json() };
+      });
+      rec('GET /me with Authorization (preflighted)', me.value?.status === 200, { err: me.error });
+
+      const noTok = await attempt('401', async () => {
+        const r = await fetch(API + '/me', { headers: { Accept: 'application/json', Authorization: 'Bearer nope' }, credentials: 'omit' });
+        return { status: r.status };
+      });
+      rec('401 is readable cross-origin (CORS headers on errors)', noTok.value?.status === 401, { err: noTok.error });
+
+      const create = await attempt('POST', async () => {
+        const r = await fetch(API + '/trips/' + trip + '/activities', {
+          method: 'POST', headers: authHeaders(true), credentials: 'omit',
+          body: JSON.stringify({ title: 'From the browser', date: '2027-03-03' }),
+        });
+        return { status: r.status };
+      });
+      rec('POST JSON (preflight with Content-Type) -> 201', create.value?.status === 201, { err: create.error, got: create.value });
+
+      const patch = await attempt('PATCH', async () => {
+        const r = await fetch(API + '/me', { method: 'PATCH', headers: authHeaders(true), credentials: 'omit', body: JSON.stringify({ displayName: 'Browser Test' }) });
+        return { status: r.status };
+      });
+      rec('PATCH and DELETE are allowed methods', patch.value?.status === 200, { err: patch.error, got: patch.value });
+
+      // SSE through Nginx, cross-origin, by fetch + reader (as the app does).
+      const sse = await attempt('SSE', async () => {
+        const ac = new AbortController();
+        const r = await fetch(API + '/trips/' + trip + '/events', { headers: { Accept: 'text/event-stream', Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'omit', signal: ac.signal });
+        const ct = r.headers.get('content-type');
+        const reader = r.body.getReader();
+        const dec = new TextDecoder();
+        let text = '';
+        const t0 = performance.now();
+        let firstMs = null, postedAt = null, changeMs = null;
+        const deadline = performance.now() + 9000;
+        (async () => {
+          await sleep(1500);
+          postedAt = performance.now();
+          await fetch(API + '/trips/' + trip + '/activities', { method: 'POST', headers: authHeaders(true), credentials: 'omit', body: JSON.stringify({ title: 'Live change', date: '2027-03-04' }) });
+        })();
+        while (performance.now() < deadline) {
+          const { value, done } = await Promise.race([reader.read(), sleep(9000).then(() => ({ done: true }))]);
+          if (done) break;
+          text += dec.decode(value);
+          if (firstMs === null) firstMs = performance.now() - t0;
+          if (changeMs === null && /event: ?change/.test(text) && postedAt) changeMs = performance.now() - postedAt;
+          if (changeMs !== null && /:hb/.test(text)) break;
+        }
+        ac.abort();
+        return { status: r.status, ct, firstMs: Math.round(firstMs), changeMs: Math.round(changeMs), ready: /event: ?ready/.test(text), heartbeat: /:hb/.test(text) };
+      });
+      const s = sse.value;
+      rec('SSE: 200 text/event-stream cross-origin', s?.status === 200 && /text\/event-stream/.test(s?.ct ?? ''), { err: sse.error, got: s });
+      rec('SSE: ready arrives at once (no proxy buffering)', !!s?.ready && s.firstMs < 1500, { got: s });
+      rec('SSE: a change made in the same page arrives (< 2 s)', s?.changeMs != null && s.changeMs < 2000, { got: s });
+      rec('SSE: heartbeat comments arrive', !!s?.heartbeat, { got: s });
+    } else {
+      // Another origin: the browser must refuse to hand the response over.
+      for (const [label, init, path] of [
+        ['blocked: GET /me with Authorization', { headers: authHeaders(false) }, '/me'],
+        ['blocked: POST JSON', { method: 'POST', headers: authHeaders(true), body: '{}' }, '/trips'],
+      ]) {
+        const r = await attempt(label, async () => { const x = await fetch(API + path, { ...init, credentials: 'omit' }); return x.status; });
+        rec(label, !!r.error && /TypeError|Failed to fetch/.test(r.error), { got: r });
+      }
+      const sse = await attempt('SSE', async () => { const x = await fetch(API + '/trips/' + trip + '/events', { headers: { Accept: 'text/event-stream', Authorization: 'Bearer ' + token } }); return x.status; });
+      rec('blocked: event stream', !!sse.error && /TypeError|Failed to fetch/.test(sse.error), { got: sse });
+    }
+    document.getElementById('out').textContent = JSON.stringify(results);
+    document.documentElement.dataset.done = '1';
+  })();
+</script>

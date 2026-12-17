@@ -1,0 +1,162 @@
+# TripSync production-style stack: backend + Nginx, and (optionally) a local PostgreSQL 17.
+# Separate from docker-compose.yml, which is the DEVELOPMENT database only and publishes port 5432.
+#
+#   Architecture A (everything on one VM):   COMPOSE_PROFILES=local-db   DB_HOST=db   DB_SSL_MODE=disable
+#   Architecture B (external PostgreSQL):    COMPOSE_PROFILES=           DB_HOST=<provider host>   DB_SSL_MODE=verify-full
+#
+#   docker compose --env-file deploy/.env.production -f docker-compose.prod.yml up -d
+#
+# Configuration comes only from the environment file (deploy/production.env.example lists every name; placeholders only).
+# Nothing here is a credential. Only Nginx publishes ports; PostgreSQL and the Spring Boot ports are never published.
+
+name: ${COMPOSE_PROJECT_NAME:-tripsync}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
+services:
+  db:
+    profiles: [local-db]
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-128MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-40}
+      - -c
+      - work_mem=${PG_WORK_MEM:-4MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-32MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-384MB}
+      - -c
+      - listen_addresses=*
+      - -c
+      - log_min_duration_statement=${PG_LOG_MIN_DURATION:-1000}
+    volumes:
+      - tripsync-db-data:/var/lib/postgresql/data
+    networks: [data]            # internal network only: no route to or from the outside, nothing published
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]   # what the image's entrypoint needs to drop to the postgres user
+    stop_grace_period: 60s
+    mem_limit: ${DB_MEM_LIMIT:-768m}
+    cpus: ${DB_CPUS:-1.0}
+    pids_limit: 200
+    logging: *logging
+
+  backend:
+    image: ${TRIPSYNC_IMAGE:?set TRIPSYNC_IMAGE to an exact tag or digest, never latest}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false          # not started in external-database mode (no local-db profile)
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      # Database (identical for a local container and an external provider)
+      DB_HOST: ${DB_HOST:?set DB_HOST}
+      DB_PORT: ${DB_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      # Migrations may run as a more privileged role than the runtime (deploy/postgres/); default: the same role.
+      FLYWAY_USER: ${FLYWAY_USER:-${POSTGRES_USER}}
+      FLYWAY_PASSWORD: ${FLYWAY_PASSWORD:-${POSTGRES_PASSWORD}}
+      DB_SSL_MODE: ${DB_SSL_MODE:?set DB_SSL_MODE (disable for the local db container, verify-full for an external one)}
+      DB_JDBC_OPTIONS: ${DB_JDBC_OPTIONS:-}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-2}
+      # Authentication and browser access
+      SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?set SUPABASE_PUBLISHABLE_KEY}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?set CORS_ALLOWED_ORIGINS}
+      # Optional providers (blank disables the feature). The AI provider stays off: not configurable from here.
+      GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
+      UNSPLASH_ACCESS_KEY: ${UNSPLASH_ACCESS_KEY:-}
+      TRIPSYNC_CANDIDATES_ENABLED: ${TRIPSYNC_CANDIDATES_ENABLED:-false}
+      TRIPSYNC_AI_ENABLED: 'false'
+      GOOGLE_GEMINI_API_KEY: ''
+      SUGGESTION_PROPOSAL_SECRET: ${SUGGESTION_PROPOSAL_SECRET:-}
+      # JVM and server sizing
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=50 -XX:+UseSerialGC -Xss512k -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError -XX:-UsePerfData}
+      SERVER_THREADS_MAX: ${SERVER_THREADS_MAX:-40}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-25s}
+    # No "ports": reachable only by Nginx (edge) and, for the database, over the internal data network.
+    expose: ['8080']
+    networks: [edge, data]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    stop_grace_period: ${BACKEND_STOP_GRACE:-40s}
+    mem_limit: ${BACKEND_MEM_LIMIT:-1g}
+    memswap_limit: ${BACKEND_MEM_LIMIT:-1g}      # no swap for the container: an overrun is an OOM kill and a restart, not thrashing
+    cpus: ${BACKEND_CPUS:-1.0}
+    pids_limit: 300
+    logging: *logging
+
+  nginx:
+    image: ${NGINX_IMAGE:-nginxinc/nginx-unprivileged:1.28-alpine@sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_SERVER_NAME: ${API_SERVER_NAME:?set API_SERVER_NAME (the public host name of the API)}
+      API_HTTPS_PORT_SUFFIX: ${API_HTTPS_PORT_SUFFIX:-}
+      API_HSTS_MAX_AGE: ${API_HSTS_MAX_AGE:-300}
+      API_SSE_READ_TIMEOUT: ${API_SSE_READ_TIMEOUT:-120s}
+      NGINX_ENVSUBST_FILTER: ^API_
+    ports:
+      - '${NGINX_BIND_ADDRESS:-0.0.0.0}:${NGINX_HTTP_PORT:-80}:8080'
+      - '${NGINX_BIND_ADDRESS:-0.0.0.0}:${NGINX_HTTPS_PORT:-443}:8443'
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/templates:/etc/nginx/templates:ro
+      - ${NGINX_CERT_DIR:?set NGINX_CERT_DIR (a directory with fullchain.pem and privkey.pem)}:/etc/nginx/certs:ro
+      - ${NGINX_ACME_DIR:-./deploy/acme}:/var/www/acme:ro
+    networks: [edge]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /etc/nginx/conf.d:size=1m,uid=101,gid=101
+      - /var/cache/nginx:size=32m,uid=101,gid=101
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    stop_grace_period: 30s
+    mem_limit: ${NGINX_MEM_LIMIT:-64m}
+    cpus: ${NGINX_CPUS:-0.5}
+    pids_limit: 100
+    logging: *logging
+
+networks:
+  edge: {}          # Nginx <-> backend, and the backend's outbound access (Supabase JWKS, providers)
+  data:
+    internal: true  # backend <-> db only; no outside connectivity
+
+volumes:
+  tripsync-db-data:

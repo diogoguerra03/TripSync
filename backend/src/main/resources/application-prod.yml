@@ -1,4 +1,112 @@
+# Production profile (SPRING_PROFILES_ACTIVE=prod). It FAILS CLOSED: there are deliberately no defaults for the database,
+# Supabase or CORS settings, so a missing value stops the application at startup instead of running with a development
+# value. Every secret comes from the environment; nothing here is a credential.
+#
+# Database (same image for a local container and for an external provider; only these values change):
+#   DB_HOST, DB_PORT (5432), POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD   mandatory
+#   DB_SSL_MODE         mandatory: disable (only for the single-label compose host "db" / loopback) or verify-full
+#   DB_JDBC_OPTIONS     optional extra JDBC URL parameters, each starting with "&" (e.g. &sslrootcert=/certs/root.crt)
+#   FLYWAY_USER, FLYWAY_PASSWORD   optional migration role (default: the runtime user); see deploy/postgres/
+#   DB_POOL_MAX         pool size (default 10); size it for the plan's connection limit
+# See com.tripsync.config.ProductionConfigGuard for the rules checked at startup.
+server:
+  # Nginx terminates TLS in front of the backend; trust only its X-Forwarded-* headers (Tomcat's remote-IP valve, whose
+  # default internal-proxy list is loopback and private ranges only: never a public address).
+  forward-headers-strategy: native
+  shutdown: graceful
+  max-http-request-header-size: 16KB
+  # server.error.* keeps its safe defaults (no message, binding errors, exception or stack in an error body); the
+  # application answers with its own problem+json (ApiExceptionHandler).
+  tomcat:
+    max-http-form-post-size: 64KB
+    max-swallow-size: 64KB
+    connection-timeout: 20s
+    keep-alive-timeout: 30s
+    accept-count: 50
+    threads:
+      max: ${SERVER_THREADS_MAX:40}
+      min-spare: 4
+    # Tomcat's access log is off; Nginx keeps the access log (no query strings, no tokens).
+
+spring:
+  main:
+    banner-mode: off
+  lifecycle:
+    # Open event streams are told to close first (tripsync.realtime.shutdown-wait), then in-flight requests drain.
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:25s}
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${POSTGRES_DB}?sslmode=${DB_SSL_MODE}${DB_JDBC_OPTIONS:}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    hikari:
+      pool-name: tripsync
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: 10000       # milliseconds (HikariCP properties are not durations)
+      validation-timeout: 3000
+      # Below the idle cut-offs of managed providers and load balancers (often 5-10 minutes of idleness).
+      keepalive-time: 240000
+      max-lifetime: 1500000
+      idle-timeout: 600000
+      # Starting without a database is not useful: stop so the restart policy retries, and the logs say why.
+      initialization-fail-timeout: 30000
+      data-source-properties:
+        ApplicationName: tripsync-backend
+        connectTimeout: 10
+        socketTimeout: 60
+        tcpKeepAlive: true
+  jpa:
+    show-sql: false
+  flyway:
+    # Migrations run on their OWN direct connection (not the Hikari pool) and may use a different, more privileged role
+    # than the application: FLYWAY_USER / FLYWAY_PASSWORD (default: the runtime POSTGRES_USER / POSTGRES_PASSWORD).
+    # Same host, TLS mode and extra options as the runtime URL (DB_SSL_MODE, DB_JDBC_OPTIONS). One extra connection,
+    # only while the application starts.
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${POSTGRES_DB}?sslmode=${DB_SSL_MODE}&ApplicationName=tripsync-migrate&connectTimeout=10&socketTimeout=120${DB_JDBC_OPTIONS:}
+    user: ${FLYWAY_USER:${POSTGRES_USER}}
+    password: ${FLYWAY_PASSWORD:${POSTGRES_PASSWORD}}
+    # Forward-only, strict: a changed or out-of-order migration stops startup. clean stays disabled (application.yml).
+    validate-on-migrate: true
+    out-of-order: false
+    baseline-on-migrate: false
+    # The migration lock is a PostgreSQL advisory lock: use a DIRECT connection, not a transaction-mode pooler.
+    lock-retry-count: 50
+
 management:
+  server:
+    # Separate port, never published or proxied: only the container health check (and an operator on the host's
+    # internal network) reaches it. The public port serves GET /api/v1/health and /actuator/health only.
+    port: ${MANAGEMENT_PORT:8081}
+    # Loopback inside the container: not reachable from other containers either, only by the container's own health check.
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health
   endpoint:
     health:
       show-details: never
+      show-components: never
+      probes:
+        enabled: true
+  health:
+    # Disk and ping add nothing and the disk path would be exposed in a detail view.
+    diskspace:
+      enabled: false
+
+logging:
+  level:
+    root: INFO
+    com.tripsync: INFO
+    org.springframework.security: WARN
+    com.zaxxer.hikari: WARN
+
+tripsync:
+  cors:
+    # Mandatory: no default. Exact https origins, comma-separated (see ProductionConfigGuard).
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  auth:
+    supabase-url: ${SUPABASE_URL}
+    allow-insecure-http: false
+  suggestions:
+    proposal-secret: ${SUGGESTION_PROPOSAL_SECRET:}

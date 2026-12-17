@@ -1,0 +1,40 @@
+# Test-only override of docker-compose.prod.yml: provider doubles and a disposable external database. Never deployed.
+services:
+  fake-supabase:
+    image: node:22-alpine
+    command: ['node', '/app/fake-supabase.mjs']
+    environment:
+      FAKE_SUPABASE_URL: https://supabase.test
+    volumes:
+      - ./deploy/tests/fake-supabase.mjs:/app/fake-supabase.mjs:ro
+      - ${TEST_CERT_DIR:?}:/certs:ro
+    networks:
+      edge:
+        aliases: [supabase.test]
+  extdb:
+    profiles: [ext-db]
+    image: ${EXTDB_IMAGE:-postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      # The bootstrap (super)user of the stand-in; the roles mode runs the backend as other, least-privilege roles.
+      POSTGRES_USER: ${EXTDB_BOOT_USER:-${POSTGRES_USER}}
+      POSTGRES_PASSWORD: ${EXTDB_BOOT_PASSWORD:-${POSTGRES_PASSWORD}}
+    command: ['postgres', '-c', 'ssl=on', '-c', 'ssl_cert_file=/certs/server.crt', '-c', 'ssl_key_file=/certs/server.key']
+    volumes:
+      - ${TEST_PGCERT_DIR:?}:/certs:ro
+    networks:
+      edge:
+        aliases: [extdb.test, extdb-wrong-name.test]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 3s
+      retries: 20
+  backend:
+    environment:
+      JAVA_OPTS: ${JAVA_OPTS} -Djavax.net.ssl.trustStore=/certs/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit
+      TRIPSYNC_REALTIME_HEARTBEAT: ${TEST_HEARTBEAT:-3s}
+    volumes:
+      - ${TEST_CERT_DIR:?}:/certs:ro
+    depends_on:
+      fake-supabase:
+        condition: service_started

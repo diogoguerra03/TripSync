@@ -72,3 +72,8 @@ playwright-report/
 *.sqlite
 *.sqlite3
 *.db
+
+# Deployment: real environment files and certificates never leave the server (the *.example file is the template)
+deploy/.env*
+deploy/certs/
+deploy/acme/
