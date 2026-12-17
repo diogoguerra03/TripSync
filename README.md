@@ -189,7 +189,7 @@ Limitations (no CSP yet, no per-IP rate limiting, in-memory provider limits, not
 | ------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------- |
 | Trip insights (rule-based checks)                                               | No            | Implemented                                                                           |
 | Day-order suggestions (shortest path through a day)                             | No            | Implemented                                                                           |
-| Itinerary suggestions from real place candidates (Geoapify, Wikidata snapshots) | No            | Implemented; production verification pending                                          |
+| Itinerary suggestions from real place candidates (Geoapify, Wikidata snapshots) | No            | Implemented; working in production (owner-reported manual QA)                         |
 | Gemini provider with budget and circuit breaker                                 | Yes           | Infrastructure only: not connected to any user-facing feature, disabled in production |
 
 Smart planning is deterministic and does not depend on Gemini. Every suggestion carries its origin (`AI` or
@@ -250,7 +250,7 @@ the [historical reference](docs/DEVELOPMENT_HISTORY.md#google-sign-in).
 Done: trips and collaboration, itinerary, maps and place search, expenses, checklists, bookings, live updates, routing,
 deterministic smart planning, containerisation and a first cloud deployment.
 
-Next: production verification of the Geoapify and Unsplash features, backend CI/CD, backups with a tested restore,
+Next: production verification of the Unsplash covers, place search and routing, backend CI/CD, backups with a tested restore,
 a Content-Security-Policy, persistent provider-cost accounting, invitation emails, and a privacy policy with account
 deletion. The detailed development record (in Portuguese) is [PLAN.md](PLAN.md).
 

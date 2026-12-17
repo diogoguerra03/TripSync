@@ -265,5 +265,5 @@ Offline quality gates for candidates (including a pending human relevance review
   ([PLAN.md](../PLAN.md) section 15).
 - Invitation emails are not sent: invitations appear in the invitee's in-app inbox.
 - Native (Android and iOS) apps are not validated beyond a manual development test; native maps are not implemented.
-- Routing, place search, candidates and covers are implemented and tested; production verification is pending.
+- Routing, place search, candidates and covers are implemented and tested. Itinerary suggestions (Geoapify candidates) and map markers were confirmed in production by the owner's manual QA; production verification of covers (Unsplash), place search and routing is still pending.
 - Gemini is not connected to any user-facing feature.
