@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNavInset } from '@/components/navigation/navInset';
 import { PageScrollContext, type PageScroll } from '@/components/pageScroll';
+import { usePullToRefresh } from '@/components/pullToRefresh/usePullToRefresh';
 import { Text } from '@/components/Text';
 import {
   colors,
@@ -60,6 +61,12 @@ type ScreenProps = {
    * it) with the subtitle under it in small type. Wide screens keep the full header.
    */
   compactHeader?: boolean;
+  /**
+   * Pull down from the top of the page to read its data again (phones; native uses the platform's
+   * own control). Resolves when the data layer is done. Leave it out where there is nothing to
+   * refresh: the page then has no pull at all.
+   */
+  onRefresh?: () => Promise<unknown>;
 };
 
 /** Scrollable page with a header and a centered, max-width content column. */
@@ -73,6 +80,7 @@ export function Screen({
   dense = false,
   stableScrollbar = false,
   compactHeader = false,
+  onRefresh,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const { isWide, padding } = useLayout();
@@ -83,6 +91,12 @@ export function Screen({
   // Read by a drag that scrolls the page when it nears an edge (see `pageScroll`).
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrolled = useRef(0);
+  // A phone's pull from the top. A wide web screen never pulls (it keeps its Refresh button).
+  const pull = usePullToRefresh({
+    onRefresh,
+    enabled: Platform.OS !== 'web' || !isWide,
+    scroller,
+  });
   // The furthest the page can scroll, once its size is known: a drag held at the bottom edge must
   // not count scrolling that did not happen.
   const sizes = useRef({ content: 0, view: 0 });
@@ -104,6 +118,7 @@ export function Screen({
     <PageScrollContext value={pageScroll}>
       <ScrollView
         ref={scroller}
+        refreshControl={pull.refreshControl}
         scrollEventThrottle={16}
         onLayout={(event) => {
           sizes.current.view = event.nativeEvent.layout.height;
@@ -159,6 +174,7 @@ export function Screen({
           {children}
         </View>
       </ScrollView>
+      {pull.overlay}
     </PageScrollContext>
   );
 }

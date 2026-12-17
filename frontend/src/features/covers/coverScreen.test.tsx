@@ -34,6 +34,16 @@ import { coverFixture as cover } from './testFixtures';
 
 let mockUserId = 'user-1';
 const mockSubscribers = new Set<() => void>();
+/**
+ * The scroll view's `refreshControl` prop is a React element (it points back at its owner, so it
+ * cannot be serialised). Only that element is dropped, and only under that key: every other prop and
+ * every rendered text, URL and attribute stays in the serialisation these assertions search.
+ */
+const withoutRefreshControl = (key: string, value: unknown) =>
+  key === 'refreshControl' && typeof value === 'object' && value !== null && '$$typeof' in value
+    ? undefined
+    : value;
+
 jest.mock('@/features/auth/AuthProvider', () => ({
   useAuth: () => {
     const id = jest.requireActual('react').useSyncExternalStore(
@@ -914,7 +924,7 @@ describe('a saved cover the app cannot read', () => {
   const nothingOfItShown = () => {
     expect(screen.queryByTestId('cover-banner')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Author a' })).toBeNull();
-    expect(JSON.stringify(screen.toJSON())).not.toContain('evil.test');
+    expect(JSON.stringify(screen.toJSON(), withoutRefreshControl)).not.toContain('evil.test');
   };
 
   it('shows nothing of it, and lets the owner remove it without any search', async () => {
@@ -981,7 +991,7 @@ describe('a saved cover the app cannot read', () => {
     await waitFor(() => expect(button('Remove cover')).toBeTruthy());
     // The links of the search results are theirs; nothing of the saved one is on the page.
     expect(screen.queryByTestId('cover-banner')).toBeNull();
-    expect(JSON.stringify(screen.toJSON())).not.toContain('evil.test');
+    expect(JSON.stringify(screen.toJSON(), withoutRefreshControl)).not.toContain('evil.test');
   });
 
   it('finds it by "Check again" too, and still claims no save', async () => {

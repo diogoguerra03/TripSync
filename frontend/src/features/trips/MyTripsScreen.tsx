@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -10,11 +11,13 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { useToast } from '@/components/feedback';
 import { Icon } from '@/components/Icon';
 import { Screen } from '@/components/Screen';
+import { useAuth } from '@/features/auth/AuthProvider';
 import { PendingInvitationsView } from '@/features/invitations/PendingInvitations';
 import { useMyInvitations } from '@/features/invitations/useMyInvitations';
 import { colors, spacing } from '@/theme';
 
 import { TripGrid, unmeasured } from './TripGrid';
+import { myTripsRefreshKeys, refetchActive } from './refreshQueries';
 import type { TripWithStatus } from './types';
 import { useTrips, type TripsResult } from './useTrips';
 
@@ -68,11 +71,14 @@ export function MyTripsView({
   refetch,
   inbox,
   inboxLoading = false,
+  onRefresh,
 }: TripsResult & {
   /** The pending-invitations card: independent of the trips below (it never hides them). */
   inbox?: ReactNode;
   /** The invitations are being read for the first time. */
   inboxLoading?: boolean;
+  /** Pull-to-refresh: reads the trips and the invitations again. */
+  onRefresh?: () => Promise<unknown>;
 }) {
   const hasTrips = active.length + upcoming.length + past.length > 0;
   const [waited, setWaited] = useState(false);
@@ -116,6 +122,7 @@ export function MyTripsView({
   return (
     <Screen
       title="My Trips"
+      onRefresh={onRefresh}
       subtitle="Plan, share and relive your journeys."
       action={
         !isLoading && !error && hasTrips ? (
@@ -212,8 +219,15 @@ export function MyTripsScreen() {
   }, [createdId, createdName, toast]);
 
   const inbox = useMyInvitations();
+  const queryClient = useQueryClient();
+  const userId = useAuth().user?.id ?? null;
+  const onRefresh = useCallback(
+    () => refetchActive(queryClient, myTripsRefreshKeys(userId)),
+    [queryClient, userId],
+  );
   return (
     <MyTripsView
+      onRefresh={onRefresh}
       {...trips}
       inbox={<PendingInvitationsView {...inbox} />}
       inboxLoading={inbox.isLoading}

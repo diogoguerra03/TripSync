@@ -593,3 +593,39 @@ describe('My Trips', () => {
     });
   });
 });
+
+describe('My Trips: pull-to-refresh', () => {
+  const pullControl = () => {
+    const roots = [screen.root!, ...screen.root!.queryAll((n) => n.type === 'RCTScrollView')];
+    const scroller = roots.find((n) => n.type === 'RCTScrollView')!;
+    return (
+      scroller.props.refreshControl as { props: { onRefresh: () => void; refreshing: boolean } }
+    ).props;
+  };
+
+  it('reads the trips again through the query cache, once, and shows what came back', async () => {
+    listMock.mockResolvedValueOnce([TRIPS[0]]);
+    await renderScreen();
+    await screen.findByText('Spring in Lisbon');
+    listMock.mockResolvedValueOnce([TRIPS[0], TRIPS[1]]);
+    await act(async () => pullControl().onRefresh());
+    expect(await screen.findByText('Cherry blossoms')).toBeTruthy();
+    expect(listMock).toHaveBeenCalledTimes(2);
+    expect(pullControl().refreshing).toBe(false);
+  });
+
+  it('keeps the saved trips and says so when the read fails, then recovers', async () => {
+    listMock.mockResolvedValueOnce([TRIPS[0]]);
+    await renderScreen();
+    await screen.findByText('Spring in Lisbon');
+    listMock.mockRejectedValueOnce(new ApiError('network', 0, 'offline'));
+    await act(async () => pullControl().onRefresh());
+    expect(screen.getByText('Spring in Lisbon')).toBeTruthy();
+    expect(await screen.findByText(/Showing saved results/)).toBeTruthy();
+    expect(pullControl().refreshing).toBe(false);
+    listMock.mockResolvedValueOnce([TRIPS[0], TRIPS[2]]);
+    await act(async () => pullControl().onRefresh());
+    expect(await screen.findByText('Old souks')).toBeTruthy();
+    expect(screen.queryByText(/Showing saved results/)).toBeNull();
+  });
+});

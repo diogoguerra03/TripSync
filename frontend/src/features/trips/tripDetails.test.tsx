@@ -319,6 +319,24 @@ describe('details states', () => {
     expect(await screen.findByRole('header', { name: 'Old souks (updated)' })).toBeTruthy();
   });
 
+  it('a failed pull-to-refresh keeps the trip, shows the one existing banner, and recovers', async () => {
+    await renderRouter(routes, { initialUrl: '/trips/old' });
+    expect(await screen.findByRole('header', { name: 'Old souks' })).toBeTruthy();
+    const pull = () =>
+      (screen.root!.queryAll((n) => n.type === 'RCTScrollView')[0] ?? screen.root!).props
+        .refreshControl.props;
+    getMock.mockRejectedValue(http(500));
+    await act(async () => pull().onRefresh());
+    expect(await screen.findByText(/Showing saved details/)).toBeTruthy();
+    expect(screen.getAllByText(/Showing saved details/)).toHaveLength(1);
+    expect(screen.getByRole('header', { name: 'Old souks' })).toBeTruthy();
+    expect(screen.getByText('Mint tea and spices.')).toBeTruthy();
+    getMock.mockResolvedValue({ ...base, name: 'Old souks (fresh)' });
+    await act(async () => pull().onRefresh());
+    expect(await screen.findByRole('header', { name: 'Old souks (fresh)' })).toBeTruthy();
+    expect(screen.queryByText(/Showing saved details/)).toBeNull();
+  });
+
   it('a trip whose refresh says 404 replaces the cached content with not found', async () => {
     client.setQueryData(tripKeys.list('user-1'), [base], { updatedAt: Date.now() - 120_000 });
     getMock.mockRejectedValue(http(404));

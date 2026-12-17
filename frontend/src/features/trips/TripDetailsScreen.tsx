@@ -35,6 +35,7 @@ import { LoadError } from '@/components/LoadError';
 import { UnderlineTabs } from '@/components/navigation/UnderlineTabs';
 import { useSectionEntrance } from '@/components/navigation/useSectionEntrance';
 import { Screen } from '@/components/Screen';
+import { refetchActive, tripRefreshKeys } from '@/features/trips/refreshQueries';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { dropBookings } from '@/features/bookings/bookingCache';
 import { BookingsSection } from '@/features/bookings/BookingsSection';
@@ -260,6 +261,10 @@ function TripDetailsPage({
   const busy = del.busy || leaving.busy;
   // Members and invitations live here, not in their section: whichever section is looked at, a
   // request under way keeps its lock and a lost role is still acted on.
+  const onRefresh = useCallback(
+    () => refetchActive(queryClient, tripRefreshKeys(userId, id, section)),
+    [queryClient, userId, id, section],
+  );
   const collaboration = useCollaboration(id, {
     confirming,
     isOwner: trip ? isOwner : null,
@@ -750,6 +755,8 @@ function TripDetailsPage({
         <Screen
           dense
           compactHeader
+          // The trip and the section being looked at, through the same queries as the live updates.
+          onRefresh={onRefresh}
           // The header, the notices and the tabs stay in the usual centred column whatever the
           // section; each section is centred in it too, but the itinerary beside its map, which
           // takes the whole (wider) page.
