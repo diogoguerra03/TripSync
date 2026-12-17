@@ -69,7 +69,7 @@ The original per-phase feature notes are kept as [historical documentation](docs
 | Backend               | Java 21, Spring Boot 4.2 (Web MVC, Security, Data JPA, Validation, Actuator), Maven; a modular monolith, one package per feature  |
 | Database              | PostgreSQL (17 locally, 18.7 in production), Flyway migrations (19, forward-only), HikariCP                                       |
 | Authentication        | Supabase Auth (email/password and Google OAuth); the backend is an OAuth2 resource server                                         |
-| Maps and integrations | MapLibre GL with OpenFreeMap; Geoapify (places, routes, candidates); Unsplash (covers); Wikidata (destination landmark snapshots) |
+| Maps and integrations | MapLibre GL with OpenFreeMap; Geoapify (places, routes, candidates); Unsplash (covers); Wikidata (destination landmark snapshots); Brevo (invitation emails, off by default, see [docs/EMAIL.md](docs/EMAIL.md)) |
 | AI                    | Gemini provider behind an internal abstraction; disabled in production                                                            |
 | Testing               | JUnit and Spring test slices with Testcontainers or a local PostgreSQL; Jest with React Native Testing Library and jsdom          |
 | Infrastructure        | Vercel, Northflank (Docker), Aiven PostgreSQL, GitHub and GitHub Container Registry                                               |

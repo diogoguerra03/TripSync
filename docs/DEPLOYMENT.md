@@ -67,6 +67,11 @@ Template: [deploy/profiles/northflank-aiven.env](../deploy/profiles/northflank-a
 | `TRIPSYNC_AI_ENABLED`                                                    | `false`                                                                       | no                    |
 | `GEOAPIFY_API_KEY`, `UNSPLASH_ACCESS_KEY`, `TRIPSYNC_CANDIDATES_ENABLED` | optional providers; blank disables the feature (`503`)                        | keys                  |
 | `SUGGESTION_PROPOSAL_SECRET`                                             | optional, at least 32 random characters; blank means a random key per process | yes                   |
+| `TRIPSYNC_EMAIL_ENABLED`                                                 | `false` (default); `true` enables invitation emails (see [EMAIL.md](EMAIL.md)) | no                    |
+| `BREVO_API_KEY`                                                          | Brevo v3 key; required when email is enabled                                  | yes                   |
+| `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`                                | sender verified in Brevo; display name                                        | no                    |
+| `TRIPSYNC_PUBLIC_WEB_URL`                                                | https origin of the frontend (link target of the emails)                      | no                    |
+| `TRIPSYNC_EMAIL_DAILY_LIMIT`                                             | application emails per UTC day (50); not a Brevo account cap                  | no                    |
 
 ### Frontend (Vercel project settings, public by nature)
 
@@ -166,8 +171,14 @@ Configured by the owner in the Supabase and Google Cloud consoles; the repositor
   JavaScript origin is the production origin. Client ID and secret are set only in the Supabase dashboard.
 - The backend validates tokens against the project's JWKS (ES256, issuer, audience, expiry); it needs only the URL and the
   publishable key.
-- Password recovery and email verification need Supabase's email settings; production SMTP and live email verification were not verified as part of
-  this deployment ([supabase-email-verification-check.md](supabase-email-verification-check.md)).
+- Password recovery and email verification need Supabase's email settings. Custom SMTP through Brevo was set up and a real sign-up
+  confirmation email was received (reported by the owner). The branded templates in
+  [supabase/email-templates/](../supabase/email-templates/README.md) are prepared but **not applied**; applying them is a manual
+  dashboard step with its own guide. Invitation emails sent by the backend are described in [EMAIL.md](EMAIL.md)
+  (off by default, needs explicit approval and a production check). **Brevo API IP allowlisting must be resolved first** (Northflank has no
+  guaranteed static egress IP; see [EMAIL.md](EMAIL.md) section 4). Profile > Change password needs no deployment setting; whether Supabase
+  asks for a confirmation code is controlled by its "secure password change" setting. See also
+  [supabase-email-verification-check.md](supabase-email-verification-check.md).
 
 See [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md#google-sign-in) for the full sign-in behaviour.
 

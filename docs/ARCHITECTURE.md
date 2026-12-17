@@ -189,11 +189,19 @@ Behaviour of Northflank's ingress with long-lived streams was not verified in pr
 | Geoapify      | place search, walking/driving routes, place candidates | backend only                                                 | `503` codes; manual locations never depend on it   |
 | Unsplash      | cover search and choice                                | backend only (images load from Unsplash URLs in the browser) | `503 cover_unavailable`; saved covers keep working |
 | Wikidata      | landmark snapshots for destinations                    | operator-run CLI, stored in the database                     | requests never call Wikidata live                  |
+| Brevo         | invitation notification emails (and Supabase SMTP)     | backend worker (HTTPS API); Supabase uses its SMTP           | invitations never depend on it; outbox, no retry of ambiguous sends |
 
 Every outbound call goes through shared gates: per-user and global rate limits, concurrency caps, bounded response
 sizes and timeouts, and no automatic retry (the JDK client's retry is limited to one). The limits are in memory per
 instance: a restart resets them, and they are not spending caps. Provider keys exist only in the backend environment.
 Attribution links returned by providers are carried through the API and displayed.
+
+**Invitation emails (Phase 13, off by default).** A PostgreSQL transactional outbox (`email_outbox`) is written in the same
+transaction as the invitation; one worker thread delivers it through Brevo with no transaction held during the request,
+`SKIP LOCKED` claims, bounded retries only for provably-unsent failures, no automatic retry of ambiguous outcomes (Brevo documents
+no idempotency key), a persistent daily budget (`email_daily_budget`) and per-recipient and per-inviter limits. The email is
+built at send time from the current invitation, so revoked, accepted or expired invitations are never sent. Unlike the in-memory
+limits above, the email budget survives restarts. Details: [EMAIL.md](EMAIL.md).
 
 ## 8. Smart planning and AI architecture
 
@@ -253,6 +261,7 @@ Offline quality gates for candidates (including a pending human relevance review
 | In-memory caches and rate limits                      | no extra infrastructure                                                    | per instance, reset on restart, not spending caps        |
 | Static web export on Vercel, API on a separate origin | free hosting, independent deploys                                          | CORS configuration; no edge rate limiting                |
 | Docker image, one image for every environment         | same artefact locally and in production; configuration is environment only | image is built and deployed manually today               |
+| PostgreSQL outbox for email, no queue service                       | atomic with the invitation; no new infrastructure; restart-safe            | polling worker; `ACCEPTED` is provider acceptance, not delivery |
 | Free tiers as a design constraint                     | forced measured resource budgets                                           | a shared 0.2 vCPU, about 40 s start-up, single instance  |
 
 ## 11. Known limitations
@@ -263,7 +272,8 @@ Offline quality gates for candidates (including a pending human relevance review
 - No Content-Security-Policy; no automated backups or tested restore; no backend CD; no production load test.
 - Provider spend is limited by in-memory counters only. Geoapify and Unsplash terms need review before public release
   ([PLAN.md](../PLAN.md) section 15).
-- Invitation emails are not sent: invitations appear in the invitee's in-app inbox.
+- Invitation emails are implemented but off until approved and verified in production; delivery is not observed (no webhook),
+  and a gmail.com sender may land in spam. Invitations always appear in the invitee's in-app inbox.
 - Native (Android and iOS) apps are not validated beyond a manual development test; native maps are not implemented.
 - Routing, place search, candidates and covers are implemented and tested. Itinerary suggestions (Geoapify candidates) and map markers were confirmed in production by the owner's manual QA; production verification of covers (Unsplash), place search and routing is still pending.
 - Gemini is not connected to any user-facing feature.
