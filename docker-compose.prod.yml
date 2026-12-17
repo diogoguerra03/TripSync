@@ -95,6 +95,13 @@ services:
       TRIPSYNC_AI_ENABLED: 'false'
       GOOGLE_GEMINI_API_KEY: ''
       SUGGESTION_PROPOSAL_SECRET: ${SUGGESTION_PROPOSAL_SECRET:-}
+      # Invitation emails (Brevo). Off unless TRIPSYNC_EMAIL_ENABLED=true; then the key, sender and web URL are validated at startup.
+      TRIPSYNC_EMAIL_ENABLED: ${TRIPSYNC_EMAIL_ENABLED:-false}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-TripSync}
+      TRIPSYNC_PUBLIC_WEB_URL: ${TRIPSYNC_PUBLIC_WEB_URL:-}
+      TRIPSYNC_EMAIL_DAILY_LIMIT: ${TRIPSYNC_EMAIL_DAILY_LIMIT:-50}
       # JVM and server sizing
       JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=50 -XX:+UseSerialGC -Xss512k -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError -XX:-UsePerfData}
       SERVER_THREADS_MAX: ${SERVER_THREADS_MAX:-40}

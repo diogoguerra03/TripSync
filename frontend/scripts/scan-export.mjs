@@ -7,11 +7,12 @@ import { join } from 'node:path';
 const dir = process.argv[2] ?? 'dist';
 const rules = [
   ['Supabase secret key (sb_secret_)', /sb_secret_[A-Za-z0-9_-]{8,}/],
+  ['Brevo API key (xkeysib-)', /xkeysib-[A-Za-z0-9_-]{16,}/],
   ['private key block', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['AWS access key id', /\bAKIA[0-9A-Z]{16}\b/],
   [
     'backend-only environment variable name',
-    /\b(GEOAPIFY_API_KEY|UNSPLASH_ACCESS_KEY|GOOGLE_GEMINI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|POSTGRES_PASSWORD|SUGGESTION_PROPOSAL_SECRET)\b/,
+    /\b(GEOAPIFY_API_KEY|UNSPLASH_ACCESS_KEY|GOOGLE_GEMINI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|POSTGRES_PASSWORD|SUGGESTION_PROPOSAL_SECRET|BREVO_API_KEY|BREVO_SENDER_EMAIL|TRIPSYNC_EMAIL_ENABLED)\b/,
   ],
   ['localhost backend fallback (localhost:8080)', /localhost:8080/],
   ['database URL with credentials', /(postgres(ql)?|jdbc:postgresql):\/\/[^\s"'\/]+:[^\s"'@]+@/],
