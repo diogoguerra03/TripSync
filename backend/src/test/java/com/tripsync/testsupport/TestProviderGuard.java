@@ -39,6 +39,8 @@ public final class TestProviderGuard implements ApplicationContextInitializer<Co
         blocked.put("tripsync.candidates.enabled", "false");
         blocked.put("tripsync.candidates.api-key", "");
         blocked.put("tripsync.unsplash.access-key", "");
+        blocked.put("tripsync.email.enabled", "false");
+        blocked.put("tripsync.email.api-key", "");
         return blocked;
     }
 

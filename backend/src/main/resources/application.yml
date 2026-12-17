@@ -173,3 +173,24 @@ tripsync:
       per-user-per-minute: 20     # allowed 1..300
       max-tracked-users: 10000    # allowed 100..100000 (LRU)
       global-per-minute: 300      # allowed 1..10000, >= per-user
+
+  email:
+    # Application emails (invitations), sent through Brevo's transactional HTTPS API. OFF unless enabled; when enabled the
+    # whole configuration is validated at startup. BREVO_API_KEY is a backend-only secret. The daily limit counts only
+    # emails THIS application sends (Supabase authentication emails share the Brevo account independently), is kept in
+    # the database (it survives restarts and is shared by instances) and starts over at 00:00 UTC.
+    enabled: ${TRIPSYNC_EMAIL_ENABLED:false}
+    api-key: ${BREVO_API_KEY:}
+    sender-email: ${BREVO_SENDER_EMAIL:}
+    sender-name: ${BREVO_SENDER_NAME:TripSync}
+    public-web-url: ${TRIPSYNC_PUBLIC_WEB_URL:}   # https origin of the web app; the email button opens <it>/invitations/<id>
+    daily-limit: ${TRIPSYNC_EMAIL_DAILY_LIMIT:50}   # allowed 1..300
+    connect-timeout: 3s       # allowed 100ms..30s
+    request-timeout: 8s       # overall deadline of one provider call, body included; allowed 100ms..30s
+    max-response-bytes: 16384 # allowed 1024..262144
+    poll-interval: 15s        # how often the worker looks for due emails; allowed 1s..10m
+    batch-size: 5             # emails claimed per pass; allowed 1..20
+    max-attempts: 4           # attempts per email, only for failures that provably sent nothing; allowed 1..10
+    claim-lease: 2m           # a claimed email is recovered after this; at least request-timeout + 30s
+    per-recipient-per-day: 3  # emails to one address in any 24 hours, over all trips; allowed 1..50
+    per-inviter-per-day: 20   # emails one inviter causes in any 24 hours; allowed 1..500

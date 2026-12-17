@@ -220,15 +220,18 @@ class TripInviteeUserBoundApiTest extends TripInviteeTestSupport {
     }
 
     @Test
-    void anOwnerCanRevokeButNotResendAUserBoundInvitation() throws Exception {
+    void anOwnerCanResendAndRevokeAUserBoundInvitationWithoutSeeingTheAccountEmail() throws Exception {
         UUID owner = insertUser();
         UUID trip = sqlTrip(owner, "2027-05-01");
         UUID me = userWithVerifiedEmail();
         UUID invitation = seedUserInvitation(trip, owner, me, "PENDING", 3600);
 
-        assertThat(codeOf(resendInvitation(owner, trip, invitation).andExpect(status().isConflict())))
-                .isEqualTo("invitation_not_resendable");
-        assertThat(sendRows(invitation, "RESEND")).isZero();
+        // Phase 13: a user-bound invitation can be resent (the email, when enabled, goes to the account's own address,
+        // which no response shows). Cooldown and hourly limits apply exactly as for an email invitation.
+        String resent = resendInvitation(owner, trip, invitation).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(resent).doesNotContain("@example.com").contains("\"inviteeType\":\"USER\"");
+        assertThat(sendRows(invitation, "RESEND")).isEqualTo(1);
 
         revokeInvitation(owner, trip, invitation).andExpect(status().is2xxSuccessful());
         assertThat(storedStatus(invitation)).isEqualTo("REVOKED");

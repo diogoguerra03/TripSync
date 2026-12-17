@@ -86,6 +86,9 @@ class ApplicationContextSecurityTest {
     private TripJoiner tripJoiner;
 
     @MockitoBean
+    private com.tripsync.email.EmailOutbox emailOutbox; // needs a JdbcClient
+
+    @MockitoBean
     private TripCovers tripCovers; // needs TripRepository (JPA)
 
     @MockitoBean

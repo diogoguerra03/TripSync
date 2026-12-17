@@ -70,7 +70,7 @@ class InvitationServiceTest {
     void setUp() {
         service = new InvitationService(repo, trips, tx, notifier, new JsonMapper(),
                 mock(com.tripsync.user.UsernameThrottle.class),
-                mock(com.tripsync.trip.TripChanges.class));
+                mock(com.tripsync.trip.TripChanges.class), InvitationEmailQueue.NONE);
         jwt = Jwt.withTokenValue("t").header("alg", "none").subject(OWNER.toString()).build();
         when(repo.insertPending(eq(TRIP), anyString(), eq(OWNER))).thenAnswer(i -> Optional.of(invitation(i.getArgument(1))));
         when(trips.memberCount(TRIP)).thenReturn(1);

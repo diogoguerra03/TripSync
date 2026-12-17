@@ -45,7 +45,7 @@ class InvitationUsernameServiceTest {
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         service = new InvitationService(repo, trips, new TransactionTemplate(transactions),
                 mock(InvitationNotifier.class), new JsonMapper(), throttle,
-                mock(com.tripsync.trip.TripChanges.class));
+                mock(com.tripsync.trip.TripChanges.class), InvitationEmailQueue.NONE);
         Instant now = Instant.now();
         when(repo.findUserIdByUsername("diogo")).thenReturn(Optional.of(INVITEE));
         when(repo.insertPendingForUser(TRIP, INVITEE, OWNER)).thenReturn(Optional.of(new Invitation(UUID.randomUUID(),

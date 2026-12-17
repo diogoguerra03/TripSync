@@ -243,7 +243,7 @@ class TripUsernameInvitationApiTest extends TripInviteeTestSupport {
     }
 
     @Test
-    void itCannotBeResentButCanBeRevoked() throws Exception {
+    void itCanBeResentAndRevoked() throws Exception {
         UUID owner = insertUser();
         UUID trip = sqlTrip(owner, "2027-05-01");
         String name = uniqueUsername();
@@ -251,9 +251,10 @@ class TripUsernameInvitationApiTest extends TripInviteeTestSupport {
         UUID id = idOf(inviteName(owner, trip, name).andExpect(status().isCreated()));
         backdateLastSend(id, 3600);
 
-        assertThat(codeOf(resendInvitation(owner, trip, id).andExpect(status().isConflict())))
-                .isEqualTo("invitation_not_resendable");
-        assertThat(sendRows(id, "RESEND")).isZero();
+        resendInvitation(owner, trip, id).andExpect(status().isOk());
+        assertThat(sendRows(id, "RESEND")).isEqualTo(1);
+        resendInvitation(owner, trip, id).andExpect(status().isTooManyRequests()); // the 60 s cooldown applies
+        assertThat(sendRows(id, "RESEND")).isEqualTo(1);
         revokeInvitation(owner, trip, id).andExpect(status().isNoContent());
         accept(invitee, id).andExpect(status().isGone());
     }

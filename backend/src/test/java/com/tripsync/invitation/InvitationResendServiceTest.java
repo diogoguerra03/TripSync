@@ -67,6 +67,7 @@ class InvitationResendServiceTest {
             events.add("rollback");
         }
     });
+    private final InvitationEmailQueue queue = mock(InvitationEmailQueue.class);
     private InvitationService service;
     private Jwt jwt;
     private final Instant created = Instant.parse("2030-01-01T00:00:00Z");
@@ -76,7 +77,7 @@ class InvitationResendServiceTest {
     void setUp() {
         service = new InvitationService(repo, trips, tx, notifier, new JsonMapper(),
                 mock(com.tripsync.user.UsernameThrottle.class),
-                mock(com.tripsync.trip.TripChanges.class));
+                mock(com.tripsync.trip.TripChanges.class), queue);
         jwt = Jwt.withTokenValue("t").header("alg", "none").subject(OWNER.toString()).build();
         when(repo.find(TRIP, INV)).thenReturn(Optional.of(invitation(InvitationStatus.PENDING, InvitationStatus.PENDING)));
         when(repo.resendCooldownRemainingSeconds(TRIP, INV)).thenReturn(Optional.of(0L));
@@ -126,16 +127,29 @@ class InvitationResendServiceTest {
     }
 
     @Test
-    void aUserBoundInvitationIsNotResendableAndNothingIsWrittenOrNotified() {
+    void aUserBoundInvitationCanBeResentAndTheEmailIsQueuedInTheSameTransaction() {
         Invitation userBound = new Invitation(INV, TRIP, null, UUID.randomUUID(), "bea", InvitationStatus.PENDING,
                 InvitationStatus.PENDING, created, created, expires);
         when(repo.find(TRIP, INV)).thenReturn(Optional.of(userBound));
+        doAnswer(i -> {
+            events.add("enqueue");
+            return null;
+        }).when(queue).enqueue(INV);
 
-        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.resend(jwt, TRIP, INV));
+        service.resend(jwt, TRIP, INV);
 
-        problem(thrown, HttpStatus.CONFLICT, "invitation_not_resendable");
-        assertRejectedWithoutWrites();
-        verify(repo, never()).resendCooldownRemainingSeconds(any(), any());
+        verify(repo).recordResend(TRIP, INV);
+        assertThat(events).containsExactly("begin", "enqueue", "commit");
+        verify(notifier).onInvitationResent(new InvitationNotification(INV, TRIP));
+    }
+
+    @Test
+    void aRejectedResendQueuesNothing() {
+        when(repo.resendCooldownRemainingSeconds(TRIP, INV)).thenReturn(Optional.of(30L));
+
+        org.assertj.core.api.Assertions.catchThrowable(() -> service.resend(jwt, TRIP, INV));
+
+        verify(queue, never()).enqueue(any());
     }
 
     @Test

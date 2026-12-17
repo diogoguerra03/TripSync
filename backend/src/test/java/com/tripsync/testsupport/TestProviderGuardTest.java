@@ -34,7 +34,9 @@ class TestProviderGuardTest {
             Map.entry("TRIPSYNC_ROUTING_API_KEY", DUMMY),
             Map.entry("TRIPSYNC_CANDIDATES_ENABLED", "true"),
             Map.entry("TRIPSYNC_CANDIDATES_API_KEY", DUMMY),
-            Map.entry("TRIPSYNC_UNSPLASH_ACCESS_KEY", DUMMY));
+            Map.entry("TRIPSYNC_UNSPLASH_ACCESS_KEY", DUMMY),
+            Map.entry("TRIPSYNC_EMAIL_ENABLED", "true"),
+            Map.entry("BREVO_API_KEY", DUMMY));
 
     private static ApplicationContextRunner runner(boolean guarded) {
         ApplicationContextRunner runner = new ApplicationContextRunner()
@@ -132,11 +134,11 @@ class TestProviderGuardTest {
     void theTestJvmHasNoProviderKeyInItsEnvironment() {
         for (String name : List.of("GOOGLE_GEMINI_API_KEY", "GEOAPIFY_API_KEY", "UNSPLASH_ACCESS_KEY",
                 "TRIPSYNC_AI_API_KEY", "TRIPSYNC_PLACES_API_KEY", "TRIPSYNC_ROUTING_API_KEY",
-                "TRIPSYNC_CANDIDATES_API_KEY", "TRIPSYNC_UNSPLASH_ACCESS_KEY")) {
+                "TRIPSYNC_CANDIDATES_API_KEY", "TRIPSYNC_UNSPLASH_ACCESS_KEY", "BREVO_API_KEY")) {
             String value = System.getenv(name);
             assertThat(value == null || value.isBlank()).as(name + " is not exported to tests").isTrue();
         }
-        for (String name : List.of("TRIPSYNC_AI_ENABLED", "TRIPSYNC_CANDIDATES_ENABLED")) {
+        for (String name : List.of("TRIPSYNC_AI_ENABLED", "TRIPSYNC_CANDIDATES_ENABLED", "TRIPSYNC_EMAIL_ENABLED")) {
             String value = System.getenv(name);
             assertThat(value == null || value.isBlank() || value.equals("false")).as(name + " is off").isTrue();
         }

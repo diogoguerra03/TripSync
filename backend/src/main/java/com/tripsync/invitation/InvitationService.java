@@ -70,6 +70,16 @@ import tools.jackson.databind.json.JsonMapper;
  * every write: trip row, invitation row, send-event rows (insert only), so create, resend, revoke, accept and
  * decline of one trip are serialised by the trip lock and cannot deadlock one another.
  *
+ * <p>Email (phase 13): the notification intent is written to the outbox INSIDE the same transaction as the invitation
+ * and its send event ({@link InvitationEmailQueue}), so it is atomic with them and never makes the write fail for provider
+ * reasons; a worker delivers it later. Both invitee kinds can be resent (a user-bound invitation is emailed to the
+ * invited account's own address, resolved by the worker, never exposed here).
+ *
+ * <p>Email (phase 13): the notification intent is written to the outbox INSIDE the same transaction as the invitation
+ * and its send event ({@link InvitationEmailQueue}), so it is atomic with them and never makes the write fail for provider
+ * reasons; a worker delivers it later. Both invitee kinds can be resent (a user-bound invitation is emailed to the
+ * invited account's own address, resolved by the worker, never exposed here).
+ *
  * <p>The notifier is called after the transaction committed; its failure is logged (class name only) and
  * swallowed. A failed write (rollback) never notifies.
  */
@@ -85,10 +95,11 @@ public class InvitationService {
     private final JsonMapper json;
     private final UsernameThrottle usernameThrottle;
     private final TripChanges changes;
+    private final InvitationEmailQueue emailQueue;
 
     InvitationService(InvitationRepository invitations, TripOwnership trips, TransactionTemplate transaction,
             InvitationNotifier notifier, JsonMapper json, UsernameThrottle usernameThrottle,
-            TripChanges changes) {
+            TripChanges changes, InvitationEmailQueue emailQueue) {
         this.invitations = invitations;
         this.trips = trips;
         this.transaction = transaction;
@@ -96,6 +107,7 @@ public class InvitationService {
         this.json = json;
         this.usernameThrottle = usernameThrottle;
         this.changes = changes;
+        this.emailQueue = emailQueue;
     }
 
     /**
@@ -165,6 +177,7 @@ public class InvitationService {
                         invitations.secondsUntilSendSlotFrees(tripId, sent - InvitationLimits.MAX_SENDS_PER_HOUR));
             }
             Invitation inserted = insert.get().orElseThrow(duplicate);
+            emailQueue.enqueue(inserted.id()); // the notification intent commits (or rolls back) with the invitation
             changes.changed(tripId, TripArea.MEMBERS);
             return inserted;
         });
@@ -220,8 +233,8 @@ public class InvitationService {
 
     /**
      * Resends a PENDING, unexpired invitation of the trip. This RECORDS the logical send (a RESEND send event and
-     * a new last_sent_at) and notifies the {@link InvitationNotifier}; in this phase NO email is delivered (no
-     * provider is installed). It never extends expires_at. Order (the first failing rule answers), after the same
+     * a new last_sent_at), queues the email notification in the same transaction and notifies the
+     * {@link InvitationNotifier}. Queued is not delivered. It never extends expires_at. Order (the first failing rule answers), after the same
      * unlocked owner check and trip-row lock + owner re-check as create/revoke:
      * <ol>
      *   <li>the invitation is loaded by (trip, id) only: missing or of another trip 404 "Invitation not found.";</li>
@@ -246,9 +259,6 @@ public class InvitationService {
             if (existing.status() != InvitationStatus.PENDING) {
                 throw InvitationConflictException.notPending();
             }
-            if (existing.userBound()) {
-                throw InvitationConflictException.notResendable(); // nothing to deliver: no send event, no notification
-            }
             long cooldown = invitations.resendCooldownRemainingSeconds(tripId, invitationId)
                     .orElseThrow(InvitationNotFoundException::new);
             if (cooldown > 0) {
@@ -262,6 +272,7 @@ public class InvitationService {
             if (invitations.recordResend(tripId, invitationId) != 1) {
                 throw InvitationConflictException.notPending(); // expired between the check and the write
             }
+            emailQueue.enqueue(invitationId);
             changes.changed(tripId, TripArea.MEMBERS);
             return invitations.find(tripId, invitationId).orElseThrow(InvitationNotFoundException::new);
         });
