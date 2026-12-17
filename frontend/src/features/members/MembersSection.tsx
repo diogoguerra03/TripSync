@@ -479,9 +479,10 @@ function InvitationRow({
   const invitee = formatInviteeIdentity(invitation);
   const byEmail = invitation.inviteeType === 'EMAIL';
 
-  // Only an email invitation can be resent (the server refuses the others). Revoke is for both.
+  // Both kinds can be resent (the server emails a username invitation to the account's own address, which
+  // is never shown here). Revoke is for both.
   const options: MenuOption[] = [
-    ...(byEmail && EMAIL_DELIVERY_AVAILABLE
+    ...(EMAIL_DELIVERY_AVAILABLE
       ? [
           {
             key: 'resend',

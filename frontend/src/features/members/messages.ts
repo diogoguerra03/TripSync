@@ -6,8 +6,9 @@ import { EMAIL_DELIVERY_AVAILABLE } from './delivery';
 /**
  * Every sentence of the collaboration screens that talks about invitations reaching people lives
  * here, so a test can check that none of them claims an email went out or that the invitee can see
- * it: the backend notifier does nothing yet (no email provider, no email is sent). An invitation is
- * only recorded in TripSync; the invitee's own screens (inbox, accept, decline) are in
+ * it. An invitation is recorded in TripSync and the backend only QUEUES a notification email when
+ * email is configured: queued is neither delivered nor guaranteed, so these sentences say "we try to
+ * email" and never that anything arrived. The invitee's own screens (inbox, accept, decline) are in
  * features/invitations and have their own guard test.
  */
 /**
@@ -18,11 +19,12 @@ import { EMAIL_DELIVERY_AVAILABLE } from './delivery';
  */
 export const inviteCreatedMessage = (by: 'email' | 'username') =>
   by === 'username'
-    ? 'Invitation created. The recipient can accept it from My Trips.'
-    : 'Invitation created. The recipient can accept it from My Trips once they sign in with this verified email address.';
-export const INVITE_RESEND_RECORDED_MESSAGE = 'Send recorded. Email delivery is not available yet.';
+    ? 'Invitation created. The recipient can accept it from My Trips. We also try to email them a notification.'
+    : 'Invitation created. We try to email them a notification. They can accept it from My Trips once they sign in with this verified email address.';
+export const INVITE_RESEND_RECORDED_MESSAGE =
+  'Resend recorded. We try to email the notification again, but an email is not guaranteed.';
 export const INVITE_HELP_TEXT =
-  "Invitations appear in the recipient's TripSync inbox once they sign in with that verified email address or username. Email notifications are not available yet.";
+  "Invitations appear in the recipient's TripSync inbox once they sign in with that verified email address or username. We also try to email a notification.";
 
 /** Under the single invitee field: what to type, then the truth about notifications. */
 export const INVITEE_HINT = `Enter an email address or TripSync username. ${INVITE_HELP_TEXT}`;
@@ -218,11 +220,12 @@ export function describeInvitationError(
       case 'already_member':
         return 'That person is already a member of this trip.';
       case 'already_pending':
-        // A username invitation cannot be resent, so nothing suggests it.
-        return by === 'username'
-          ? 'An invitation to that user is already pending.'
-          : EMAIL_DELIVERY_AVAILABLE
-            ? 'An invitation to that email is already pending. You can resend it from the list.'
+        return EMAIL_DELIVERY_AVAILABLE
+          ? by === 'username'
+            ? 'An invitation to that user is already pending. You can resend it from the list.'
+            : 'An invitation to that email is already pending. You can resend it from the list.'
+          : by === 'username'
+            ? 'An invitation to that user is already pending.'
             : 'An invitation to that email is already pending.';
       case 'trip_full':
         return 'This trip has reached its member limit.';

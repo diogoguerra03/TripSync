@@ -29,8 +29,12 @@ const http = (status: number, code?: string, retryAfterSeconds?: number) =>
 describe('describeInvitationError', () => {
   it.each([
     [409, 'already_member', 'create', 'That person is already a member of this trip.'],
-    // Resend is hidden while no email can be delivered, so nothing points to it.
-    [409, 'already_pending', 'create', 'An invitation to that email is already pending.'],
+    [
+      409,
+      'already_pending',
+      'create',
+      'An invitation to that email is already pending. You can resend it from the list.',
+    ],
     [409, 'trip_full', 'create', 'This trip has reached its member limit.'],
     [409, 'invitation_not_pending', 'revoke', INVITATION_NOT_PENDING_MESSAGE],
     [409, 'invitation_not_pending', 'resend', 'That invitation can no longer be changed.'],
@@ -131,7 +135,11 @@ describe('invite by username', () => {
   it.each([
     [400, undefined, 'Enter a valid username.'],
     [404, 'user_not_found', 'No TripSync user was found with that username.'],
-    [409, 'already_pending', 'An invitation to that user is already pending.'],
+    [
+      409,
+      'already_pending',
+      'An invitation to that user is already pending. You can resend it from the list.',
+    ],
     [409, 'already_member', 'That person is already a member of this trip.'],
     [409, 'trip_full', 'This trip has reached its member limit.'],
     [
@@ -204,13 +212,13 @@ describe('no false claim of email delivery', () => {
   // ("Could not reach the server" is the shared network error: about our API, not the invitee.)
   const ALLOWED = [
     /will not be notified/gi,
-    /email delivery is not available yet/gi,
     /could not reach the server/gi,
     // Verified: every pending invitation (email or username) is listed in the invitee's own
     // TripSync inbox ("Pending invitations" on My Trips); no email or push is sent.
     /appear in the recipient's tripsync inbox/gi,
     /the recipient can accept it from my trips/gi,
-    /email notifications are not available yet/gi,
+    /they can accept it from my trips/gi,
+    /an email is not guaranteed/gi,
   ];
   const violates = (text: string) => claim.test(ALLOWED.reduce((t, a) => t.replace(a, ''), text));
 
@@ -314,18 +322,18 @@ describe('no false claim of email delivery', () => {
 
   it('success messages and help text say where the invitation appears and that no email is sent', () => {
     expect(inviteCreatedMessage('username')).toBe(
-      'Invitation created. The recipient can accept it from My Trips.',
+      'Invitation created. The recipient can accept it from My Trips. We also try to email them a notification.',
     );
     // An email invitation is only seen by an account with that verified email: someone who has not
     // registered yet cannot accept it from My Trips until they have one.
     expect(inviteCreatedMessage('email')).toBe(
-      'Invitation created. The recipient can accept it from My Trips once they sign in with this verified email address.',
+      'Invitation created. We try to email them a notification. They can accept it from My Trips once they sign in with this verified email address.',
     );
     expect(INVITE_RESEND_RECORDED_MESSAGE).toBe(
-      'Send recorded. Email delivery is not available yet.',
+      'Resend recorded. We try to email the notification again, but an email is not guaranteed.',
     );
     expect(INVITE_HELP_TEXT).toBe(
-      "Invitations appear in the recipient's TripSync inbox once they sign in with that verified email address or username. Email notifications are not available yet.",
+      "Invitations appear in the recipient's TripSync inbox once they sign in with that verified email address or username. We also try to email a notification.",
     );
     expect(messages.RESEND_FAILED_TITLE).toBe('Send not recorded');
   });
@@ -368,7 +376,7 @@ describe('no false claim of email delivery', () => {
     'Bo get notified by email',
     'The invitation is visible to Bo',
     // An allowed phrase next to a claim is still a claim.
-    'Email delivery is not available yet, but Bo will receive it.',
+    'The recipient can accept it from My Trips, and Bo will receive it.',
   ])('the guard catches %p', (bad) => {
     expect(violates(bad)).toBe(true);
   });

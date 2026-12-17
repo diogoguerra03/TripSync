@@ -555,14 +555,12 @@ describe('user-bound invitations', () => {
     expect(screen.queryByLabelText(/\bnull\b|\bundefined\b|@$/)).toBeNull();
   };
 
-  it('shows @username, with Revoke and no Resend', async () => {
+  it('shows @username, with Resend and Revoke', async () => {
     invitations = [userInv('u1', 'dee.d', 'PENDING')];
     await openDetails();
     expect(await screen.findByText('@dee.d')).toBeTruthy();
     expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
-    expect(await resendable()).toEqual([]);
-    await openActionMenu(revokeLabel('@dee.d'));
-    expect(screen.queryByText('Resend')).toBeNull();
+    expect(await resendable()).toEqual(['@dee.d']);
     expect(screen.queryByText(/@example\.com/)).toBeNull();
     expectNoPlaceholders();
   });
@@ -572,11 +570,11 @@ describe('user-bound invitations', () => {
     await openDetails();
     expect(await screen.findByText('TripSync user')).toBeTruthy();
     expect(await offersAction(revokeLabel('TripSync user'))).toBe(true);
-    expect(await resendable()).toEqual([]);
+    expect(await resendable()).toEqual(['TripSync user']);
     expectNoPlaceholders();
   });
 
-  it('PENDING and ALL list both identities; only the email row can be resent', async () => {
+  it('PENDING and ALL list both identities; both pending rows can be resent', async () => {
     invitations = [
       inv('i1', 'cy@example.com', 'PENDING'),
       userInv('u1', 'dee.d', 'PENDING'),
@@ -592,7 +590,7 @@ describe('user-bound invitations', () => {
     expect(screen.getByText('@dee.d')).toBeTruthy();
     expect(screen.getByText('cy@example.com')).toBeTruthy();
     expect(rowMenus()).toHaveLength(2);
-    expect(await resendable()).toEqual(['cy@example.com']);
+    expect(await resendable()).toEqual(['cy@example.com', '@dee.d']);
     expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
     expectNoPlaceholders();
   });
@@ -644,7 +642,7 @@ describe('user-bound invitations', () => {
     expect(await screen.findByText("Resend isn't available for this invitation.")).toBeTruthy();
     expect(await screen.findByText('@dee.d')).toBeTruthy();
     expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
-    expect(await resendable()).toEqual([]);
+    expect(await resendable()).toEqual(['@dee.d']);
     expect(resendMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/RAW SERVER TEXT/)).toBeNull();
   });
@@ -1031,7 +1029,7 @@ describe('Invite dialog', () => {
       expect(screen).toHavePathname('/trips/t1');
       expect(await screen.findByText('@dee.d')).toBeTruthy();
       expect(await offersAction(revokeLabel('@dee.d'))).toBe(true);
-      expect(await offersAction(resendLabel('@dee.d'))).toBe(false);
+      expect(await offersAction(resendLabel('@dee.d'))).toBe(true);
     });
 
     it('typing looks nothing up and the username is never logged', async () => {
@@ -1093,7 +1091,11 @@ describe('Invite dialog', () => {
 
     it.each([
       [400, undefined, 'Enter a valid username.'],
-      [409, 'already_pending', 'An invitation to that user is already pending.'],
+      [
+        409,
+        'already_pending',
+        'An invitation to that user is already pending. You can resend it from the list.',
+      ],
       [409, 'already_member', 'That person is already a member of this trip.'],
       [429, 'username_throttled', 'Too many username attempts. Try again in 3 minutes.'],
       [
