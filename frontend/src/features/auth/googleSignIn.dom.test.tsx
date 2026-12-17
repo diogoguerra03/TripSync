@@ -52,8 +52,14 @@ async function type(input: HTMLInputElement, value: string) {
 
 /** Values every field accepts, so only the lock can stop a submission. */
 async function fillValid() {
-  const values = inputs().length === 3 ? ['Ana', 'a@b.co'] : ['a@b.co'];
-  for (const [index, value] of [...values, 'Correct-horse-1'].entries()) {
+  // Register has a name, an email, a password and its confirmation; Sign in an email and a password.
+  const values = inputs().length === 4 ? ['Ana', 'a@b.co'] : ['a@b.co'];
+  const secret = 'Correct-horse-1';
+  for (const [index, value] of [
+    ...values,
+    secret,
+    ...(inputs().length === 4 ? [secret] : []),
+  ].entries()) {
     await type(inputs()[index], value);
   }
 }

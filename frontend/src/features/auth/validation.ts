@@ -66,6 +66,18 @@ export function validateNewPassword(password: string): FieldCheck {
   return 'Your password does not meet all the requirements.';
 }
 
+export const PASSWORD_MISMATCH_MESSAGE = 'The passwords do not match.';
+export const CONFIRM_REQUIRED_MESSAGE = 'Confirm your password.';
+
+/**
+ * The confirmation must be present and identical to the password (compared as typed: no trimming,
+ * the password itself is sent exactly as typed). It is only ever compared here, never sent.
+ */
+export function validateConfirmPassword(password: string, confirm: string): FieldCheck {
+  if (!confirm) return CONFIRM_REQUIRED_MESSAGE;
+  return confirm === password ? null : PASSWORD_MISMATCH_MESSAGE;
+}
+
 /**
  * Mirrors the backend rule: Unicode space separators become plain spaces, the ends are trimmed,
  * and the result must be 1..100 code points. The server stays the authority on the finer rules

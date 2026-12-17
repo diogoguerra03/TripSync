@@ -13,18 +13,23 @@ import { GoogleSignIn, useGoogleSignIn } from './GoogleSignIn';
 import { PasswordChecklist } from './PasswordChecklist';
 import {
   isPasswordValid,
+  validateConfirmPassword,
   validateDisplayName,
   validateEmail,
   validateNewPassword,
 } from './validation';
 
-type Errors = { name?: string; email?: string; password?: string };
+type Errors = { name?: string; email?: string; password?: string; confirm?: string };
 
 export function RegisterScreen() {
   const { signUp } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // Only compared here: never sent to Supabase or the backend, never logged.
+  const [confirm, setConfirm] = useState('');
+  // Set once the field was left or a submit was tried: until then a short confirmation is not "wrong".
+  const [confirmTouched, setConfirmTouched] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -40,7 +45,20 @@ export function RegisterScreen() {
   const nameRef = useRef<TextInputInstance>(null);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
+  const confirmRef = useRef<TextInputInstance>(null);
   const passwordValid = isPasswordValid(password);
+  const confirmMatches = confirm !== '' && confirm === password;
+  // Derived, so changing the password after confirming it updates the message at once. A mismatch
+  // is shown once the field was left, or as soon as the confirmation is as long as the password
+  // (it can no longer be a prefix of it); an empty field only complains after a submit attempt.
+  const mismatch =
+    confirm !== '' && !confirmMatches && (confirmTouched || confirm.length >= password.length);
+  const confirmError =
+    confirm === ''
+      ? (errors.confirm ?? null)
+      : mismatch
+        ? validateConfirmPassword(password, confirm)
+        : null;
   // Shares `submitting`, so only one way of signing up can be under way.
   const google = useGoogleSignIn(submitting, setFormError);
   const busy = pending || google.pending;
@@ -55,11 +73,20 @@ export function RegisterScreen() {
       name: validateDisplayName(name) ?? undefined,
       email: validateEmail(email) ?? undefined,
       password: validateNewPassword(password) ?? undefined,
+      confirm: validateConfirmPassword(password, confirm) ?? undefined,
     };
     setErrors(next);
+    setConfirmTouched(true);
     setFormError(null);
-    if (next.name || next.email || next.password) {
-      (next.name ? nameRef : next.email ? emailRef : passwordRef).current?.focus();
+    if (next.name || next.email || next.password || next.confirm) {
+      (next.name
+        ? nameRef
+        : next.email
+          ? emailRef
+          : next.password
+            ? passwordRef
+            : confirmRef
+      ).current?.focus();
       return;
     }
 
@@ -127,6 +154,9 @@ export function RegisterScreen() {
         label="Password"
         value={password}
         onChangeText={(v) => {
+          // Editing a password that was already confirmed: the confirmation is now complete, so a
+          // mismatch is real, not a half-typed entry.
+          if (confirmMatches) setConfirmTouched(true);
           setPassword(v);
           clear('password');
         }}
@@ -137,15 +167,35 @@ export function RegisterScreen() {
         autoComplete="new-password"
         autoCorrect={false}
         textContentType="newPassword"
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => confirmRef.current?.focus()}
+      />
+      <PasswordChecklist password={password} />
+      <TextField
+        ref={confirmRef}
+        label="Confirm password"
+        value={confirm}
+        onChangeText={(v) => {
+          setConfirm(v);
+          clear('confirm');
+        }}
+        onBlur={() => setConfirmTouched(true)}
+        error={confirmError}
+        editable={!busy}
+        passwordToggle
+        autoCapitalize="none"
+        autoComplete="new-password"
+        autoCorrect={false}
+        textContentType="newPassword"
         returnKeyType="go"
         onSubmitEditing={() => void submit()}
       />
-      <PasswordChecklist password={password} />
       <Button
         label="Create account"
         onPress={() => void submit()}
         loading={pending}
-        disabled={!passwordValid}
+        disabled={!passwordValid || !confirmMatches}
         inactive={google.pending}
       />
     </AuthLayout>

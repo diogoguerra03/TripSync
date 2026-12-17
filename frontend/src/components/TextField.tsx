@@ -38,6 +38,14 @@ type TextFieldProps = Omit<TextInputProps, 'style' | 'placeholderTextColor'> & {
   ref?: Ref<TextInputInstance>;
 };
 
+/**
+ * "Password" -> "password"; any other label keeps its words ("Confirm password" -> "confirm password"),
+ * so two toggles on one form never carry the same name.
+ */
+function toggleSubject(label: string): string {
+  return label.toLowerCase().includes('password') ? label.toLowerCase() : 'password';
+}
+
 /** Labelled text input with error + hint, 44dp touch target and visible focus ring. */
 export function TextField({
   label,
@@ -127,7 +135,7 @@ export function TextField({
         {passwordToggle ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+            accessibilityLabel={`${revealed ? 'Hide' : 'Show'} ${toggleSubject(label)}`}
             onPress={() => setRevealed((v) => !v)}
             style={styles.toggle}
           >

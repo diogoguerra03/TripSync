@@ -130,6 +130,12 @@ it.each([
   ['Sign in', { Email: 'ana@example.com' }, 'Password'],
   ['Create account', {}, 'Display name'],
   ['Create account', { 'Display name': 'Ana' }, 'Email'],
+  ['Create account', { 'Display name': 'Ana', Email: 'ana@example.com' }, 'Password'],
+  [
+    'Create account',
+    { 'Display name': 'Ana', Email: 'ana@example.com', Password: 'Abcdef12' },
+    'Confirm password',
+  ],
 ])('%s with %o missing the rest focuses %s', async (action, filled, expected) => {
   await render(action === 'Sign in' ? <LoginScreen /> : <RegisterScreen />);
   for (const [label, value] of Object.entries(filled as Record<string, string>)) {
@@ -138,8 +144,10 @@ it.each([
   if (action === 'Sign in') {
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
   } else {
-    // "Create account" stays off until the password is valid: the keyboard's Go submits.
-    await act(async () => void fireEvent(screen.getByLabelText('Password'), 'submitEditing'));
+    // "Create account" stays off until the passwords match: the keyboard's Go (on the confirmation) submits.
+    await act(
+      async () => void fireEvent(screen.getByLabelText('Confirm password'), 'submitEditing'),
+    );
   }
   expect(focused).toEqual([expected]);
 });
