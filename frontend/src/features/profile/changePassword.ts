@@ -98,10 +98,20 @@ function failureMessage(error: AuthFailure | null): string {
 }
 
 /** Whether the typed current password is right, asked of Supabase. */
-async function checkCurrent(email: string, current: string): Promise<ChangeResult | null> {
+async function checkCurrent(
+  email: string,
+  current: string,
+  captchaToken?: string,
+): Promise<ChangeResult | null> {
   const client = verifyClient();
   try {
-    const { error } = await bounded(client.auth.signInWithPassword({ email, password: current }));
+    const { error } = await bounded(
+      client.auth.signInWithPassword({
+        email,
+        password: current,
+        ...(captchaToken ? { options: { captchaToken } } : {}),
+      }),
+    );
     if (!error) return null;
     if (error.code === 'invalid_credentials') {
       return { ok: false, message: INVALID_CURRENT_MESSAGE, field: 'current' };
@@ -122,13 +132,18 @@ export async function changePassword(input: {
   next: string;
   /** The emailed code, only on the second attempt. */
   code?: string;
+  /**
+   * The single-use security-check token for the current-password check (a sign-in request, which Supabase
+   * protects when CAPTCHA is on). Not needed on the code step: that attempt makes no sign-in request.
+   */
+  captchaToken?: string;
 }): Promise<ChangeResult> {
   if (input.current === input.next) {
     return { ok: false, message: SAME_AS_CURRENT_MESSAGE, field: 'password' };
   }
   // The code step already proved the current password once; a repeat would only spend an attempt.
   if (!input.code) {
-    const wrong = await checkCurrent(input.email, input.current);
+    const wrong = await checkCurrent(input.email, input.current, input.captchaToken);
     if (wrong) return wrong;
   }
   let error: AuthFailure | null;

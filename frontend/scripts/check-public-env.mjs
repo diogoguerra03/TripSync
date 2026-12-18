@@ -91,9 +91,39 @@ for (const [name, value] of Object.entries(env)) {
   }
 }
 
+// Cloudflare Turnstile (docs/TURNSTILE.md). The flag decides whether THIS build asks for a challenge; the site key
+// alone never does. A frontend flag is not a security boundary: Supabase's own CAPTCHA setting is.
+const tsEnabledRaw = need('EXPO_PUBLIC_TURNSTILE_ENABLED').toLowerCase();
+const tsKey = need('EXPO_PUBLIC_TURNSTILE_SITE_KEY');
+if (tsEnabledRaw !== '' && tsEnabledRaw !== 'true' && tsEnabledRaw !== 'false')
+  problems.push('EXPO_PUBLIC_TURNSTILE_ENABLED must be "true" or "false" (or unset)');
+const tsSecretShaped = (v) =>
+  /^0x4[0-9A-Za-z_-]{32,}$/.test(v) || /^[123]x0{28,}[0-9A-Za-z]*$/.test(v);
+const tsTestKey = (v) => /^[123]x0{10,}[0-9A-Za-z]{2}$/.test(v);
+if (tsKey && tsSecretShaped(tsKey))
+  problems.push(
+    'EXPO_PUBLIC_TURNSTILE_SITE_KEY looks like a Turnstile SECRET key: the secret belongs only in the Supabase dashboard',
+  );
+if (tsEnabledRaw === 'true') {
+  if (!/^[0-9A-Za-z_-]{16,60}$/.test(tsKey))
+    problems.push(
+      'EXPO_PUBLIC_TURNSTILE_ENABLED is "true" but EXPO_PUBLIC_TURNSTILE_SITE_KEY is missing or not a site key',
+    );
+  // Cloudflare's dummy keys pass for anyone: never in a production build (Vercel sets VERCEL_ENV).
+  if (process.env.VERCEL_ENV === 'production' && tsTestKey(tsKey))
+    problems.push('EXPO_PUBLIC_TURNSTILE_SITE_KEY is a Cloudflare TEST key in a production build');
+}
+const tsNote =
+  tsEnabledRaw === 'true'
+    ? 'Turnstile challenge: ON in this build'
+    : tsKey
+      ? 'Turnstile challenge: OFF in this build (a site key is present, but the enable flag is not "true")'
+      : 'Turnstile challenge: OFF in this build';
+
 if (problems.length > 0) {
   console.error('Public configuration check failed:');
   for (const p of problems) console.error(`  - ${p}`);
   process.exit(1);
 }
 console.log('Public configuration check passed (EXPO_PUBLIC_* names only; no values are printed).');
+console.log(tsNote);

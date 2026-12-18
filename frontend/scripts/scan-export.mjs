@@ -12,8 +12,10 @@ const rules = [
   ['AWS access key id', /\bAKIA[0-9A-Z]{16}\b/],
   [
     'backend-only environment variable name',
-    /\b(GEOAPIFY_API_KEY|UNSPLASH_ACCESS_KEY|GOOGLE_GEMINI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|POSTGRES_PASSWORD|SUGGESTION_PROPOSAL_SECRET|BREVO_API_KEY|BREVO_SENDER_EMAIL|TRIPSYNC_EMAIL_ENABLED)\b/,
+    /\b(GEOAPIFY_API_KEY|UNSPLASH_ACCESS_KEY|GOOGLE_GEMINI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|POSTGRES_PASSWORD|SUGGESTION_PROPOSAL_SECRET|TURNSTILE_SECRET_KEY|TURNSTILE_SECRET|CAPTCHA_SECRET|BREVO_API_KEY|BREVO_SENDER_EMAIL|TRIPSYNC_EMAIL_ENABLED)\b/,
   ],
+  ['Turnstile secret key (0x4...)', /\b0x4[A-Za-z0-9_-]{32,}\b/],
+  ['Turnstile dummy secret key', /\b[123]x0{28,}[A-Za-z0-9]{2}\b/],
   ['localhost backend fallback (localhost:8080)', /localhost:8080/],
   ['database URL with credentials', /(postgres(ql)?|jdbc:postgresql):\/\/[^\s"'\/]+:[^\s"'@]+@/],
 ];

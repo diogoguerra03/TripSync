@@ -14,6 +14,7 @@ import {
   validateConfirmPassword,
   validateNewPassword,
 } from '@/features/auth/validation';
+import { useCaptcha } from '@/lib/turnstile/useCaptcha';
 import { colors, spacing } from '@/theme';
 
 import {
@@ -45,6 +46,7 @@ function leave() {
  */
 export function ChangePasswordScreen() {
   const toast = useToast();
+  const captcha = useCaptcha();
   const [account, setAccount] = useState<PasswordAccount | null>(null);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -112,6 +114,17 @@ export function ChangePasswordScreen() {
       firstBad.current?.focus();
       return;
     }
+    // The current-password check is a sign-in request, which Supabase protects when CAPTCHA is on: it
+    // needs its own single-use token. The code step makes no sign-in request, so it needs none.
+    let captchaToken: string | undefined;
+    if (!needsCode) {
+      const check = captcha.take();
+      if (!check.ok) {
+        if (!check.shown) setFormMessage({ tone: 'error', text: check.message });
+        return;
+      }
+      captchaToken = check.token;
+    }
     submitting.current = true;
     setPending(true);
     const result = await changePassword({
@@ -119,10 +132,12 @@ export function ChangePasswordScreen() {
       current,
       next,
       code: needsCode ? code.trim() : undefined,
+      captchaToken,
     });
     submitting.current = false;
     if (!alive.current) return;
     setPending(false);
+    if (!needsCode) captcha.refresh(); // the token is spent whatever the outcome
     if (result.ok) {
       wipe();
       try {
@@ -277,6 +292,7 @@ export function ChangePasswordScreen() {
             onSubmitEditing={() => (needsCode ? codeRef.current?.focus() : void submit())}
           />
           <PasswordChecklist password={next} />
+          {needsCode ? null : captcha.widget}
           {needsCode ? (
             <>
               <TextField

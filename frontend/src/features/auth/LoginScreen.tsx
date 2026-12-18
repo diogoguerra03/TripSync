@@ -7,6 +7,7 @@ import { Button } from '@/components/Button';
 import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { canUseOAuthRedirect } from '@/lib/supabase/oauthSupport';
+import { useCaptcha } from '@/lib/turnstile/useCaptcha';
 import { MIN_TOUCH, spacing } from '@/theme';
 
 import { AuthFooterLink } from './AuthFooterLink';
@@ -28,6 +29,7 @@ export function LoginScreen() {
   // Shares `submitting`, so only one way of signing in can be under way.
   const google = useGoogleSignIn(submitting, setFormError);
   const busy = pending || google.pending;
+  const captcha = useCaptcha();
 
   async function submit() {
     if (submitting.current) return;
@@ -42,11 +44,21 @@ export function LoginScreen() {
       return;
     }
 
+    // The single-use token is taken here, after the checks above, so a form that is not sent keeps it.
+    const check = captcha.take();
+    if (!check.ok) {
+      if (!check.shown) setFormError(check.message);
+      return;
+    }
+
     submitting.current = true;
     setPending(true);
-    const result = await signIn(email, password);
+    const result = await (check.token
+      ? signIn(email, password, check.token)
+      : signIn(email, password));
     submitting.current = false;
     setPending(false);
+    captcha.refresh(); // the token is spent whatever the outcome
     // On success the auth guard replaces this screen, so there is nothing to navigate to here.
     if (!result.ok) setFormError(result.message);
   }
@@ -108,6 +120,7 @@ export function LoginScreen() {
           </Link>
         ) : null}
       </View>
+      {captcha.widget}
       <Button
         label="Sign in"
         onPress={() => void submit()}

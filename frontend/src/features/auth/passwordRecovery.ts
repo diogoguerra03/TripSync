@@ -78,12 +78,16 @@ const ACCOUNT_DEPENDENT_CODES = new Set([
   'user_banned',
 ]);
 
-export async function requestPasswordReset(email: string): Promise<RequestResult> {
+export async function requestPasswordReset(
+  email: string,
+  captchaToken?: string,
+): Promise<RequestResult> {
   try {
     const { error } = await bounded(
       keepingVerifier(() =>
         recoveryClient().auth.resetPasswordForEmail(normalizeEmail(email), {
           redirectTo: `${window.location.origin}${RESET_PATH}`,
+          ...(captchaToken ? { captchaToken } : {}),
         }),
       ),
     );

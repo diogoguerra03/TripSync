@@ -38,6 +38,9 @@ export const TEMPORARY_PROBLEM_MESSAGE =
   'Something went wrong on our side. Please try again in a moment.';
 export const EMAIL_NOT_CONFIRMED_MESSAGE = 'Please confirm your email address to sign in.';
 export const WEAK_PASSWORD_MESSAGE = 'Please choose a stronger password and try again.';
+/** Supabase refused the security-check token (expired, already used, or rejected). */
+export const CAPTCHA_REJECTED_MESSAGE =
+  'The security check expired or was not accepted. Please try again.';
 
 export const GOOGLE_START_FAILED_MESSAGE = 'Could not open Google sign-in. Please try again.';
 /** Where Google sign-in returns to (see `OAuthCallbackScreen`). */
@@ -50,8 +53,14 @@ type AuthContextValue = {
   status: AuthStatus;
   session: Session | null;
   user: User | null;
-  signIn: (email: string, password: string) => Promise<SignInResult>;
-  signUp: (email: string, password: string, displayName: string) => Promise<SignUpResult>;
+  /** `captchaToken`: the single-use security-check token, when this build asks for one. */
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<SignInResult>;
+  signUp: (
+    email: string,
+    password: string,
+    displayName: string,
+    captchaToken?: string,
+  ) => Promise<SignUpResult>;
   /**
    * Sign-in and sign-up with Google (web only): leaves for Google, so success means the browser is
    * already navigating away. The session arrives at /auth/callback.
@@ -74,6 +83,7 @@ type AuthFailure = { name?: unknown; code?: unknown; status?: unknown };
  */
 export function messageForAuthError(error: AuthFailure): string | null {
   const { code, status } = error;
+  if (code === 'captcha_failed') return CAPTCHA_REJECTED_MESSAGE;
   if (
     code === 'over_request_rate_limit' ||
     code === 'over_email_send_rate_limit' ||
@@ -186,11 +196,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // The backend creates the profile on the first authenticated call to /me: `QueryProvider` makes it
   // through the shared current-user query (`useCurrentUser`) once per sign-in.
 
-  const signIn = useCallback<AuthContextValue['signIn']>(async (email, password) => {
+  const signIn = useCallback<AuthContextValue['signIn']>(async (email, password, captchaToken) => {
     try {
       const { error } = await supabase.auth.signInWithPassword({
         email: normalizeEmail(email),
         password,
+        ...(captchaToken ? { options: { captchaToken } } : {}),
       });
       if (!error) return { ok: true };
       return { ok: false, message: signInFailureMessage(error) };
@@ -199,22 +210,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const signUp = useCallback<AuthContextValue['signUp']>(async (email, password, displayName) => {
-    try {
-      const { data, error } = await supabase.auth.signUp({
-        email: normalizeEmail(email),
-        password,
-        // The backend reads user_metadata.full_name first when it creates the profile.
-        options: { data: { full_name: normalizeDisplayName(displayName) } },
-      });
-      if (error) return { ok: false, message: signUpFailureMessage(error) };
-      // With email confirmation on, no session comes back. Supabase answers an already registered
-      // address the same way, so the caller cannot tell the two cases apart.
-      return { ok: true, needsEmailConfirmation: !data.session };
-    } catch {
-      return { ok: false, message: NETWORK_MESSAGE };
-    }
-  }, []);
+  const signUp = useCallback<AuthContextValue['signUp']>(
+    async (email, password, displayName, captchaToken) => {
+      try {
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizeEmail(email),
+          password,
+          // The backend reads user_metadata.full_name first when it creates the profile.
+          options: {
+            data: { full_name: normalizeDisplayName(displayName) },
+            ...(captchaToken ? { captchaToken } : {}),
+          },
+        });
+        if (error) return { ok: false, message: signUpFailureMessage(error) };
+        // With email confirmation on, no session comes back. Supabase answers an already registered
+        // address the same way, so the caller cannot tell the two cases apart.
+        return { ok: true, needsEmailConfirmation: !data.session };
+      } catch {
+        return { ok: false, message: NETWORK_MESSAGE };
+      }
+    },
+    [],
+  );
 
   const signInWithGoogle = useCallback<AuthContextValue['signInWithGoogle']>(async () => {
     const failed = { ok: false, message: GOOGLE_START_FAILED_MESSAGE } as const;

@@ -10,6 +10,7 @@ import { Text } from '@/components/Text';
 import { TextField } from '@/components/TextField';
 import { useAnnounce } from '@/components/useAnnounce';
 import { canUseOAuthRedirect } from '@/lib/supabase/oauthSupport';
+import { useCaptcha } from '@/lib/turnstile/useCaptcha';
 import { colors, radii } from '@/theme';
 
 import { AuthFooterLink } from './AuthFooterLink';
@@ -53,6 +54,7 @@ function RequestForm() {
   const submitting = useRef(false);
   const emailRef = useRef<TextInputInstance>(null);
   const mounted = useRef(true);
+  const captcha = useCaptcha();
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -69,12 +71,18 @@ function RequestForm() {
       emailRef.current?.focus();
       return;
     }
+    const check = captcha.take();
+    if (!check.ok) {
+      if (!check.shown) setFormError(check.message);
+      return;
+    }
     submitting.current = true;
     setPending(true);
-    const result = await requestPasswordReset(email);
+    const result = await requestPasswordReset(email, check.token);
     submitting.current = false;
     if (!mounted.current) return;
     setPending(false);
+    captcha.refresh(); // the token is spent whatever the outcome
     if (result.ok) setSent(true);
     else setFormError(result.message);
   }
@@ -105,6 +113,7 @@ function RequestForm() {
         returnKeyType="send"
         onSubmitEditing={() => void submit()}
       />
+      {captcha.widget}
       <Button label="Send reset link" onPress={() => void submit()} loading={pending} />
     </AuthLayout>
   );

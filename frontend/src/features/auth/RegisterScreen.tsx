@@ -5,6 +5,7 @@ import { type TextInputInstance } from 'react-native';
 import { Banner } from '@/components/Banner';
 import { Button } from '@/components/Button';
 import { TextField } from '@/components/TextField';
+import { useCaptcha } from '@/lib/turnstile/useCaptcha';
 
 import { AuthFooterLink } from './AuthFooterLink';
 import { AuthLayout } from './AuthLayout';
@@ -62,6 +63,7 @@ export function RegisterScreen() {
   // Shares `submitting`, so only one way of signing up can be under way.
   const google = useGoogleSignIn(submitting, setFormError);
   const busy = pending || google.pending;
+  const captcha = useCaptcha();
 
   function clear(field: keyof Errors) {
     if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
@@ -90,11 +92,20 @@ export function RegisterScreen() {
       return;
     }
 
+    const check = captcha.take();
+    if (!check.ok) {
+      if (!check.shown) setFormError(check.message);
+      return;
+    }
+
     submitting.current = true;
     setPending(true);
-    const result = await signUp(email, password, name);
+    const result = await (check.token
+      ? signUp(email, password, name, check.token)
+      : signUp(email, password, name));
     submitting.current = false;
     setPending(false);
+    if (mounted.current) captcha.refresh(); // the token is spent whatever the outcome
 
     if (!result.ok) {
       setFormError(result.message);
@@ -191,6 +202,7 @@ export function RegisterScreen() {
         returnKeyType="go"
         onSubmitEditing={() => void submit()}
       />
+      {captcha.widget}
       <Button
         label="Create account"
         onPress={() => void submit()}
