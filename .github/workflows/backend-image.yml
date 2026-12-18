@@ -1,0 +1,257 @@
+# Backend container image: build (linux/amd64), validate, and (manual, trusted main only) publish to GHCR.
+#
+#   * pull_request / push to main: build + validate only. Nothing is published, no write token exists in these runs.
+#   * workflow_dispatch: the same, and when started from main with "publish" ticked and after the full CI workflow passed
+#     for this commit, the EXACT validated image is pushed to ghcr.io/diogoguerra03/tripsync-backend.
+# It never deploys: the owner pastes the printed digest reference into Northflank by hand (docs/CI-CD.md).
+# Pinned actions: see docs/CI-CD.md for the human-readable versions of the commit SHAs.
+name: Backend image
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - backend/**
+      - deploy/scripts/smoke-image.sh
+      - .github/workflows/backend-image.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - deploy/scripts/smoke-image.sh
+      - .github/workflows/backend-image.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the validated image to GHCR (only honoured on main)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: backend-image-${{ github.event.pull_request.number || github.ref }}
+  # Never cancel a run that may be publishing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/diogoguerra03/tripsync-backend
+
+jobs:
+  # Every required backend and frontend check, for this very commit, before an image can be published.
+  ci:
+    name: Full CI for this commit
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build-validate:
+    name: Build and validate linux/amd64 image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      sha12: ${{ steps.meta.outputs.sha12 }}
+      created: ${{ steps.meta.outputs.created }}
+      image_id: ${{ steps.built.outputs.image_id }}
+      size_mb: ${{ steps.built.outputs.size_mb }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Release metadata
+        id: meta
+        run: |
+          version=$(sed -n 's#.*<version>\(.*\)</version>.*#\1#p' backend/pom.xml | sed -n '2p' | sed 's/-SNAPSHOT$//')
+          [ -n "$version" ] || { echo "::error::cannot read the project version from backend/pom.xml"; exit 1; }
+          epoch=$(git show -s --format=%ct HEAD)
+          {
+            echo "version=${version}"
+            echo "sha12=$(git rev-parse --short=12 HEAD)"
+            echo "created=$(date -u -d "@${epoch}" +%Y-%m-%dT%H:%M:%SZ)"
+            echo "migrations=$(ls backend/src/main/resources/db/migration/V*.sql | wc -l)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The image is exported to a file (not pushed), validated, and only that file is ever published.
+      - name: Build (linux/amd64, existing Dockerfile and .dockerignore)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          file: backend/Dockerfile
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          sbom: false
+          tags: tripsync-backend:candidate
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.created }}
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+          cache-from: type=gha,scope=backend-image
+          cache-to: type=gha,scope=backend-image,mode=min
+
+      - name: Load the built image
+        id: built
+        run: |
+          docker load -i "$RUNNER_TEMP/image.tar"
+          {
+            echo "image_id=$(docker image inspect tripsync-backend:candidate --format '{{.Id}}')"
+            echo "size_mb=$(( $(docker image inspect tripsync-backend:candidate --format '{{.Size}}') / 1024 / 1024 ))"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test the exact image (architecture, configuration guard, PostgreSQL, Flyway, health, limits)
+        env:
+          IMG: tripsync-backend:candidate
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_MIGRATIONS: ${{ steps.meta.outputs.migrations }}
+        run: deploy/scripts/smoke-image.sh
+
+      # Severity policy (docs/CI-CD.md): a CRITICAL vulnerability that already has a fixed version blocks publication;
+      # HIGH ones are reported below but do not block. Nothing is silently ignored: there is no ignore file.
+      - name: Vulnerability report (HIGH and CRITICAL, informational)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ runner.temp }}/image.tar
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "0"
+
+      - name: Vulnerability gate (fixed CRITICAL blocks publication)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ runner.temp }}/image.tar
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+
+      - name: Software bill of materials (CycloneDX)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ runner.temp }}/image.tar
+          format: cyclonedx
+          output: ${{ runner.temp }}/sbom.cdx.json
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-sbom
+          path: ${{ runner.temp }}/sbom.cdx.json
+          retention-days: 30
+
+      # Only a manual run can publish, so only then is the validated image handed to the publish job.
+      - name: Hand the validated image to the publish job
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validated-image
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    name: Publish validated image to GHCR
+    needs: [ci, build-validate]
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      github.ref == 'refs/heads/main' && github.repository == 'diogoguerra03/TripSync'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The only job with a write token. It runs no repository code: it moves the file validated above to the registry.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the validated image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: validated-image
+          path: ${{ runner.temp }}/in
+
+      - name: Load and confirm it is the validated image
+        env:
+          EXPECTED_ID: ${{ needs.build-validate.outputs.image_id }}
+        run: |
+          docker load -i "$RUNNER_TEMP/in/image.tar"
+          actual=$(docker image inspect tripsync-backend:candidate --format '{{.Id}}')
+          if [ "$actual" != "$EXPECTED_ID" ]; then
+            echo "::error::the image to publish is not the image that was validated"
+            exit 1
+          fi
+
+      - name: Log in to GHCR with the workflow token
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag (never overwrite an existing tag, never latest) and push
+        id: push
+        env:
+          VERSION: ${{ needs.build-validate.outputs.version }}
+          SHA12: ${{ needs.build-validate.outputs.sha12 }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          tags=("${VERSION}-${SHA12}" "sha-${FULL_SHA}")
+          for t in "${tags[@]}"; do
+            if docker manifest inspect "${IMAGE_NAME}:${t}" >/dev/null 2>&1; then
+              echo "::error::${IMAGE_NAME}:${t} already exists; published tags are immutable. Make a new commit to publish again."
+              exit 1
+            fi
+          done
+          for t in "${tags[@]}"; do
+            docker tag tripsync-backend:candidate "${IMAGE_NAME}:${t}"
+            docker push "${IMAGE_NAME}:${t}"
+          done
+          digest=$(docker image inspect "${IMAGE_NAME}:${tags[0]}" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^${IMAGE_NAME}@" | head -1 | cut -d@ -f2)
+          [ -n "$digest" ] || { echo "::error::could not read the pushed digest"; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tags[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: false
+
+      - name: Publication record
+        env:
+          TAG: ${{ steps.push.outputs.tag }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          CREATED: ${{ needs.build-validate.outputs.created }}
+          SIZE_MB: ${{ needs.build-validate.outputs.size_mb }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "## Published backend image"
+            echo
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Image | \`${IMAGE_NAME}\` |"
+            echo "| Version tag | \`${TAG}\` |"
+            echo "| Commit tag | \`sha-${FULL_SHA}\` |"
+            echo "| Commit | \`${FULL_SHA}\` |"
+            echo "| Digest | \`${DIGEST}\` |"
+            echo "| Architecture | linux/amd64 |"
+            echo "| Size (uncompressed) | ${SIZE_MB} MB |"
+            echo "| Commit date (image label) | ${CREATED} |"
+            echo
+            echo "Paste into Northflank (digest-pinned, preferred):"
+            echo
+            echo "\`${IMAGE_NAME}@${DIGEST}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
