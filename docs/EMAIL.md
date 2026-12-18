@@ -91,9 +91,36 @@ requirements list). Passwords never reach TripSync's backend: everything goes to
   stays signed in. If the other-session sign-out cannot be confirmed the message says so.
 - The "Password changed" email is Supabase's (notification enabled by the owner); Spring Boot sends no duplicate. Nothing is logged
   (messages are chosen by error code) and the form state is cleared on success, cancel and close.
-- Verified only with mocked Supabase clients (Jest) and in headless Chrome; **not** verified against live Supabase, a physical
-  device or a real mailbox. The exact error codes of `reauthentication_needed` / `reauthentication_not_valid` come from Supabase's
-  server behaviour as best known; the Supabase JS reference pages do not list them, so confirm once against the real project.
+- Verified only with mocked Supabase clients (Jest) and in headless Chrome (a fake Supabase on localhost, see the final QA
+  report); **not** verified against live Supabase, a physical device or a real mailbox.
+
+### Final QA review of Change password (against Supabase's published documentation)
+
+Sources: [error codes](https://supabase.com/docs/guides/auth/debugging/error-codes), [password security](https://supabase.com/docs/guides/auth/password-security),
+[passwords](https://supabase.com/docs/guides/auth/passwords). The live project was not touched.
+
+| Question | Finding |
+|---|---|
+| `reauthentication_needed` / `reauthentication_not_valid` | **Documented** in the error-codes page ("the user must reauthenticate to change their password" / "the reauthentication code is incorrect"). The page gives no HTTP status per code; the app does not depend on one. |
+| Codes for a wrong or missing current password | **Not documented.** The app maps `current_password_mismatch` and `current_password_required` defensively; any other unknown code falls through to the generic failure message (never to success). The first-line check is the app's own `signInWithPassword` on a throwaway client (`invalid_credentials`), so the user sees the right message either way. |
+| Server-side `current_password` | Documented as the "Require current password when changing password" option: when enabled, Supabase validates it before updating. It needs `supabase-js` >= 2.102.0 (installed: auth-js 2.119.2). The app's pre-check is a separate request and is **not** a security boundary by itself: the boundary is that dashboard option. |
+| Reauthentication nonce | A user is "recently logged in" when the session is under 24 hours old; only an older session is asked for the code. Nonce lifetime, single use and the delivery channel are **not documented**: the app treats a bad, expired or spent code identically (the same "not correct or has expired" message), and `reauthentication_needed` returned while a code is being sent sends a fresh code instead of looping. |
+| Password changed -> other sessions | **Not documented** on these pages. The app calls `signOut({ scope: 'others' })` after a successful change; access tokens already issued remain valid until they expire (JWT expiry of the project, 1 hour by default) and the backend validates JWTs statelessly, so an already-open session on another device can keep working for up to that long. |
+| Google-only accounts | Not documented. The app shows no form when `identities` has no `email` provider, so no password or identity can be created by accident. An account that has both Google and an email identity gets the form. Known limit: a Google-only user who set a password through "forgot password" may have no `email` identity and is shown the Google explanation. |
+| Accidental account changes | Only `password`, `current_password` and (second step) `nonce` are sent (a test asserts that no `email`, `phone` or `data` key is ever included). |
+
+**Supabase dashboard settings the owner must decide (not changed by this project):**
+1. *Require current password when changing password*: on, for server-side enforcement.
+2. *Require reauthentication when changing password* ("secure password change"): optional; the dialog handles both.
+3. *Prevent the use of leaked passwords* (HaveIBeenPwned): documented as Pro plan and above; unavailable on the free plan.
+4. Minimum length and required characters: keep them at least as strict as the app's checklist (8 characters, upper, lower, digit), otherwise the app accepts what Supabase then refuses with `weak_password` (handled with its own message).
+5. *Password changed* notification (already enabled by the owner).
+
+**Open compatibility risk (verify before turning option 1 on in production):** the documentation does not say whether
+"Require current password" also applies to the password-recovery flow of the web app (`/reset-password`, which sets a new password in a
+recovery session with no current password by definition). If it did, forgotten-password recovery would break. Check this once on a
+**non-production** Supabase project (or the local Supabase CLI) with both settings on: request a reset, open the link, set a password.
+If recovery fails, keep option 1 off and accept that the current-password check is then client-orchestrated only.
 
 ## 2. Database migration (V20)
 
@@ -127,15 +154,23 @@ stops the backend; messages name the setting, never the value. The frontend expo
 1. Brevo > your name > **SMTP & API** > **API keys** > **Generate a new API key**, name it `tripsync-backend`. Copy it once.
 2. Confirm **Senders, Domains & Dedicated IPs** shows `tripsync17@gmail.com` as a verified sender (Gmail sender: delivery
    to some mailboxes may be filtered because SPF/DKIM/DMARC of `gmail.com` do not authorise Brevo; see limitations).
-3. **IP allowlisting (constraint).** The owner's restricted key (transactional permission only) currently has Brevo's
-   **Authorised IPs** enabled. Brevo then answers requests from any other address with `401` (`unauthorized`), which this
-   backend records as `FAILED credentials_rejected` (no retry, budget refunded). Northflank's free instance has **no guaranteed
-   static outgoing IP**, so an allowlist can break email at any redeploy or node move without any change on our side. Options,
-   all free: (a) **recommended:** deactivate IP restriction for this one key in *Security > Authorised IPs* and rely on its
-   narrow permission, the secret store and rotation; (b) keep it enabled and, after enabling email, read the egress IP
-   Brevo reports in the 401 notification/log or from the Northflank egress documentation, add it, and re-check after every
-   infrastructure change (fragile); (c) Northflank paid static egress or a proxy (**not authorised: costs money**). Supabase's SMTP
-   path is unaffected (SMTP credentials, not the API key). Do not enable `TRIPSYNC_EMAIL_ENABLED` until (a) or (b) is settled.
+3. **IP allowlisting (constraint, owner decision).** Brevo's blocking of unauthorised IP addresses is an **account-level**
+   security setting, not a property of one API key: while it is on, Brevo refuses API requests from any address that is not
+   authorised, whichever key they use, and answers `401` (`unauthorized`), which this backend records as
+   `FAILED credentials_rejected` (no retry, budget refunded). Northflank's free instance has **no guaranteed static outgoing
+   IP**, so an authorised address can stop matching at any redeploy or node move without any change on our side. Options:
+   (a) **deactivate the blocking** in Brevo's *Security > Authorised IPs* page. **This affects every API key in the Brevo
+   account, not only the restricted `tripsync-backend` key** (the reference below is Brevo's own article), so it lowers the protection
+   of any other key the account has or will have; compensate by keeping only keys that are in use, giving each the narrowest
+   permission, storing them only as secrets and rotating on suspicion, and decide it knowingly; (b) keep the blocking enabled and,
+   after enabling email, read the egress address Brevo reports in the 401 notification or take it from Northflank's egress
+   documentation, authorise it, and re-check after every infrastructure change (fragile); (c) Northflank paid static egress or a
+   proxy (**not authorised: costs money**). Supabase's SMTP path is unaffected (SMTP credentials, not the API key), but note the
+   same account-level setting is described by Brevo for "API and SMTP security": check it still behaves as intended after any change.
+   Do not enable `TRIPSYNC_EMAIL_ENABLED` until (a) or (b) is settled. No Brevo setting has been changed by this project.
+   Reference: <https://help.brevo.com/hc/en-us/articles/5740111683858-Authorize-and-block-IP-addresses-for-API-and-SMTP-security>
+   (could not be fetched automatically by the session that wrote this note, HTTP 403: the account-wide scope is as stated by the
+   owner from that article; confirm the exact menu labels in the Brevo console).
 4. Store the key only as a Northflank **secret** (`BREVO_API_KEY`). Never put it in the repository, `frontend/.env` or Vercel.
 5. Rotate by generating a new key, updating the secret, redeploying, then deleting the old key.
 
@@ -167,6 +202,42 @@ confirmation and recovery links (single-use, host-bound) and is unwanted for inv
 - [ ] `SELECT * FROM email_daily_budget` shows the day's count; stop the instance and start it: the count is unchanged.
 - [ ] Supabase: sign-up confirmation, password reset, and each notification template arrive with the new design and working links.
 - [ ] Open the same emails in Gmail (web + app), Outlook.com and Apple Mail, light and dark mode, and report what differs.
+
+## 6b. Final QA review of the outbox (2026-12-18)
+
+- **Dispatch versus revocation.** The worker reads the invitation as it is *now*, then stamps the dispatch, then calls the provider. A
+  revocation that commits after that read and before the HTTP request leaves a window of milliseconds to seconds in which the email
+  still goes out; its link then shows a revoked invitation (nothing can be joined). Closing it fully would need a lock held across an HTTP
+  call, which this design deliberately never does. Accepted and documented.
+- **Fixed: a long batch could be sent twice by two instances.** The claim lease is granted once for the whole batch, but rows are sent one
+  after another. With several instances and a lease shorter than the batch (the validation only guarantees `lease >= request-timeout +
+  30 s`, not a function of `batch-size`), another instance could recover and re-claim a row that the first was still about to send, and
+  both would send it. The worker now calls `renewClaim` before handling each row: it succeeds only for the exact lease it was given
+  (a new claim always has a different one) while nothing was dispatched, and gives that row a fresh full lease. A worker that lost its
+  claim leaves the row to the new owner. Two database tests cover it.
+- **Crash recovery.** A crash before the dispatch stamp returns the row to PENDING; after it, UNCERTAIN (never retried). A crash between the
+  stamp and the request is therefore also UNCERTAIN: the safe direction (at most one missed email, never a duplicate). The one budget
+  unit of such a row stays spent.
+- **Atomic intent.** `enqueue` runs on the invitation transaction's own connection, for both creation and resend; a rollback removes the
+  invitation, its send event and the outbox row together (tested). `UNIQUE(send_id)` makes a repeated enqueue a no-op.
+- **Limits.** Per-recipient and per-inviter counts are decided under advisory locks in a fixed order inside one short transaction; the daily
+  budget is one atomic upsert in the database (survives restarts, shared by instances). A concurrency test sends each email once.
+- **Retries.** Only provably-unsent outcomes (no connection, 429) are retried, with backoff and `Retry-After`; 5xx, timeouts and a lost
+  connection are UNCERTAIN, 401/403 and other 4xx are permanent. A rare provider glitch therefore needs a manual Resend (documented).
+- **Retention.** `recipient_hash` is an unsalted SHA-256 of the address: pseudonymous, not anonymous (a known address can be tested
+  against it). It is kept 30 days with the row, then pruned, and removed with the invitation (cascade). No address, name, link or provider
+  text is stored or logged.
+- **Connections.** One worker thread, so at most one pooled connection at a time, every statement short, none held across an HTTP call;
+  the dispatch transaction holds two advisory locks for a few milliseconds.
+- **Email disabled.** `enqueue` does nothing, no worker or provider client exists, the sender stub refuses, and enabling later does not
+  release a backlog.
+- **Runtime role and V20.** V20 creates two tables and no sequence (UUID and date keys), so no sequence grant is involved. Verified on a
+  scratch PostgreSQL 18 cluster: with `provision-roles.sql` and `migrator-grants.sql` applied *before* the migrations, the runtime role
+  (DML only) ran the outbox statements (claim with `SKIP LOCKED`, `pg_advisory_xact_lock`, budget upsert, status updates, retention
+  `DELETE`) and was refused `CREATE TABLE` and `TRUNCATE`. Run `migrator-grants.sql` again after the first deployment, as for every
+  earlier table.
+- **Deployment process.** V20 is additive and is applied by the migrator role like any other migration; an older image ignores it.
+  `TRIPSYNC_EMAIL_ENABLED=false` is the instant rollback.
 
 ## 7. Remaining limitations
 

@@ -101,6 +101,48 @@ PLATFORMS=linux/amd64 PUSH=ghcr.io/<owner>/tripsync-backend deploy/scripts/build
 The package must be public for Northflank to pull it without credentials; the image contains no secrets (layers, history
 and build context were scanned locally). Deploy by pinning the exact tag printed by the script.
 
+### Building and validating the amd64 image on the owner's Linux laptop (Pop!_OS), without pushing
+
+The Windows development machine has no Docker, and none is installed there without approval. The production image must be
+`linux/amd64`; Pop!_OS on an x86-64 laptop builds exactly that natively. Nothing below pushes, deploys or contacts a live service.
+
+```bash
+# 0. Prerequisites: Docker Engine with the Compose v2 and Buildx plugins (Docker's own apt repository), and your user in the
+#    `docker` group (log out and in once). Check the architecture the engine builds for: it must print amd64.
+docker version --format '{{.Server.Os}}/{{.Server.Arch}}'
+docker buildx version && docker compose version
+
+# 1. A clean checkout of the commit to ship (the script refuses a dirty backend/ tree).
+git clone <repository> tripsync && cd tripsync && git checkout <commit>
+git status --porcelain -- backend            # must print nothing
+
+# 2. Build the image for this machine's architecture (no PUSH set: it is only loaded into the local Docker).
+PLATFORMS=linux/amd64 deploy/scripts/build-image.sh
+#    last lines print:  image: tripsync-backend:<version>-<12-char sha>
+export IMG=tripsync-backend:<version>-<12-char sha>
+
+# 3. Inspect what was built.
+docker image inspect "$IMG" --format 'arch={{.Architecture}} os={{.Os}} user={{.Config.User}} size={{.Size}}'
+#    expect: arch=amd64 os=linux user=10001:10001 (non-root)
+docker image inspect "$IMG" --format '{{json .Config.Labels}}'     # OCI labels: revision = the commit you checked out
+docker history --no-trunc "$IMG" | grep -i -E 'key|secret|password|token' || echo "no secret-looking layer text"
+
+# 4. The disposable deployment integration tests (throw-away containers, certificates and a fake Supabase on 127.0.0.1;
+#    they never touch a real database or provider). T_ROOT is where they keep their scratch files (default /root/t132).
+T_ROOT="$HOME/t132" deploy/tests/run-integration.sh all
+#    one PASS/FAIL line per assertion, summary at the end, exit status 1 on any failure.
+
+# 5. Clean up what the tests created (all named t132*).
+docker ps -a --filter name=t132 -q | xargs -r docker rm -f
+docker volume ls -q --filter name=t132 | xargs -r docker volume rm
+docker network ls -q --filter name=t132 | xargs -r docker network rm
+```
+
+Record the image tag, the `arch=amd64` line and the final PASS/FAIL summary in the deployment notes. Only after that, and with
+the owner's approval, push with `PLATFORMS=linux/amd64 PUSH=ghcr.io/<owner>/tripsync-backend deploy/scripts/build-image.sh` as above.
+The backend test suite does not need Docker: `cd backend && ./mvnw -B test` (PostgreSQL-backed tests need the database variables of
+[DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md), or run with `-DexcludedGroups=db` for the offline part).
+
 ## 4. Northflank service
 
 Create a **Deployment** service from the external image. Details and rationale: [deploy/northflank.md](../deploy/northflank.md) sections 3 to 5.
@@ -175,7 +217,7 @@ Configured by the owner in the Supabase and Google Cloud consoles; the repositor
   confirmation email was received (reported by the owner). The branded templates in
   [supabase/email-templates/](../supabase/email-templates/README.md) are prepared but **not applied**; applying them is a manual
   dashboard step with its own guide. Invitation emails sent by the backend are described in [EMAIL.md](EMAIL.md)
-  (off by default, needs explicit approval and a production check). **Brevo API IP allowlisting must be resolved first** (Northflank has no
+  (off by default, needs explicit approval and a production check). **Brevo's blocking of unauthorised IPs (an account-wide setting: it applies to every API key of the Brevo account) must be resolved first** (Northflank has no
   guaranteed static egress IP; see [EMAIL.md](EMAIL.md) section 4). Profile > Change password needs no deployment setting; whether Supabase
   asks for a confirmation code is controlled by its "secure password change" setting. See also
   [supabase-email-verification-check.md](supabase-email-verification-check.md).
