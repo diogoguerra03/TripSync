@@ -120,18 +120,47 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Enable the pinned pnpm (packageManager in package.json)
-        run: corepack enable
-
+      # No caching inside setup-node: it resolves the package manager from the repository root, where package.json does not
+      # exist, so Corepack picked its own latest pnpm (12.x, store v11) while the install in frontend/ used the pinned 10.12.1
+      # (store v10) and the cache step found nothing to save. Here the pinned version and its store are resolved from frontend/.
       - name: Set up Node.js 24
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Activate the pinned pnpm (packageManager in frontend/package.json)
+        id: pnpm
+        run: |
+          corepack enable
+          want=$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")
+          have=$(pnpm --version)
+          echo "pinned: ${want}, active: ${have}"
+          if [ "${have}" != "${want}" ]; then
+            echo "::error::pnpm ${have} is active but package.json pins ${want}"
+            exit 1
+          fi
+          echo "version=${have}" >> "$GITHUB_OUTPUT"
+          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the pnpm store
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: pnpm-${{ runner.os }}-${{ steps.pnpm.outputs.version }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ steps.pnpm.outputs.version }}-
 
       - name: Install (lockfile must be up to date)
         run: pnpm install --frozen-lockfile
+
+      - name: The store that was restored and saved is the store pnpm used
+        env:
+          STORE: ${{ steps.pnpm.outputs.store }}
+        run: |
+          [ "$(pnpm store path --silent)" = "${STORE}" ] || { echo "::error::the pnpm store path changed during the install"; exit 1; }
+          [ -d "${STORE}" ] && [ -n "$(ls -A "${STORE}")" ] || { echo "::error::the pnpm store ${STORE} is missing or empty after the install"; exit 1; }
+          echo "store ${STORE}: $(du -sh "${STORE}" | cut -f1)"
 
       - name: TypeScript
         run: pnpm exec tsc --noEmit
@@ -158,6 +187,8 @@ jobs:
           node scripts/check-public-env.mjs
           pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/dist-off"
           node scripts/scan-export.mjs "$RUNNER_TEMP/dist-off"
+          # The bundle itself must show the challenge OFF (not just a successful export) and no site key.
+          node scripts/verify-export-turnstile.mjs "$RUNNER_TEMP/dist-off" off 1x00000000000000000000AA
 
       # Cloudflare's documented always-pass test key: it is allowed here and refused when VERCEL_ENV=production (next step).
       - name: Production export with the challenge ON (Cloudflare test key)
@@ -171,6 +202,8 @@ jobs:
           node scripts/check-public-env.mjs
           pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/dist-on"
           node scripts/scan-export.mjs "$RUNNER_TEMP/dist-on"
+          # The bundle must show the challenge ON with exactly the public test key it was built with.
+          node scripts/verify-export-turnstile.mjs "$RUNNER_TEMP/dist-on" on 1x00000000000000000000AA
 
       - name: The production guard still refuses a Cloudflare test key
         env:
