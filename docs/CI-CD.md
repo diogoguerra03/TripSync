@@ -252,6 +252,26 @@ Northflank figures). Trivy, the SBOM and publication were not reached.
 **Expected on a pull request:** the `ci` and `publish` jobs of _Backend image_ are skipped (they exist only for manual runs from
 `main`). That is by design, not a defect.
 
+### Second remote run: two frontend Jest failures (2026-12-18)
+
+The backend, repository hygiene and linux/amd64 image jobs passed. The frontend job failed on two tests in
+`passwordRecoveryClient.test.ts` ("time limits": an email request and an exchange whose answer body stalls; 4296 passed, 2 failed).
+
+**Root cause: a race in the tests between real and fake time, not a defect in the application.** Supabase prepares a recovery
+request with real asynchronous work (the PKCE challenge is hashed by Node's `crypto.subtle` on its thread pool) before it calls
+`fetch`, and the 15 s request deadline in `withDeadline` is created only when `fetch` is reached. The tests started the work and
+advanced fake time at once. When the first hash was slow (cold start on a loaded runner) `fetch` had not been called yet, so the
+deadline timer was created after the clock had moved and never fired: `settled` stayed false. That unfinished request then
+stayed alive, and when it later reached `fetch` it consumed the one-shot mock meant for the next test's `ask()`, which therefore
+got "Could not reach the server" (the second failure). Reproduced locally by loading the machine with CPU burners: the first test
+failed 4 runs out of 4 with `fetch` called 0 times after the clock advanced (probe output); with the fix 4 out of 4 pass under the same load.
+WSL was available but has no Linux Node and the checkout's `node_modules` is Windows-native, so the Linux run itself was not reproduced.
+
+**Fix (test only; request timeouts and authentication code unchanged):** a helper `untilFetched()` waits for the `fetch` call
+itself (event-driven, no sleep, no polling, no retry) before fake time advances. It is used by every fake-time test that depends on
+the per-request deadline (`limited()`, the hanging exchange, the token-refresh update). Verified: 30 of 30 consecutive runs of the
+file pass (both Jest projects), then the full suite with the CI command (181 suites, 4298 tests).
+
 ## 13. Still to be verified by the next run (owner)
 
 The corrected pnpm cache (cold and restored), the new export checks, the layer scan on the real image (including that the two
