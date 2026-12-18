@@ -7,6 +7,7 @@ import { canUseOAuthRedirect } from '@/lib/supabase/oauthSupport';
 
 import {
   AuthProvider,
+  CAPTCHA_REJECTED_MESSAGE,
   EMAIL_NOT_CONFIRMED_MESSAGE,
   GOOGLE_START_FAILED_MESSAGE,
   INVALID_CREDENTIALS_MESSAGE,
@@ -217,6 +218,29 @@ describe('token auto refresh', () => {
 });
 
 describe('signIn', () => {
+  it('passes the security-check token to Supabase, and only when there is one', async () => {
+    auth.signInWithPassword.mockResolvedValue({ error: null });
+    await mount();
+    await act(async () => {
+      await api.signIn('a@b.co', 'pw', 'tok-1');
+    });
+    expect(auth.signInWithPassword).toHaveBeenLastCalledWith({
+      email: 'a@b.co',
+      password: 'pw',
+      options: { captchaToken: 'tok-1' },
+    });
+  });
+
+  it('says so when Supabase refuses the token (expired, spent or rejected)', async () => {
+    auth.signInWithPassword.mockResolvedValue({ error: { code: 'captcha_failed', status: 400 } });
+    await mount();
+    let result;
+    await act(async () => {
+      result = await api.signIn('a@b.co', 'pw', 'tok-1');
+    });
+    expect(result).toEqual({ ok: false, message: CAPTCHA_REJECTED_MESSAGE });
+  });
+
   it('trims the email and reports success', async () => {
     auth.signInWithPassword.mockResolvedValue({ error: null });
     await mount();
@@ -311,6 +335,19 @@ describe('signIn', () => {
 });
 
 describe('signUp', () => {
+  it('passes the security-check token next to the display name', async () => {
+    auth.signUp.mockResolvedValue({ data: { session: null, user: {} }, error: null });
+    await mount();
+    await act(async () => {
+      await api.signUp('a@b.co', 'password1', 'Ana', 'tok-1');
+    });
+    expect(auth.signUp).toHaveBeenCalledWith({
+      email: 'a@b.co',
+      password: 'password1',
+      options: { data: { full_name: 'Ana' }, captchaToken: 'tok-1' },
+    });
+  });
+
   it('sends the display name as full_name metadata', async () => {
     auth.signUp.mockResolvedValue({ data: { session: null, user: {} }, error: null });
     await mount();

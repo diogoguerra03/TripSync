@@ -133,6 +133,19 @@ describe('asking for the email', () => {
     expect([...written.keys()].every((key) => key.endsWith('-code-verifier'))).toBe(true);
   });
 
+  it('sends the security-check token the way Supabase reads it, and nothing when there is none', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({}, 200)));
+    await api.requestPasswordReset('ana@example.com', 'tok-1');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).gotrue_meta_security).toEqual({
+      captcha_token: 'tok-1',
+    });
+    fetchMock.mockClear();
+    await api.requestPasswordReset('ana@example.com');
+    expect(
+      JSON.parse(fetchMock.mock.calls[0][1].body).gotrue_meta_security?.captcha_token,
+    ).toBeUndefined();
+  });
+
   it.each([
     [429, 'over_email_send_rate_limit'],
     [400, 'email_address_not_authorized'],
@@ -145,7 +158,7 @@ describe('asking for the email', () => {
   it.each([
     [429, 'over_request_rate_limit', /Too many attempts/],
     [500, 'unexpected_failure', /went wrong on our side/],
-    [400, 'captcha_failed', /could not send the request/],
+    [400, 'captcha_failed', /security check expired or was not accepted/],
   ])('reports %i %s without the server text', async (status, code, message) => {
     fetchMock.mockImplementation(refusal(status, code));
     const result = await api.requestPasswordReset('ana@example.com');

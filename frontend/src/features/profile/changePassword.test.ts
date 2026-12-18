@@ -1,3 +1,4 @@
+import { CAPTCHA_REJECTED_MESSAGE } from '@/features/auth/AuthProvider';
 import { supabase } from '@/lib/supabase';
 import { verifyClient } from '@/lib/supabase/verify';
 
@@ -213,6 +214,42 @@ describe('changePassword', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
     expect(supabase).toBeDefined();
+  });
+});
+
+describe('changePassword: security-check token (CAPTCHA)', () => {
+  it('gives the current-password check its own token and never forwards it to the update', async () => {
+    await changePassword({ ...input, captchaToken: 'tok-1' });
+    expect(mockVerify.signInWithPassword).toHaveBeenCalledWith({
+      email: 'ana@example.com',
+      password: 'Old-pass-1',
+      options: { captchaToken: 'tok-1' },
+    });
+    const [attrs] = mockAuth.updateUser.mock.calls[0];
+    expect(JSON.stringify(attrs)).not.toContain('tok-1');
+    expect(JSON.stringify(mockAuth.reauthenticate.mock.calls)).not.toContain('tok-1');
+  });
+
+  it('sends no options at all when there is no token (the challenge is off)', async () => {
+    await changePassword(input);
+    expect(mockVerify.signInWithPassword).toHaveBeenCalledWith({
+      email: 'ana@example.com',
+      password: 'Old-pass-1',
+    });
+  });
+
+  it('the code step makes no sign-in request, so a token is neither needed nor used', async () => {
+    await changePassword({ ...input, code: '123456', captchaToken: 'tok-1' });
+    expect(mockVerify.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('a token refused by Supabase is reported as such, not as a wrong password, and nothing is updated', async () => {
+    mockVerify.signInWithPassword.mockResolvedValue({
+      error: { code: 'captcha_failed', status: 400 },
+    });
+    const result = await changePassword({ ...input, captchaToken: 'tok-1' });
+    expect(result).toEqual({ ok: false, message: CAPTCHA_REJECTED_MESSAGE });
+    expect(mockAuth.updateUser).not.toHaveBeenCalled();
   });
 });
 
