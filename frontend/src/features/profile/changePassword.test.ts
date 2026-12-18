@@ -215,3 +215,58 @@ describe('changePassword', () => {
     expect(supabase).toBeDefined();
   });
 });
+
+describe('changePassword: reauthentication and server-side checks', () => {
+  it('a code that expired before use asks for a fresh one instead of looping', async () => {
+    // Supabase answers a spent or stale nonce with reauthentication_needed again (or _not_valid).
+    mockAuth.updateUser.mockResolvedValueOnce({
+      error: { code: 'reauthentication_needed', status: 400 },
+    });
+    mockAuth.reauthenticate.mockResolvedValue({ error: null });
+    expect(await changePassword({ ...input, code: '123456' })).toEqual({
+      ok: false,
+      message: CODE_SENT_MESSAGE,
+      needsCode: true,
+    });
+    expect(mockAuth.reauthenticate).toHaveBeenCalledTimes(1);
+    expect(mockVerify.signInWithPassword).not.toHaveBeenCalled();
+    expect(mockAuth.signOut).not.toHaveBeenCalled(); // nothing changed: no other session is touched
+  });
+
+  it('a code that could not be sent says so and does not claim one was sent', async () => {
+    mockAuth.updateUser.mockResolvedValueOnce({
+      error: { code: 'reauthentication_needed', status: 400 },
+    });
+    mockAuth.reauthenticate.mockResolvedValue({
+      error: { code: 'unexpected_failure', status: 500 },
+    });
+    const result = await changePassword(input);
+    expect(result).toMatchObject({ ok: false });
+    expect(result).not.toMatchObject({ message: CODE_SENT_MESSAGE });
+  });
+
+  it('a current password refused by Supabase itself is shown on its field', async () => {
+    for (const code of ['current_password_mismatch', 'current_password_required']) {
+      mockAuth.updateUser.mockResolvedValueOnce({ error: { code, status: 422 } });
+      expect(await changePassword(input)).toEqual({
+        ok: false,
+        message: INVALID_CURRENT_MESSAGE,
+        field: 'current',
+      });
+    }
+    expect(mockAuth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('only the password, the current password and the code are ever sent: no email, identity or metadata', async () => {
+    await changePassword(input);
+    await changePassword({ ...input, code: '123456' });
+    for (const [attrs] of mockAuth.updateUser.mock.calls) {
+      expect(Object.keys(attrs).sort()).toEqual(
+        expect.arrayContaining(['current_password', 'password']),
+      );
+      expect(Object.keys(attrs)).not.toEqual(expect.arrayContaining(['email']));
+      expect(Object.keys(attrs)).not.toEqual(expect.arrayContaining(['data']));
+      expect(Object.keys(attrs)).not.toEqual(expect.arrayContaining(['phone']));
+    }
+  });
+});

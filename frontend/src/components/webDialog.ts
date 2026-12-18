@@ -282,13 +282,16 @@ export function useWebDialog(
         // Unless the user has moved on. Focus still resting on this dialog, on something inert, or
         // on something hidden from assistive technology (a backdrop, which takes focus when it is
         // pressed) has not: a dialog that stays mounted to fade out keeps the focus until the
-        // browser's next rendering step takes it away from the now inert element.
+        // browser's next rendering step takes it away from the now inert element. The same goes for
+        // the page's main region: when the screen behind a dialog route becomes current again its
+        // shield parks the focus there (SceneShield) before this runs, and the opener is better.
         const now = doc.activeElement as HTMLElement | null;
         const stranded =
           !now ||
           now === doc.body ||
           now === target ||
           container.contains(now) ||
+          (typeof now.matches === 'function' && now.matches('main, [role="main"]')) ||
           (typeof now.closest === 'function' && !!now.closest('[inert], [aria-hidden="true"]'));
         if (!stranded) return;
         target.focus();

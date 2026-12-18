@@ -30,6 +30,10 @@ class FakeEl {
   hasAttribute(name: string) {
     return name in this.attrs;
   }
+  /** Only the selector the dialog asks about: the page's main region. */
+  matches() {
+    return this.tagName === 'MAIN' || this.attrs.role === 'main';
+  }
   getClientRects() {
     return { length: this.rects };
   }
@@ -605,6 +609,18 @@ describe('focus restoration with nested dialogs', () => {
     p.cancel.focus();
     await view.rerender(p.tree(true));
     backdrop.focus(); // pressing the backdrop to dismiss the alert focused it
+    await view.rerender(p.tree(false));
+    await settleTimers();
+    expect(p.doc.activeElement).toBe(p.cancel);
+  });
+
+  it('focus parked on the page main region (a screen shield) is not "the user moving on" either', async () => {
+    const p = page();
+    const main = p.doc.root.add(new FakeEl('DIV', { role: 'main', tabindex: '-1' }));
+    const view = await render(p.tree(false));
+    p.cancel.focus();
+    await view.rerender(p.tree(true));
+    main.focus(); // the screen behind became current again and parked the focus on its main region
     await view.rerender(p.tree(false));
     await settleTimers();
     expect(p.doc.activeElement).toBe(p.cancel);

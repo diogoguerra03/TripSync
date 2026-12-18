@@ -76,6 +76,12 @@ export function ChangePasswordScreen() {
     };
   }, []);
 
+  // The code field appears below the others (out of sight on a small screen): take the focus there,
+  // which also scrolls it into view and lets the screen reader read the banner that explains it.
+  useEffect(() => {
+    if (needsCode) codeRef.current?.focus();
+  }, [needsCode]);
+
   function wipe() {
     setCurrent('');
     setNext('');
@@ -229,7 +235,7 @@ export function ChangePasswordScreen() {
             autoCorrect={false}
             textContentType="password"
             returnKeyType="next"
-            submitBehavior="submit"
+            blurOnSubmit={false} // react-native-web has no submitBehavior yet
             onSubmitEditing={() => nextRef.current?.focus()}
           />
           <TextField
@@ -248,7 +254,7 @@ export function ChangePasswordScreen() {
             autoCorrect={false}
             textContentType="newPassword"
             returnKeyType="next"
-            submitBehavior="submit"
+            blurOnSubmit={false} // react-native-web has no submitBehavior yet
             onSubmitEditing={() => confirmRef.current?.focus()}
           />
           <TextField
@@ -267,6 +273,7 @@ export function ChangePasswordScreen() {
             autoCorrect={false}
             textContentType="newPassword"
             returnKeyType={needsCode ? 'next' : 'go'}
+            blurOnSubmit={false} // react-native-web has no submitBehavior yet
             onSubmitEditing={() => (needsCode ? codeRef.current?.focus() : void submit())}
           />
           <PasswordChecklist password={next} />
@@ -288,6 +295,7 @@ export function ChangePasswordScreen() {
                 textContentType="oneTimeCode"
                 keyboardType="number-pad"
                 returnKeyType="go"
+                blurOnSubmit={false} // react-native-web has no submitBehavior yet
                 onSubmitEditing={() => void submit()}
               />
               <Button
