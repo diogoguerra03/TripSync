@@ -124,6 +124,9 @@
 					<!-- As in main() (com.tripsync.common.OutboundHttp): the HTTP client reads it once. -->
 					<systemPropertyVariables>
 						<jdk.httpclient.redirects.retrylimit>1</jdk.httpclient.redirects.retrylimit>
+						<!-- Each cached Spring test context holds its own database pool; evicting the least recently used one closes it.
+						     8 contexts x at most 10 connections stays well under PostgreSQL's default 100 (see src/test/resources/config). -->
+						<spring.test.context.cache.maxSize>8</spring.test.context.cache.maxSize>
 					</systemPropertyVariables>
 					<!-- A second layer under TestProviderGuard: the test JVM never sees a developer's provider keys or
 					     switches, whatever the shell has. (Tests also build providers with dummy keys only.) -->

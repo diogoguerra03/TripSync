@@ -88,9 +88,13 @@ class WikidataFeasibilityTest {
     void theBlindSheetNamesNoArmShufflesWithTheSeedAndTheKeyKeepsTheProvenance() throws Exception {
         Path raw = Files.createDirectories(work.resolve("raw"));
         Path control = Files.createDirectories(work.resolve("control"));
-        Path centresDir = Path.of("D:/tmp/live-geoapify-12.3C1/raw");
-        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isDirectory(centresDir), "the saved destinations are not on this machine");
-        Map<String, Centre> centres = com.tripsync.places.experiment.ExperimentRunner.loadCentres(centresDir);
+        // Fixed, synthetic city centres: the sheet only needs a centre per city to place the answers around, so the test
+        // no longer depends on the saved live geocoding answers of one developer machine (it used to be skipped elsewhere).
+        Map<String, Centre> centres = Map.of(
+                "paris", new Centre(48.8566, 2.3522),
+                "lisbon", new Centre(38.7223, -9.1393),
+                "kyoto", new Centre(35.0116, 135.7681),
+                "obidos", new Centre(39.3603, -9.1571));
         for (String city : List.of("paris", "lisbon", "kyoto", "obidos")) {
             Files.write(raw.resolve("W1-" + city + ".json"), answer(
                     binding("Q1", "Point(" + centres.get(city).longitude() + " " + (centres.get(city).latitude() + 0.01) + ")", 50, false, "Alpha " + city, "Local " + city),
