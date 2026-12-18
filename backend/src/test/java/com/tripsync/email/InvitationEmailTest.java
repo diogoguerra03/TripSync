@@ -24,7 +24,7 @@ class InvitationEmailTest {
         assertThat(m.subject()).isEqualTo("Olivia invited you to Lisbon Weekend");
         assertThat(m.html()).contains("Lisbon Weekend").contains("Lisbon, Portugal").contains("1 May 2027 - 7 May 2027")
                 .contains("20 Apr 2027").contains("View invitation").contains("href=\"" + BASE + "/invitations/" + ID + "\"")
-                .contains("Plan together. Travel better.").contains("#107b85").contains("Didn't expect this?".replace("'", "&#39;"));
+                .contains("Plan together. Travel better.").contains("#0E7C86").contains("Didn't expect this?".replace("'", "&#39;"));
         assertThat(m.text()).contains("Lisbon, Portugal").contains(BASE + "/invitations/" + ID)
                 .contains("Plan together. Travel better.").doesNotContain("<");
         assertThat(m.html()).doesNotContain("<script").doesNotContain("<img").doesNotContain("<svg").doesNotContain("<link");

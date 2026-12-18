@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generates the Supabase Auth email templates (copy-paste HTML for the dashboard) and their local previews.
 // Same shell as the backend's invitation email (backend/.../email/EmailLayout.java): table layout, inline CSS, system
-// fonts, no images, no JavaScript. Colors: the published palette (primary #107b85, bg #f1f6f7, text #14272e, secondary #52656c), as customised by the owner in the live Supabase dashboard.
+// fonts, no images, no JavaScript. Colors: the published palette (primary #0E7C86, bg #f1f6f7, text #14272e, secondary #52656c), as customised by the owner in the live Supabase dashboard.
 //
 //   node scripts/build-email-templates.mjs            writes supabase/email-templates/*.html + subjects.md
 //                                                     and previews to the folder given by PREVIEW_DIR (default: none)
@@ -19,8 +19,8 @@ function shell({ title, preheader, heading, paragraphs = [], button, code, footn
   const p = (t) => `<p style="margin:0 0 16px 0;font:400 16px/24px ${FONT};color:#14272e;">${t}</p>`;
   const small = (t) => `<p style="margin:0 0 8px 0;font:400 13px/19px ${FONT};color:#52656c;">${t}</p>`;
   const btn = button
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td align="center" bgcolor="#107b85" style="background:#107b85;border-radius:10px;"><a href="${button.url}" style="display:inline-block;padding:14px 28px;font:700 16px/20px ${FONT};color:#FFFFFF;text-decoration:none;border-radius:10px;">${button.label}</a></td></tr></table>` +
-      `<p style="margin:0 0 16px 0;font:400 13px/19px ${FONT};color:#52656c;">Button not working? Copy this link into your browser:<br><a href="${button.url}" style="color:#107b85;word-break:break-all;">${button.url}</a></p>`
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td align="center" bgcolor="#0E7C86" style="background:#0E7C86;border-radius:10px;"><a href="${button.url}" style="display:inline-block;padding:14px 28px;font:700 16px/20px ${FONT};color:#FFFFFF;text-decoration:none;border-radius:10px;">${button.label}</a></td></tr></table>` +
+      `<p style="margin:0 0 16px 0;font:400 13px/19px ${FONT};color:#52656c;">Button not working? Copy this link into your browser:<br><a href="${button.url}" style="color:#0E7C86;word-break:break-all;">${button.url}</a></p>`
     : '';
   const codeBox = code
     ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;"><tr><td style="background:#f1f6f7;border:1px solid #D9E2E8;border-radius:12px;padding:16px 24px;font:700 28px/32px 'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;letter-spacing:6px;color:#14272e;">${code}</td></tr></table>`
@@ -31,7 +31,7 @@ function shell({ title, preheader, heading, paragraphs = [], button, code, footn
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f1f6f7;">${preheader}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f1f6f7;"><tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
-<tr><td style="padding:0 4px 16px 4px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="36" height="36" align="center" valign="middle" style="background:#107b85;border-radius:10px;color:#FFFFFF;font:700 20px/36px ${FONT};">T</td><td style="padding-left:10px;font:700 20px/24px ${FONT};color:#14272e;">TripSync</td></tr></table></td></tr>
+<tr><td style="padding:0 4px 16px 4px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="36" height="36" align="center" valign="middle" style="background:#0E7C86;border-radius:10px;color:#FFFFFF;font:700 20px/36px ${FONT};">T</td><td style="padding-left:10px;font:700 20px/24px ${FONT};color:#14272e;">TripSync</td></tr></table></td></tr>
 <tr><td style="background:#FFFFFF;border:1px solid #D9E2E8;border-radius:16px;padding:32px 28px;">
 <h1 style="margin:0 0 16px 0;font:700 24px/30px ${FONT};color:#14272e;">${heading}</h1>
 ${paragraphs.map(p).join('\n')}
@@ -106,7 +106,7 @@ export const templates = [
     }),
   },
   {
-    file: '06-reauthentication', name: 'Reauthentication', subject: '{{ .Token }} is your TripSync verification code',
+    file: '06-reauthentication', name: 'Reauthentication', subject: 'Your TripSync verification code',
     vars: ['.Token'],
     html: shell({
       title: 'Your TripSync verification code', preheader: 'Your verification code for a sensitive change.',

@@ -5,8 +5,8 @@ import java.util.List;
 /**
  * The one TripSync email shell: table layout, inline CSS, system fonts, 600 px card on a light background, teal button,
  * no JavaScript, no remote fonts, no images or SVG (the mark is a teal tile with a letter, drawn with a table cell).
- * Colors are the published email palette, matching the owner's customised Supabase templates and the app's teal: primary #107b85, text #14272e,
- * secondary text #52656c, background #f1f6f7, card #ffffff, border #D9E2E8; white button text on #107b85 is above AA (4.5:1).
+ * Colors are the published email palette, matching the owner's customised Supabase templates and the app's teal: primary #0E7C86, text #14272e,
+ * secondary text #52656c, background #f1f6f7, card #ffffff, border #D9E2E8; white button text on #0E7C86 is above AA (4.5:1).
  *
  * <p>Callers pass ALREADY ESCAPED fragments for {@code intro}/{@code details} (built only with {@link EmailHtml#escape});
  * the layout escapes everything else itself. The button's address is checked to be an http(s) URL with no quotes or
@@ -39,7 +39,7 @@ final class EmailLayout {
                 .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:600px;\">")
                 // brand
                 .append("<tr><td style=\"padding:0 4px 16px 4px;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>")
-                .append("<td width=\"36\" height=\"36\" align=\"center\" valign=\"middle\" style=\"background:#107b85;border-radius:10px;color:#FFFFFF;font:700 20px/36px ").append(FONT).append(";\">T</td>")
+                .append("<td width=\"36\" height=\"36\" align=\"center\" valign=\"middle\" style=\"background:#0E7C86;border-radius:10px;color:#FFFFFF;font:700 20px/36px ").append(FONT).append(";\">T</td>")
                 .append("<td style=\"padding-left:10px;font:700 20px/24px ").append(FONT).append(";color:#14272e;\">TripSync</td>")
                 .append("</tr></table></td></tr>")
                 // card
@@ -62,13 +62,13 @@ final class EmailLayout {
             b.append("</td></tr></table>");
         }
         b.append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 24px 0;\"><tr>")
-                .append("<td align=\"center\" bgcolor=\"#107b85\" style=\"background:#107b85;border-radius:10px;\">")
+                .append("<td align=\"center\" bgcolor=\"#0E7C86\" style=\"background:#0E7C86;border-radius:10px;\">")
                 .append("<a href=\"").append(url).append("\" style=\"display:inline-block;padding:14px 28px;font:700 16px/20px ").append(FONT)
                 .append(";color:#FFFFFF;text-decoration:none;border-radius:10px;\">").append(EmailHtml.escape(buttonLabel)).append("</a>")
                 .append("</td></tr></table>")
                 .append("<p style=\"margin:0 0 16px 0;font:400 13px/19px ").append(FONT).append(";color:#52656c;\">")
                 .append("Button not working? Copy this link into your browser:<br><a href=\"").append(url)
-                .append("\" style=\"color:#107b85;word-break:break-all;\">").append(EmailHtml.escape(buttonUrl)).append("</a></p>");
+                .append("\" style=\"color:#0E7C86;word-break:break-all;\">").append(EmailHtml.escape(buttonUrl)).append("</a></p>");
         for (String f : footnotesEscaped) {
             b.append("<p style=\"margin:0 0 8px 0;font:400 13px/19px ").append(FONT).append(";color:#52656c;\">").append(f).append("</p>");
         }

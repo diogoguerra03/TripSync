@@ -1,6 +1,6 @@
 # Supabase authentication email templates
 
-Copy-paste HTML and subject lines for the Supabase dashboard, in the TripSync design (teal `#107b85`, white card on `#f1f6f7`, text `#14272e` / `#52656c`, the palette of the templates the owner published,
+Copy-paste HTML and subject lines for the Supabase dashboard, in the TripSync design (teal `#0E7C86`, white card on `#f1f6f7`, text `#14272e` / `#52656c`, the palette of the templates the owner published,
 system fonts, table layout, inline CSS, no images, JavaScript or remote fonts). English only, like the app.
 
 **Nothing here has been applied to the live Supabase project.** Applying is a manual dashboard step (below). The files are
@@ -58,3 +58,18 @@ its own link from `{{ .TokenHash }}`.** Do not change Site URL or the Redirect U
   show whatever the project sends. TripSync does not use magic links, invitations from the dashboard or reauthentication today;
   the templates exist so a future use is already on-brand.
 - Rendering was checked in headless Chrome at 640 px and in a 375 px frame only. Gmail, Outlook, Apple Mail and dark mode were not.
+
+## Syncing the 2026-12-18 colour change (manual)
+
+The teal changed from `#107b85` to `#0E7C86` in all ten templates, and the Reauthentication subject is now
+`Your TripSync verification code` (it no longer contains the code). Update each template in the dashboard (Authentication > Emails),
+replacing the body and the subject. To copy a file to the clipboard (PowerShell, from the repository root):
+
+```powershell
+Get-Content -Raw -Encoding utf8 supabase/email-templates/01-confirm-signup.html | Set-Clipboard
+```
+
+Repeat with `02-invite-user.html`, `03-magic-link.html`, `04-change-email.html`, `05-reset-password.html`,
+`06-reauthentication.html`, `07-notify-password-changed.html`, `08-notify-email-changed.html`,
+`09-notify-identity-linked.html` and `10-notify-identity-unlinked.html`. Templates the owner customised by hand
+(Confirm sign up, Reset password, Password changed) only need the colour replaced if they still use `#107b85`.
