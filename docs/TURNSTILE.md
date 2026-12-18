@@ -1,7 +1,10 @@
 # Cloudflare Turnstile (CAPTCHA) for authentication
 
-Status (2026-12-18): **implemented in the web app, off by default, not activated anywhere.** Nothing in Supabase, Cloudflare,
-Vercel or Northflank was changed. Native (Android/iOS) is **not supported yet** and is a blocker for turning CAPTCHA on
+Status (2026-12-18): **implemented in the web app, off by default in the repository.** The owner has since activated it in
+production by hand (Cloudflare widget, Vercel Production variables, Supabase CAPTCHA; Cloudflare showed 8 challenges issued, 8 solved
+and 100% token validation). Rejection of a missing or invalid token has not yet been verified against the real service. Previews and
+local clients that point at the production Supabase project now fail to authenticate unless they have a compatible setup
+(section 2, and [CI-CD.md](CI-CD.md) section 8). Native (Android/iOS) is **not supported yet** and is a blocker for turning CAPTCHA on
 for the whole project (section 8).
 
 ## 1. How it works
@@ -146,7 +149,7 @@ its own browser test, not together with this feature.
 
 ## 10. Remaining blockers (unchanged by this work)
 
-Brevo account-wide IP blocking decision; Northflank email configuration; Aiven V20 verification; amd64 image build;
+Aiven V20 verification; the first GitHub Actions run and the amd64 image ([CI-CD.md](CI-CD.md));
 live email delivery; real-device Change password; the Supabase "Require current password when updating password" setting
 must stay **disabled** until its interaction with password recovery is verified on a non-production Supabase project; native
 CAPTCHA (section 8); Phase 13 acceptance; human-relevance acceptance.

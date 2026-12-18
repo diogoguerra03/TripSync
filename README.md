@@ -3,6 +3,7 @@
 Collaborative group trip planning: one shared place for the itinerary, map, bookings, expenses and checklists, with
 every member's changes appearing live.
 
+[![CI](https://github.com/diogoguerra03/TripSync/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/diogoguerra03/TripSync/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live_demo-tripsync--frontend--omega.vercel.app-0f766e)](https://tripsync-frontend-omega.vercel.app)
 ![Java 21](https://img.shields.io/badge/Java-21-informational)
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.2-6db33f)
@@ -215,6 +216,7 @@ Historical test results are recorded in [PLAN.md](PLAN.md) and [docs/DEVELOPMENT
 | Database       | Aiven free PostgreSQL 18.7                       |
 | Authentication | Supabase                                         |
 | Image registry | GitHub Container Registry                        |
+| CI/CD          | GitHub Actions (free runners, manual image publication) |
 
 The target cost is €0 per month, and that constraint shaped the engineering: a measured JVM budget, a 20-connection
 database limit shared by two overlapping instances during a deploy, and no reverse proxy. Operational limits (single
@@ -259,5 +261,6 @@ deletion. The detailed development record (in Portuguese) is [PLAN.md](PLAN.md).
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture, domain model, flows and trade-offs
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): production infrastructure and procedures
+- [docs/CI-CD.md](docs/CI-CD.md): GitHub Actions, image publication to GHCR, repository security and the release procedure
 - [docs/TURNSTILE.md](docs/TURNSTILE.md): Cloudflare Turnstile configuration, rollout and rollback
 - [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md): historical development reference (not current)

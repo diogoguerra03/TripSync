@@ -189,6 +189,12 @@ stops the backend; messages name the setting, never the value. The frontend expo
 Email tracking (open and click tracking) in Brevo's transactional settings must stay **off**: link rewriting breaks Supabase
 confirmation and recovery links (single-use, host-bound) and is unwanted for invitation links.
 
+**Update (2026-12-18, owner-reported, not verified by this repository):** the Brevo account is dedicated to TripSync; the restricted
+transactional API key exists; account-wide IP blocking was **deliberately disabled** because Northflank has dynamic outbound IPs;
+transactional log retention is one month and email preview storage is off. Full open/click tracking could not be turned off in the
+current dashboard (anonymous tracking stays disabled), so **do not claim tracking is disabled**. The Northflank variables for the new
+release are set with `TRIPSYNC_EMAIL_ENABLED=false`. Image build and the deployment procedure: [CI-CD.md](CI-CD.md) section 9.
+
 ## 5. Production deployment and rollback plan (needs explicit approval for every step)
 
 1. Merge and build the image. Deploy with `TRIPSYNC_EMAIL_ENABLED=false` first (migration V20 applies; no behaviour change besides
