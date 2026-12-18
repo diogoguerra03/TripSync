@@ -3,6 +3,7 @@ package com.tripsync.email;
 import com.tripsync.invitation.InvitationEmailQueue;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,7 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 public class EmailOutbox implements InvitationEmailQueue {
 
     /** A claimed row: the worker owns it until {@code claimed_until}. */
-    record Claim(UUID id, UUID invitationId, int attempts) {
+    record Claim(UUID id, UUID invitationId, int attempts, OffsetDateTime claimedUntil) {
     }
 
     private final JdbcClient jdbc;
@@ -65,10 +66,30 @@ public class EmailOutbox implements InvitationEmailQueue {
                 UPDATE email_outbox o SET status = 'SENDING', attempts = o.attempts + 1,
                     claimed_until = clock_timestamp() + make_interval(secs => :lease), updated_at = clock_timestamp()
                 FROM due WHERE o.id = due.id
-                RETURNING o.id, o.invitation_id, o.attempts
+                RETURNING o.id, o.invitation_id, o.attempts, o.claimed_until
                 """).param("limit", limit).param("lease", (double) lease.toSeconds())
                 .query((rs, n) -> new Claim(rs.getObject("id", UUID.class), rs.getObject("invitation_id", UUID.class),
-                        rs.getInt("attempts"))).list();
+                        rs.getInt("attempts"), rs.getObject("claimed_until", OffsetDateTime.class))).list();
+    }
+
+    /**
+     * Called by the worker just before it handles a claimed row. The lease is granted to the whole batch when it is
+     * claimed, but the rows are handled one after another, so a late row's lease may have lapsed while earlier ones were
+     * sent: another instance's {@link #recoverStale} may then have returned it to PENDING and claimed it again. The
+     * row is renewed only when it still carries exactly the lease this worker was given (a new claim always has a
+     * different one) and nothing was dispatched yet; otherwise it belongs to somebody else and must not be touched.
+     * A renewed row has a full lease for itself alone.
+     *
+     * @return true when this worker still owns the row
+     */
+    boolean renewClaim(Claim claim, Duration lease) {
+        return jdbc.sql("""
+                UPDATE email_outbox SET claimed_until = clock_timestamp() + make_interval(secs => :lease),
+                    updated_at = clock_timestamp()
+                WHERE id = :id AND status = 'SENDING' AND dispatched_at IS NULL
+                    AND claimed_until = :expected AND claimed_until > clock_timestamp()
+                """).param("lease", (double) lease.toSeconds()).param("id", claim.id())
+                .param("expected", claim.claimedUntil()).update() == 1;
     }
 
     /**

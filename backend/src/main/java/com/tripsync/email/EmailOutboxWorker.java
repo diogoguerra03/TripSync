@@ -118,6 +118,12 @@ public class EmailOutboxWorker implements SmartLifecycle {
     }
 
     void process(EmailOutbox.Claim claim) {
+        if (!outbox.renewClaim(claim, properties.claimLease())) {
+            // The lease lapsed while earlier rows of the batch were sent and the row was recovered (and maybe claimed
+            // again by another instance): it is not ours any more, and sending it could email the recipient twice.
+            log.warn("Email outbox: a claim lapsed before its row was handled; left to the new owner");
+            return;
+        }
         Optional<InvitationEmailData> found = outbox.load(claim.invitationId());
         if (found.isEmpty()) {
             skip(claim, "invitation_gone");

@@ -397,6 +397,43 @@ class EmailOutboxDatabaseTest {
         assertThat(outboxStatus(b)).isEqualTo("UNCERTAIN");
     }
 
+    @Test
+    void aRowWhoseLeaseLapsedAndWasClaimedAgainIsNeverSentByTheWorkerThatLostIt() {
+        UUID inv = rawInvitation(trip, email("late"));
+        outbox.enqueue(inv);
+        // Instance A claims the batch; while it is busy with earlier rows the lease on this one lapses.
+        EmailOutbox.Claim mine = outbox.claim(5, Duration.ofMinutes(2)).get(0);
+        jdbc.update("UPDATE email_outbox SET claimed_until = clock_timestamp() - interval '1 minute' WHERE id = ?", mine.id());
+        // Instance B recovers it (nothing was dispatched, so it goes back to PENDING) and claims it again.
+        assertThat(outbox.recoverStale()).isEqualTo(1);
+        EmailOutbox.Claim theirs = outbox.claim(5, Duration.ofMinutes(2)).get(0);
+        assertThat(theirs.id()).isEqualTo(mine.id());
+        assertThat(theirs.claimedUntil()).isNotEqualTo(mine.claimedUntil());
+
+        EmailOutboxWorker a = worker(sender, props(50, 3, 4));
+        a.process(mine);
+
+        verify(sender, never()).send(any());
+        assertThat(outboxStatus(inv)).isEqualTo("SENDING"); // still B's
+        a.process(theirs);
+        verify(sender).send(any());
+        assertThat(outboxStatus(inv)).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aRowWhoseLeaseLapsedButWasNotTakenByAnyoneElseIsStillRecoveredNotSentLate() {
+        UUID inv = rawInvitation(trip, email("lapsed"));
+        outbox.enqueue(inv);
+        EmailOutbox.Claim mine = outbox.claim(5, Duration.ofMinutes(2)).get(0);
+        jdbc.update("UPDATE email_outbox SET claimed_until = clock_timestamp() - interval '1 second' WHERE id = ?", mine.id());
+
+        worker(sender, props(50, 3, 4)).process(mine);
+
+        verify(sender, never()).send(any());
+        assertThat(outbox.recoverStale()).isEqualTo(1);
+        assertThat(outboxStatus(inv)).isEqualTo("PENDING");
+    }
+
     // ---- budget and limits ----
 
     @Test
