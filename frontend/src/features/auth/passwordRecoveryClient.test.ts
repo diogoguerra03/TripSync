@@ -97,6 +97,24 @@ const updating = (logout: (scope: string | null) => Promise<Response> | Response
       ? logout(target.searchParams.get('scope'))
       : json(userOf('ana'));
   });
+/**
+ * Resolves once `fetch` has been called more often than `before`. Supabase prepares a request with real asynchronous work
+ * first (the PKCE challenge is hashed by Node's crypto on its thread pool), and the request deadline (`withDeadline`) starts
+ * only when `fetch` is reached. Fake time must not move before that, or on a slow machine the deadline is created after the
+ * clock was advanced and never fires. This waits for the event itself: no sleep, no polling.
+ */
+function untilFetched(before: number) {
+  return new Promise<void>((resolve) => {
+    if (fetchMock.mock.calls.length > before) return resolve();
+    const implementation = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((...args: unknown[]) => {
+      fetchMock.mockImplementation(implementation);
+      resolve();
+      return implementation?.(...args);
+    });
+  });
+}
+
 /** Headers arrive, the body never does: only the request's own abort ends it, as in a browser. */
 const stalledBody = (_url: unknown, init: { signal: AbortSignal }) =>
   Promise.resolve({
@@ -302,7 +320,9 @@ describe('opening the link', () => {
             }),
           ),
       );
+      const before = fetchMock.mock.calls.length;
       const outcome = api.openRecovery('the-code');
+      await untilFetched(before);
       await jest.advanceTimersByTimeAsync(api.RECOVERY_TIMEOUT_MS - 1_000);
       // Settled already: nothing is left to fail later and undo a newer request.
       expect(aborted).toBe(true);
@@ -349,7 +369,9 @@ describe('time limits', () => {
       jest.requireActual<typeof import('@/lib/supabase/recovery')>('@/lib/supabase/recovery');
     expect(limit).toBeLessThan(api.RECOVERY_TIMEOUT_MS);
     let settled = false;
+    const before = fetchMock.mock.calls.length;
     const outcome = work().finally(() => (settled = true));
+    await untilFetched(before);
     await jest.advanceTimersByTimeAsync(limit - 1);
     expect(settled).toBe(false);
     await jest.advanceTimersByTimeAsync(1);
@@ -412,7 +434,9 @@ describe('time limits', () => {
       return later(json(pathname === '/auth/v1/token' ? sessionOf('ana') : userOf('ana')));
     });
     let settled = false;
+    const before = fetchMock.mock.calls.length;
     const outcome = api.updateRecoveredPassword('New-passw0rd').finally(() => (settled = true));
+    await untilFetched(before);
     await jest.advanceTimersByTimeAsync(api.RECOVERY_TIMEOUT_MS);
     expect(settled).toBe(false);
     await jest.advanceTimersByTimeAsync(slow);
