@@ -56,8 +56,15 @@ envnames=$(docker image inspect "$IMG" --format '{{range .Config.Env}}{{println 
 hasnt "no secret-looking variable in the image environment" "$envnames" '^[A-Z_]*(PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE)[A-Z_]*='
 hist=$(docker history --no-trunc --format '{{.CreatedBy}}' "$IMG")
 hasnt "no secret-looking text in the build history" "$hist" '(password|secret|token|api_key|private key)\s*='
-files=$(docker run --rm --entrypoint sh "$IMG" -c 'find / -xdev \( -name ".env" -o -name ".env.*" -o -name "*.pem" -o -name "*.key" -o -name "*.p12" -o -name "*.jks" -o -name "id_rsa*" \) -not -path "/proc/*" -not -path "*/jvm/*" -not -path "/etc/ssl/*" -not -path "/usr/lib/jvm/*" 2>/dev/null | head -20')
-eq "no env, key or certificate files in the filesystem" "$files" ""
+# Every layer of the saved image (so a file added and later deleted is found too): file names, private-key blocks and a few
+# credential formats. The public CA certificates of the runtime base image are the only exemption, by exact path and content
+# (see image-file-scan.py for the coverage and its limits; its regression tests are deploy/tests/test_image_file_scan.py).
+saved=$(mktemp)
+docker save "$IMG" -o "$saved"
+scan_out=$(python3 "$(dirname "$0")/image-file-scan.py" "$saved" 2>&1); scan_rc=$?
+rm -f "$saved"
+printf '%s\n' "$scan_out" | tail -1
+if [ "$scan_rc" -eq 0 ]; then ok "no env, key or credential files in any image layer"; else bad "no env, key or credential files in any image layer" "$(printf '%s' "$scan_out" | grep -v '^INFO' | head -5 | tr '\n' ';')"; fi
 
 say "The production profile refuses unsafe or incomplete configuration"
 refuse() { # <label> <expected message regex> <docker args overriding the base...>

@@ -251,3 +251,6 @@ jobs:
       - name: Shell scripts parse
         run: |
           for f in $(git ls-files '*.sh'); do bash -n "$f"; done
+
+      - name: Image file scanner regression tests (public CA certificates pass, keys and credentials fail)
+        run: python3 -m unittest discover -s deploy/tests -p 'test_image_file_scan.py' -v
