@@ -1,9 +1,9 @@
 # CI/CD and repository security
 
-Status (2026-12-18): the workflows below are **written and linted locally but have never run on GitHub**. The first run is the
-owner's controlled validation (section 12). Docker is not installed on the development machine, so the image build and
-`deploy/scripts/smoke-image.sh` have **not** been executed anywhere yet. Phase 13 stays open until production deployment and
-manual acceptance are complete.
+Status (2026-12-18): the first remote run (pull request #1) found real defects that Windows-local checks had hidden; they are
+corrected on `ci/phase-13-pipeline` and **await the next run** (section 13). Docker is not installed on the development machine, so
+the corrected image checks have still not been executed anywhere. Phase 13 stays open until production deployment and manual
+acceptance are complete.
 
 Everything uses standard free GitHub-hosted Linux runners, the existing public GHCR package and no paid service. No workflow
 deploys, and none holds a Vercel, Northflank, Aiven, Supabase, Brevo or Cloudflare credential.
@@ -34,7 +34,8 @@ the index (`.gitattributes`). Maven dependencies are cached by `setup-java`; tes
 `tsc --noEmit`, `eslint .`, `expo lint`, `pnpm run format:check`, Jest (`--ci --maxWorkers=2`), then the production web export
 twice with safe placeholders (`https://api.example.test`, `https://example.supabase.co`, a fake publishable key) and
 `scan-export.mjs` on each: challenge **off**, and challenge **on** with Cloudflare's documented dummy site key
-`1x00000000000000000000AA`. A third step runs `check-public-env.mjs` with `VERCEL_ENV=production` and the dummy key and
+`1x00000000000000000000AA`. After each export, `scripts/verify-export-turnstile.mjs` reads the bundle itself: OFF must show `turnstileConfig(undefined, undefined)` and no
+site key, ON must show `("true", "1x00000000000000000000AA")` (a successful exit code alone proves neither). A third step runs `check-public-env.mjs` with `VERCEL_ENV=production` and the dummy key and
 **requires it to fail**, so the production guard cannot be weakened unnoticed. No production Turnstile key or Supabase
 value is ever used.
 
@@ -51,7 +52,7 @@ the free GitHub Actions cache (`mode=min`).
 `deploy/scripts/smoke-image.sh` validates **that exact image** (the same file is what gets published). It checks:
 
 - image `linux/amd64`, non-root `10001:10001`, entrypoint, default `prod` profile, revision label equals the commit, Java 21;
-- no secret-looking variable, no secret-looking build history, no `.env`/key/certificate file in the filesystem;
+- no secret-looking variable or build history, and no `.env`, key, keystore or credential file **in any image layer** (section 3a);
 - the `prod` profile **refuses** a CORS wildcard, `sslmode=disable` to an external host, an `http` Supabase URL, a missing
   password and no configuration at all, without printing the password;
 - start-up against a throw-away PostgreSQL 18 with the Northflank limits (`--cpus 0.2 --memory 512m`, no swap, read-only
@@ -68,6 +69,28 @@ and blocks publication; HIGH and CRITICAL findings are also printed (information
 failures because nothing can be done about them yet. There is no ignore file: nothing is suppressed silently. If a base-image
 update fixes a blocking finding, bump the digest in the Dockerfile. If the scanner itself is unavailable the run fails (a
 release is a rare, manual event). A CycloneDX **SBOM** is stored as a workflow artifact (30 days).
+
+### 3a. Image file and credential scan
+
+`deploy/scripts/image-file-scan.py` reads `docker save` output and inspects **every layer**: file names (`.env*`, `*.key`, `*.p12`,
+`*.pfx`, `*.jks`, `*.keystore`, SSH keys, `*.pem`/`*.crt`/`*.cer`), PEM private-key blocks and a few credential formats
+(Brevo, Supabase secret, AWS, GitHub token) in every file up to 2 MB, and deletion markers (a file removed in a later layer
+is still found). The first remote run flagged `/usr/share/gnupg/sks-keyservers.netCA.pem` and `/etc/ssl1.1/cert.pem`. These come
+from the pinned runtime base image (`eclipse-temurin:21-jre-alpine`, digest in the Dockerfile), not from this repository (the
+build context is the allow-list `.dockerignore`, and the Dockerfile copies only the extracted jar layers). This was checked directly
+against the base image's layers (pulled from the registry without Docker, linux/amd64 manifest `sha256:c788d7d9...`):
+`/etc/ssl1.1/cert.pem` is a symlink to `/etc/ssl/cert.pem`, which links to `/etc/ssl/certs/ca-certificates.crt` (only `CERTIFICATE`
+blocks), and `/usr/share/gnupg/sks-keyservers.netCA.pem` is a 1984-byte file with a single `CERTIFICATE` block. Both are **public CA
+certificates**. The image also ships the Mozilla trust store (`/etc/ssl/certs`, `/usr/share/ca-certificates/mozilla`), which the
+layer-wide scan sees as well. Certificates are accepted **by exact path or trust-store location and by content** (only
+`CERTIFICATE` blocks; a symlink must point inside the trust store): the same certificate in any other directory, a private key even at
+an allowed path, a non-certificate in the trust store and any other key, keystore or `.env` file fail. Accepted files are counted, not
+hidden: the scan prints how many it accepted. Run against the real base image layers, the scanner passes (241 public certificate
+files); this also exposed that binaries such as `libgnutls.so` contain the PEM header as a string, so content rules apply to text
+files only. The application layers themselves can only be scanned on a real build.
+Limits: compressed contents (the application jar is deflated; the layers hold it extracted) and secrets without a recognisable
+format are not detected; what never enters the build context is `.dockerignore`'s job, not this scan's. Regression tests (no Docker
+needed): `python3 -m unittest discover -s deploy/tests -p 'test_image_file_scan.py'`, also run by the `repository` job.
 
 ## 4. Publication to GHCR
 
@@ -211,7 +234,31 @@ metered for public repositories, but a limit on concurrent jobs applies.
 - Production: V20 verification, live email delivery and acceptance, real-device Change password, Phase 13 acceptance and
   human-relevance acceptance remain open.
 
-## 12. First run (owner)
+## 12. First remote run (pull request #1, 2026-12-18): findings and corrections
+
+| Finding                                                               | Root cause (from the logs and the repository)                                                                                                                                                                                                                                                                                                                                                                                                                                     | Correction                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BearerFilterChainTest`: 5 errors, "SUPABASE_URL is not set"          | The test imports the real `SecurityConfig`, whose `jwtDecoder` bean reads `tripsync.auth.supabase-url`. `application.yml` imports the repo-root `.env`, which exists only on the developer machine, so the test had always been passing on that file. A clean clone reproduces the failure.                                                                                                                                                                                       | The test now states the (never contacted) placeholder URL itself. JWT validation and production configuration are unchanged.                                                                                                                                                                                                                                                        |
+| `ActivityLocationMigrationTest`: 24 errors "too many clients already" | Not a leak in that test (its scratch-schema connection is closed in `close()`). Spring caches every distinct test context and each cached context keeps a Hikari pool open: 22 explicit pools totalling 101 connections plus 6 default pools of 10, against PostgreSQL's default of 100. Which tests were still holding connections depended on execution order, so Windows passed and Linux did not. In a clean clone the old configuration peaked at **91** of 100 connections. | Test-only: pools keep no idle connection beyond 10 s (`minimum-idle=0`, `idle-timeout=10000`) and at most 8 contexts are cached (`spring.test.context.cache.maxSize=8`, which closes an evicted context's pool). The CI database keeps its default limit (no raised `max_connections`). Peak after the change: **31**. Production pool settings and the Aiven budget are untouched. |
+| `WikidataFeasibilityTest`: 1 skipped                                  | `theBlindSheetNamesNoArm...` used `assumeTrue` on `D:/tmp/live-geoapify-12.3C1/raw`, a folder of saved live geocoding answers that exists only on the developer machine. It needed only four city centres, not live data.                                                                                                                                                                                                                                                         | The test uses fixed synthetic centres, so it always runs and needs no network or key. The skip-detection step stays and no test is exempted.                                                                                                                                                                                                                                        |
+| Frontend post-job cache error                                         | `actions/setup-node` ran `pnpm store path` from the repository root, where no `package.json` pins pnpm, so Corepack fetched its own latest pnpm 12.30.1 (store `v11`) while the install in `frontend/` used the pinned 10.12.1 (store `v10`); the cache path never existed.                                                                                                                                                                                                       | `setup-node` no longer caches. pnpm is activated in `frontend/`, checked equal to `packageManager`, its store path resolved there, cached with `actions/cache` (key: OS, pnpm version, lockfile hash; restore-key without the hash) and checked to exist and be non-empty after the install. `--frozen-lockfile` and the lockfile are unchanged.                                    |
+| Smoke test: 1 of 38 failed                                            | Public CA certificates of the base image were reported as credentials.                                                                                                                                                                                                                                                                                                                                                                                                            | Section 3a.                                                                                                                                                                                                                                                                                                                                                                         |
+
+Everything else in that run passed: TypeScript, ESLint, Expo lint, Prettier, 4294 Jest tests, both exports and scans, the production
+rejection of the dummy key, image build, `linux/amd64`, Java 21, non-root, the five configuration refusals, all 20 Flyway
+migrations, health, an anonymous 401/403, start-up about 98 s at 0.2 vCPU and 285 MiB of 512 MiB (runner observations, not
+Northflank figures). Trivy, the SBOM and publication were not reached.
+
+**Expected on a pull request:** the `ci` and `publish` jobs of _Backend image_ are skipped (they exist only for manual runs from
+`main`). That is by design, not a defect.
+
+## 13. Still to be verified by the next run (owner)
+
+The corrected pnpm cache (cold and restored), the new export checks, the layer scan on the real image (including that the two
+paths hold only certificates), Trivy and its gate, the SBOM and the artifact hand-off, and, later and manually, the publish job.
+Nothing in this section has passed yet.
+
+## 14. First run (owner)
 
 1. Review and push the local commits (a branch and a pull request give the cleanest first check).
 2. Confirm `CI` passes. Fix anything it finds in a new commit.
