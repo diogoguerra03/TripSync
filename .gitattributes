@@ -8,3 +8,6 @@ backend/Dockerfile text eol=lf
 *.conf text eol=lf
 *.template text eol=lf
 *.mjs text eol=lf
+
+# Test fixtures whose bytes are hashed or compared byte-for-byte (frozen reference lists, evaluation sets, ledgers): LF on every checkout, otherwise core.autocrlf on Windows changes the SHA-256
+backend/src/test/resources/** text eol=lf

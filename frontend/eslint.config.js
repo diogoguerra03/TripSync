@@ -19,5 +19,17 @@ module.exports = defineConfig([
       },
     },
   },
+  {
+    // Build and deploy scripts run in Node.js, not in the app bundle.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        Buffer: 'readonly',
+        process: 'readonly',
+        console: 'readonly',
+        URL: 'readonly',
+      },
+    },
+  },
   { ignores: ['dist/*', '.expo/*', 'public/maplibre-gl/*'] },
 ]);
