@@ -81,8 +81,12 @@ Template: [deploy/profiles/northflank-aiven.env](../deploy/profiles/northflank-a
 | `EXPO_PUBLIC_SUPABASE_URL`      | Supabase project URL (https)                                           |
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | the publishable key (`sb_publishable_...`)                             |
 | `EXPO_PUBLIC_MAP_STYLE_URL`     | optional map style override (default: OpenFreeMap)                     |
+| `EXPO_PUBLIC_TURNSTILE_ENABLED` | optional; `true` turns the Cloudflare Turnstile challenge on (default off) |
+| `EXPO_PUBLIC_TURNSTILE_SITE_KEY`| public Turnstile site key, needed only when the flag is `true`         |
 
-Everything prefixed `EXPO_PUBLIC_` ends up in the browser bundle. Never put a secret there.
+Everything prefixed `EXPO_PUBLIC_` ends up in the browser bundle. Never put a secret there. The Turnstile **secret key** belongs only in
+the Supabase dashboard, never in Vercel or Northflank. CAPTCHA is not activated; see [TURNSTILE.md](TURNSTILE.md) for the staged
+activation (Vercel flag first, then Supabase), rollback, Preview strategy and the native-app blocker.
 
 ## 3. Backend image
 

@@ -122,6 +122,18 @@ recovery session with no current password by definition). If it did, forgotten-p
 **non-production** Supabase project (or the local Supabase CLI) with both settings on: request a reset, open the link, set a password.
 If recovery fails, keep option 1 off and accept that the current-password check is then client-orchestrated only.
 
+**CAPTCHA and this dialog (2026-12-18).** When Cloudflare Turnstile is on in a build, the dialog shows the challenge and
+sends its token only with the current-password check (`signInWithPassword` on the throwaway client). The confirmation-code
+step, `updateUser` and `reauthenticate` carry no token. Supabase's "Require current password when updating password" must
+stay **disabled** until its interaction with password recovery is verified on a non-production Supabase project. See
+[TURNSTILE.md](TURNSTILE.md).
+
+**Email colour (2026-12-18).** The primary teal of every transactional email is now `#0E7C86` (white on it is 4.95:1). It is
+edited in `scripts/build-email-templates.mjs` (generator) and `EmailLayout.java` (invitations), and the ten files in
+`supabase/email-templates/` were regenerated. The **live Supabase templates were not changed**: paste the new HTML in the
+dashboard manually (guide in `supabase/email-templates/README.md`). The Reauthentication subject no longer contains the code
+(`Your TripSync verification code`).
+
 ## 2. Database migration (V20)
 
 `V20__create_email_outbox.sql` adds `email_outbox` (+ partial indexes for the poll, stale claims, recipient limits) and

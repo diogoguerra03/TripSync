@@ -178,6 +178,7 @@ looks like a secret or the API URL is not https.
 - Membership-based authorization on every trip route; a non-member cannot tell a trip exists.
 - PostgreSQL over TLS with `sslmode=verify-full`; separate migration and application roles, the latter without DDL rights.
 - CORS restricted to the frontend origin; static security headers on the frontend; the Actuator management port is private.
+- Optional Cloudflare Turnstile CAPTCHA for sign-in, sign-up, password recovery and Change password (web, off by default, verified by Supabase; native not yet supported): [docs/TURNSTILE.md](docs/TURNSTILE.md).
 - Only public `EXPO_PUBLIC_*` values reach the browser; the build fails on a non-https API URL or a secret-looking variable, and the export is scanned for credentials.
 
 Limitations (no CSP yet, no per-IP rate limiting, in-memory provider limits, not ready for public release) are listed in
@@ -258,4 +259,5 @@ deletion. The detailed development record (in Portuguese) is [PLAN.md](PLAN.md).
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture, domain model, flows and trade-offs
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): production infrastructure and procedures
+- [docs/TURNSTILE.md](docs/TURNSTILE.md): Cloudflare Turnstile configuration, rollout and rollback
 - [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md): historical development reference (not current)
