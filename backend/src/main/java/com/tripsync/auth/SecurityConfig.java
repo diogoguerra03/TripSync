@@ -44,6 +44,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ProblemSecurityHandlers handlers) throws Exception {
         return http
+                // Safe only while nothing the browser attaches by itself (cookie, HTTP Basic, client certificate)
+                // authenticates a request; BrowserCredentialBoundaryTest holds that line. See docs/SECURITY-REVIEW.md.
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -91,8 +93,9 @@ public class SecurityConfig {
     }
 
     /**
-     * Bearer tokens travel in the Authorization header, not cookies, so credentials are disabled:
-     * browsers never attach cookies cross-origin, which removes the CSRF-via-CORS surface.
+     * Bearer tokens travel in the Authorization header, which the app sets explicitly, so CORS credentials are
+     * disabled. CORS is not the CSRF defence (a cross-site form post needs no preflight); not authenticating from
+     * ambient browser credentials is.
      * Browsers only expose CORS-safelisted response headers, so Retry-After is exposed explicitly for the web client.
      */
     @Bean
