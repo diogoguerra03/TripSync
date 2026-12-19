@@ -278,9 +278,10 @@ objects that need it (default privileges normally cover them); check the health 
 
 **Deploying the frontend:** push to the connected branch; Vercel builds automatically.
 
-**CI/CD** is written (`.github/workflows/`, [CI-CD.md](CI-CD.md)) but has not run on GitHub yet; deploying the published digest to Northflank stays manual.
+**CI/CD** (`.github/workflows/`, [CI-CD.md](CI-CD.md)) passes on GitHub; image publication is manual and paused pending the
+[security review](SECURITY-REVIEW.md), and deploying the published digest to Northflank stays manual.
 
-**Pending operational work:** the first CI run, backups and a restore test,
+**Pending operational work:** backups and a restore test,
 per-IP rate limiting in front of the API, a Content-Security-Policy (report-only trial first), persistent provider-cost
 accounting, monitoring and alerting, production verification of Geoapify and Unsplash features, and a privacy policy with
 account deletion. The ordered list is in [PLAN.md](../PLAN.md), Phase 13.

@@ -1,9 +1,10 @@
 # CI/CD and repository security
 
-Status (2026-12-18): the first remote run (pull request #1) found real defects that Windows-local checks had hidden; they are
-corrected on `ci/phase-13-pipeline` and **await the next run** (section 13). Docker is not installed on the development machine, so
-the corrected image checks have still not been executed anywhere. Phase 13 stays open until production deployment and manual
-acceptance are complete.
+Status (2026-12-19): `CI` and the `linux/amd64` image validation pass on GitHub and pull request #1 is merged into
+`main` (`4ece93f`); the repository protections of section 7 are enabled. The first CodeQL and Dependabot results are under
+review ([SECURITY-REVIEW.md](SECURITY-REVIEW.md)) and **publication of the backend image is paused** until the owner has
+accepted it. Nothing has been published by this workflow or deployed. Phase 13 stays open until production deployment and
+manual acceptance are complete. Sections 12 to 14 are the history of the first runs.
 
 Everything uses standard free GitHub-hosted Linux runners, the existing public GHCR package and no paid service. No workflow
 deploys, and none holds a Vercel, Northflank, Aiven, Supabase, Brevo or Cloudflare credential.
@@ -148,9 +149,21 @@ contains no secrets, see section 3); caches hold dependencies only. Build and pu
 pull-request code never runs next to a write token. The publish job trusts the `validated-image` artifact produced earlier in
 the same run (artifact names are per-run).
 
-## 7. Repository settings (owner, GitHub web UI; nothing here was changed by this work)
+## 7. Repository settings
 
-All are available on the free plan for public repositories.
+**Enabled by the owner** (GitHub web UI; recorded from the owner's report on 2026-12-19, not readable from the repository):
+
+- Ruleset on the default branch: pull request required (0 approvals, solo maintainer), the three `ci.yml` checks required
+  and up to date, force pushes and deletion blocked, empty bypass list.
+- Actions: read-only default token, full-length SHA pinning required, approval required for all external contributors'
+  workflows, no creating or approving pull requests by Actions.
+- Dependency graph, Dependabot alerts, security updates and grouped security updates, private vulnerability reporting,
+  Secret Protection with push protection (zero open secret alerts).
+- CodeQL **default setup** (GitHub-managed; standard runners; Actions, Java/Kotlin, JavaScript/TypeScript; AI scanning and
+  agentic autofix off). Its first analysis succeeded with two High findings, which await review. Do not add a CodeQL
+  workflow while default setup is active. CodeQL is deliberately **not** a required check yet.
+
+The settings, for reference or to restore them (all free for public repositories):
 
 1. **Settings > Actions > General > Workflow permissions:** "Read repository contents and packages permissions"; **untick**
    "Allow GitHub Actions to create and approve pull requests". "Fork pull request workflows": require approval for first-time
@@ -166,8 +179,7 @@ All are available on the free plan for public repositories.
    - Leave bypass empty, or add yourself only as an emergency path.
 4. **Settings > Environments** is not used (no deployment from Actions).
 
-Activate the ruleset only after the first successful CI run, because the status check names appear in the list only once they
-have run.
+Status check names appear in the ruleset list only after they have run once.
 
 ## 8. Vercel and the pull-request flow
 
@@ -223,7 +235,9 @@ metered for public repositories, but a limit on concurrent jobs applies.
 
 ## 11. Remaining limitations and blockers
 
-- CI and the image workflow have not run on GitHub; the image build, smoke test, Trivy, SBOM, attestation and GHCR push are unverified.
+- GHCR publication and the provenance attestation have never run.
+- Five Moderate frontend tooling advisories are deferred and one CodeQL alert awaits the owner's decision
+  ([SECURITY-REVIEW.md](SECURITY-REVIEW.md)).
 - Docker is not installed locally; start-up time and memory measured on a runner are not Northflank figures.
 - Production CAPTCHA: real token validation was observed by the owner; rejection of a missing/invalid token still needs a
   controlled check. Native Android/iOS CAPTCHA is unsupported (web release only). No CSP. Supabase "Require current password"
