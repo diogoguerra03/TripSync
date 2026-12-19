@@ -85,8 +85,8 @@ Template: [deploy/profiles/northflank-aiven.env](../deploy/profiles/northflank-a
 | `EXPO_PUBLIC_TURNSTILE_SITE_KEY`| public Turnstile site key, needed only when the flag is `true`         |
 
 Everything prefixed `EXPO_PUBLIC_` ends up in the browser bundle. Never put a secret there. The Turnstile **secret key** belongs only in
-the Supabase dashboard, never in Vercel or Northflank. CAPTCHA is not activated; see [TURNSTILE.md](TURNSTILE.md) for the staged
-activation (Vercel flag first, then Supabase), rollback, Preview strategy and the native-app blocker.
+the Supabase dashboard, never in Vercel or Northflank. CAPTCHA is active in production (activated by the owner); see [TURNSTILE.md](TURNSTILE.md) for
+rollback, the Preview strategy and the native-app limitation.
 
 ## 3. Backend image
 
@@ -102,7 +102,8 @@ tree, so an image always matches a commit.
 PLATFORMS=linux/amd64 PUSH=ghcr.io/<owner>/tripsync-backend deploy/scripts/build-image.sh
 ```
 
-The package must be public for Northflank to pull it without credentials; the image contains no secrets (layers, history
+**CI/CD:** images are built, validated and published by GitHub Actions (manual, from `main`, after CI), so the Pop!_OS
+procedure below is now a fallback. See [CI-CD.md](CI-CD.md). The package must be public for Northflank to pull it without credentials; the image contains no secrets (layers, history
 and build context were scanned locally). Deploy by pinning the exact tag printed by the script.
 
 ### Building and validating the amd64 image on the owner's Linux laptop (Pop!_OS), without pushing
@@ -204,6 +205,8 @@ verification (`sslfactory`, `sslhostnameverifier` and similar).
 - `check-public-env.mjs` fails the build if `EXPO_PUBLIC_API_URL` is missing, not https or localhost, if the Supabase
   URL or key is invalid, or if any public variable looks like a secret.
 - `scan-export.mjs` scans the export for credential patterns.
+- Vercel deploys every push to `main` by itself; GitHub Actions CI does not gate it. Merge through pull requests with required CI
+  checks (see [CI-CD.md](CI-CD.md) section 8).
 - Set the variables from section 2 in the project's Production environment **before** deploying, or the build fails by design.
 - Deployment is automatic on push to the connected branch. A failed build should not replace the live deployment;
   confirm in the deployment list.
@@ -275,7 +278,9 @@ objects that need it (default privileges normally cover them); check the health 
 
 **Deploying the frontend:** push to the connected branch; Vercel builds automatically.
 
-**Pending operational work:** backend CI/CD (GitHub Actions), automated tests in CI, backups and a restore test,
+**CI/CD** is written (`.github/workflows/`, [CI-CD.md](CI-CD.md)) but has not run on GitHub yet; deploying the published digest to Northflank stays manual.
+
+**Pending operational work:** the first CI run, backups and a restore test,
 per-IP rate limiting in front of the API, a Content-Security-Policy (report-only trial first), persistent provider-cost
 accounting, monitoring and alerting, production verification of Geoapify and Unsplash features, and a privacy policy with
 account deletion. The ordered list is in [PLAN.md](../PLAN.md), Phase 13.

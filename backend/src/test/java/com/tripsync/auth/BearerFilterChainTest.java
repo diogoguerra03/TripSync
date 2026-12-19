@@ -22,7 +22,11 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Real decoder (pointed at an in-process JWKS) wired through the actual filter chain. */
-@WebMvcTest({HealthController.class, ProbeController.class})
+// The real SecurityConfig is imported, so it needs a Supabase URL to derive its issuer from. It is stated here (a placeholder that
+// is never contacted: the decoder under test is pointed at the in-process JWKS), not taken from the environment or from the
+// repo-root .env that application.yml imports on a developer machine.
+@WebMvcTest(value = {HealthController.class, ProbeController.class},
+        properties = "tripsync.auth.supabase-url=" + TestJwks.SUPABASE_URL)
 @Import({SecurityTestConfig.class, BearerFilterChainTest.RealDecoderConfig.class})
 class BearerFilterChainTest {
 

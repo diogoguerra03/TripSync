@@ -1,0 +1,256 @@
+# Continuous integration: backend and frontend verification on free GitHub-hosted Linux runners.
+# Needs no secret and no production credential: the database is a throw-away PostgreSQL service container, every provider is
+# faked by the tests, and the Turnstile keys are Cloudflare's documented dummy values.
+#
+# Also callable from backend-image.yml (workflow_call), so an image can only be published after exactly these checks passed
+# for the same commit. Pinned actions: see docs/CI-CD.md for the human-readable versions of the commit SHAs.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+# One run per branch or pull request; a newer push cancels the obsolete run. Runs called from another workflow are not
+# affected by this group (they belong to the caller's concurrency).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: "true"
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  backend:
+    name: Backend (Java 21, PostgreSQL 18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: tripsync
+          POSTGRES_PASSWORD: ci-only-throwaway-password
+          POSTGRES_DB: tripsync_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tripsync -d tripsync_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # The established isolated-database opt-in of backend/src/test/java/com/tripsync/testsupport/TestDatabase.java.
+      # REQUIRED=true turns "no database" into a failure instead of a silent skip of the integration tests.
+      TRIPSYNC_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/tripsync_test
+      TRIPSYNC_TEST_DB_USER: tripsync
+      TRIPSYNC_TEST_DB_PASSWORD: ci-only-throwaway-password
+      TRIPSYNC_TEST_DB_REQUIRED: "true"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Frozen test fixtures keep LF line endings
+        run: |
+          bad=$(git ls-files --eol -- backend/src/test/resources | grep -E 'i/(crlf|mixed)' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Fixtures whose bytes are hashed must be LF in the index (see .gitattributes):"
+            echo "$bad"
+            exit 1
+          fi
+          if ! git ls-files --eol -- backend/mvnw | grep -q 'i/lf'; then
+            echo "::error::backend/mvnw must be LF"
+            exit 1
+          fi
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Backend tests (unit and PostgreSQL integration, Flyway included)
+        working-directory: backend
+        run: sh mvnw -B -ntp test
+
+      - name: Integration tests really ran
+        # A skipped database suite would still be "green"; make that impossible to miss.
+        if: always()
+        run: |
+          total=$(cat backend/target/surefire-reports/*.txt 2>/dev/null | grep -oE 'Tests run: [0-9]+' | awk '{s+=$3} END {print s+0}')
+          skipped=$(cat backend/target/surefire-reports/*.txt 2>/dev/null | grep -oE 'Skipped: [0-9]+' | awk '{s+=$2} END {print s+0}')
+          echo "tests run: ${total}, skipped: ${skipped}"
+          if [ "${skipped}" != "0" ]; then
+            echo "::error::${skipped} test(s) were skipped; the database-backed suite must not be skipped in CI"
+            exit 1
+          fi
+
+      - name: Upload test reports (failures only)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-reports
+          path: |
+            backend/target/surefire-reports/*.txt
+            backend/target/surefire-reports/*.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (Node 24, pnpm)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No caching inside setup-node: it resolves the package manager from the repository root, where package.json does not
+      # exist, so Corepack picked its own latest pnpm (12.x, store v11) while the install in frontend/ used the pinned 10.12.1
+      # (store v10) and the cache step found nothing to save. Here the pinned version and its store are resolved from frontend/.
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Activate the pinned pnpm (packageManager in frontend/package.json)
+        id: pnpm
+        run: |
+          corepack enable
+          want=$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")
+          have=$(pnpm --version)
+          echo "pinned: ${want}, active: ${have}"
+          if [ "${have}" != "${want}" ]; then
+            echo "::error::pnpm ${have} is active but package.json pins ${want}"
+            exit 1
+          fi
+          echo "version=${have}" >> "$GITHUB_OUTPUT"
+          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the pnpm store
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: pnpm-${{ runner.os }}-${{ steps.pnpm.outputs.version }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ steps.pnpm.outputs.version }}-
+
+      - name: Install (lockfile must be up to date)
+        run: pnpm install --frozen-lockfile
+
+      - name: The store that was restored and saved is the store pnpm used
+        env:
+          STORE: ${{ steps.pnpm.outputs.store }}
+        run: |
+          [ "$(pnpm store path --silent)" = "${STORE}" ] || { echo "::error::the pnpm store path changed during the install"; exit 1; }
+          [ -d "${STORE}" ] && [ -n "$(ls -A "${STORE}")" ] || { echo "::error::the pnpm store ${STORE} is missing or empty after the install"; exit 1; }
+          echo "store ${STORE}: $(du -sh "${STORE}" | cut -f1)"
+
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit
+
+      - name: ESLint
+        run: pnpm exec eslint .
+
+      - name: Expo lint
+        run: pnpm exec expo lint
+
+      - name: Formatting (Prettier)
+        run: pnpm run format:check
+
+      - name: Jest
+        run: pnpm exec jest --ci --maxWorkers=2
+
+      # Safe placeholders only. Neither the production Supabase project nor the production Turnstile widget is involved.
+      - name: Production export with the challenge OFF
+        env:
+          EXPO_PUBLIC_API_URL: https://api.example.test
+          EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_exampleexampleexampleexample123
+        run: |
+          node scripts/check-public-env.mjs
+          pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/dist-off"
+          node scripts/scan-export.mjs "$RUNNER_TEMP/dist-off"
+          # The bundle itself must show the challenge OFF (not just a successful export) and no site key.
+          node scripts/verify-export-turnstile.mjs "$RUNNER_TEMP/dist-off" off 1x00000000000000000000AA
+
+      # Cloudflare's documented always-pass test key: it is allowed here and refused when VERCEL_ENV=production (next step).
+      - name: Production export with the challenge ON (Cloudflare test key)
+        env:
+          EXPO_PUBLIC_API_URL: https://api.example.test
+          EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_exampleexampleexampleexample123
+          EXPO_PUBLIC_TURNSTILE_ENABLED: "true"
+          EXPO_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+        run: |
+          node scripts/check-public-env.mjs
+          pnpm exec expo export --platform web --output-dir "$RUNNER_TEMP/dist-on"
+          node scripts/scan-export.mjs "$RUNNER_TEMP/dist-on"
+          # The bundle must show the challenge ON with exactly the public test key it was built with.
+          node scripts/verify-export-turnstile.mjs "$RUNNER_TEMP/dist-on" on 1x00000000000000000000AA
+
+      - name: The production guard still refuses a Cloudflare test key
+        env:
+          VERCEL_ENV: production
+          EXPO_PUBLIC_API_URL: https://api.example.test
+          EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_exampleexampleexampleexample123
+          EXPO_PUBLIC_TURNSTILE_ENABLED: "true"
+          EXPO_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+        run: |
+          if node scripts/check-public-env.mjs; then
+            echo "::error::check-public-env accepted a Cloudflare test key in a production build"
+            exit 1
+          fi
+          echo "refused as expected"
+
+  repository:
+    name: Repository hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No env files or key material are tracked
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.pem$|\.key$|\.p12$|\.jks$' | grep -vE '\.env\.example$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Tracked files that look like secrets:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: Workflows pin every action to a full commit SHA
+        run: |
+          bad=$(grep -rnE '^\s*-?\s*uses:\s*[^./ ][^ ]*@' .github/workflows | grep -vE '@[0-9a-f]{40}(\s|$)' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Actions must be pinned to a 40-character commit SHA:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: Shell scripts parse
+        run: |
+          for f in $(git ls-files '*.sh'); do bash -n "$f"; done
+
+      - name: Image file scanner regression tests (public CA certificates pass, keys and credentials fail)
+        run: python3 -m unittest discover -s deploy/tests -p 'test_image_file_scan.py' -v

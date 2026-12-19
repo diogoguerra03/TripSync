@@ -117,3 +117,40 @@ describe('scan-export: Turnstile', () => {
     expect(scanOf('var n="TURNSTILE_SECRET_KEY";')).toBe(1);
   });
 });
+
+describe('verify-export-turnstile: what an export really contains', () => {
+  const verify = join(__dirname, '..', '..', 'scripts', 'verify-export-turnstile.mjs');
+  const KEY = '1x00000000000000000000AA';
+  const OFF = 'e.turnstileConfig=function(){return o(void 0,void 0)}';
+  const ON = `e.turnstileConfig=function(){return n("true","${KEY}")}`;
+
+  function check(content: string, ...args: string[]) {
+    const dir = mkdtempSync(join(tmpdir(), 'tripsync-verify-'));
+    try {
+      writeFileSync(join(dir, 'bundle.js'), content);
+      return spawnSync(process.execPath, [verify, dir, ...args], { encoding: 'utf8' }).status;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('accepts an OFF bundle as off and an ON bundle as on with the expected key', () => {
+    expect(check(OFF, 'off')).toBe(0);
+    expect(check(ON, 'on', KEY)).toBe(0);
+  });
+
+  it('refuses an export that is not what the job claims', () => {
+    expect(check(ON, 'off')).toBe(1);
+    expect(check(OFF, 'on', KEY)).toBe(1);
+    expect(check(ON, 'on', '1x00000000000000000000BB')).toBe(1);
+  });
+
+  it('refuses an OFF export that still carries the site key, and a bundle without the wiring', () => {
+    expect(check(`${OFF};var k="${KEY}";`, 'off', KEY)).toBe(1);
+    expect(check('var nothing=1;', 'off')).toBe(1);
+  });
+
+  it('is a usage error without an expectation', () => {
+    expect(check(OFF)).toBe(2);
+  });
+});
