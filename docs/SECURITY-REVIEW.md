@@ -73,3 +73,10 @@ move to the patched majors, or earlier if any tool starts taking patterns from o
 
 `cd frontend && pnpm audit` (expected: the five moderate advisories above, no low, high or critical). Alerts close only
 when GitHub rescans `main`.
+
+## After the merge (PR #5, `8c2b89e`)
+
+The owner confirmed that Dependabot closed five findings and that five Moderate tooling findings remain open; none has
+been dismissed. The assumptions behind CodeQL #2 were re-checked on `8c2b89e`: the backend still sets and reads no
+cookie, creates no session and accepts no token outside the `Authorization` header. Whether CodeQL #1 shows as closed,
+and the owner's decision on #2, have not been recorded here.

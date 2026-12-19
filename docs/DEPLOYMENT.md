@@ -286,7 +286,57 @@ per-IP rate limiting in front of the API, a Content-Security-Policy (report-only
 accounting, monitoring and alerting, production verification of Geoapify and Unsplash features, and a privacy policy with
 account deletion. The ordered list is in [PLAN.md](../PLAN.md), Phase 13.
 
-## 13. Alternative deployments (not the active one)
+## 13. V20 release: backup, deployment and rollback
+
+### What has been confirmed (2026-12-19)
+
+- **Backup and restore.** The owner took a custom-format dump of production (PostgreSQL 18.7, 19 tables with data) and
+  restored it into an isolated local cluster. Restoring with **PostgreSQL 18.1 failed** on a `pg_attver` compatibility
+  error; with **18.7** it succeeded. Restore with a server and client at least as new as the source's minor version, and
+  treat a backup as unproven until it has been restored.
+- **The dump carries ownership and ACLs.** `--no-owner --no-acl` only skips them on restore. A rehearsal of migrations
+  and privileges must restore **with** them. At backup time production had the migrator's default privileges for new
+  tables and sequences, DML for the runtime role on the 18 application tables and nothing on `flyway_schema_history`.
+- **V20 and rollback, on synthetic data:** V20 applies through the application; the previous image's jar starts on the
+  V20 schema (Flyway warns that the schema is newer than its latest migration, and continues), serves requests and
+  deletes trips that have outbox rows. No down migration is needed.
+
+The previous image is `ghcr.io/diogoguerra03/tripsync-backend@sha256:973390c7c7ffbae4a707e4f8780d921dbf0dc4ac721c3de23273754d7ea463dd`
+(tag `0.0.1-c2023d2799ca`, revision `c2023d2`). Northflank is configured by tag, so which digest is actually running
+has not been independently verified.
+
+### Sequence
+
+1. Run the rehearsal on the restored copy and require zero failures.
+2. In Northflank, set the running service to the **digest** above (not the tag), and confirm it is healthy. This
+   fixes the rollback target before anything changes. Keep it noted outside the repository too.
+3. Publish the new image ([CI-CD.md](CI-CD.md) section 4) and note its digest.
+4. Take a fresh backup with `pg_dump` 18.7 or later and record its SHA-256.
+5. As `avnadmin`, run `verify-privileges.sql`: every row `t`. Stop if not.
+6. Confirm `TRIPSYNC_EMAIL_ENABLED=false`, `FLYWAY_USER`/`FLYWAY_PASSWORD` are the migrator and `POSTGRES_USER` is the
+   runtime role.
+7. Deploy the new image **by digest**. In the logs expect `Migrating schema "public" to version "20 - create email
+   outbox"`, readiness UP and no `ERROR`.
+8. Run `verify-privileges.sql` again, check `flyway_schema_history` shows V20 successful and `email_outbox` is empty.
+9. Check `/api/v1/health`, sign-in, trips and an invitation. Watch connections, memory and CPU.
+10. Enable email only later and separately ([EMAIL.md](EMAIL.md) section 6).
+
+### Rollback
+
+1. Set `TRIPSYNC_EMAIL_ENABLED=false`, then set the image to the previous **digest** and deploy.
+2. Change nothing in the database. Never drop the new tables, delete the history row, run `flyway repair` or restore
+   the dump to "undo" V20.
+3. Expect one Flyway warning about a newer schema. This relies on Flyway's default of ignoring future migrations; do
+   not set `spring.flyway.ignore-migration-patterns` without re-testing rollback.
+4. The previous version cannot resend a username invitation (it answers 409) and sends no application email.
+5. **If email had already been enabled:** unsent `PENDING` rows stay in `email_outbox` and are sent when the new version
+   returns with email on, possibly long after the invitation. Review them before re-enabling. Invitations sent while
+   rolled back are never emailed.
+
+The restored dump is the last resort for data corruption only, into an empty database, with the writes since the backup
+lost.
+
+## 14. Alternative deployments (not the active one)
 
 The same image and code also run on a single VM with Docker Compose and Nginx; this was the earlier plan and remains
 documented and tested locally, but nothing is deployed that way.
