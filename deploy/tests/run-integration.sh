@@ -59,8 +59,8 @@ dc() { docker compose --project-directory "$REPO" --env-file "$ENVF" -f "$REPO/d
 api() { curl -sS --max-time "${T_MAX:-20}" --cacert "$CERTS/ca.pem" --resolve "$H:$HP:127.0.0.1" "$@"; }
 B=https://$H:$HP
 tok() { # <sub> <email> [kind] [ttl]
-  dc exec -T -e NODE_TLS_REJECT_UNAUTHORIZED=0 fake-supabase node -e \
-    "fetch('https://127.0.0.1/mint?'+process.argv[1]).then(r=>r.text()).then(t=>process.stdout.write(t))" \
+  dc exec -T -e NODE_EXTRA_CA_CERTS=/certs/ca.pem fake-supabase node -e \
+    "fetch('https://supabase.test/mint?'+process.argv[1]).then(r=>r.text()).then(t=>process.stdout.write(t))" \
     "sub=$1&email=$2&kind=${3:-ok}&ttl=${4:-3600}" 2>/dev/null
 }
 code() { api -o /dev/null -w '%{http_code}' "$@"; }
@@ -327,7 +327,7 @@ mode_browser() {
   trip=$(api -H "Authorization: Bearer $ta" -H 'Content-Type: application/json' -X POST $B/api/v1/trips \
     -d '{"name":"Browser","destinationCity":"Lisbon","destinationCountry":"PT","startDate":"2027-03-01","endDate":"2027-03-05"}' | jq -r .id)
   local W=${T_WIN_DIR:-/mnt/d/tmp/tripsync-13.2}
-  mkdir -p "$W/xo-certs" && cp "$CERTS/fullchain.pem" "$CERTS/privkey.pem" "$W/xo-certs/"
+  mkdir -p "$W/xo-certs" && cp "$CERTS/fullchain.pem" "$CERTS/privkey.pem" "$CERTS/ca.pem" "$W/xo-certs/"
   printf '{"tokenA":"%s","tripId":"%s","apiPort":%s,"appPort":18450,"chrome":"C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe"}' "$ta" "$trip" "$HP" > "$W/xo-config.json"
   if [ -x "/mnt/c/Program Files/nodejs/node.exe" ]; then
     "/mnt/c/Program Files/nodejs/node.exe" "D:\\TripSync\\deploy\\tests\\browser-xo.mjs" "D:\\tmp\\tripsync-13.2\\xo-config.json" "${T_EXPORT_DIR:-D:\\tmp\\tripsync-13.2\\web-export}" "D:\\tmp\\tripsync-13.2\\xo-certs" 2>&1 | tee "$W/browser-xo.log" | sed 's/^/  /'
