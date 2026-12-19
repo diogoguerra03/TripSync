@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,6 +17,11 @@ class ProbeController {
 
     @GetMapping("/protected")
     Map<String, String> protectedEndpoint() {
+        return Map.of("ok", "true");
+    }
+
+    @PostMapping("/protected")
+    Map<String, String> protectedWrite() {
         return Map.of("ok", "true");
     }
 

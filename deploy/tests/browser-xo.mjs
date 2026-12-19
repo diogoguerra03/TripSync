@@ -2,9 +2,14 @@
 // the static export (with the same rewrite rules as vercel.json), the API is the Compose stack behind Nginx. Everything is
 // local: host names are mapped with Chrome's --host-resolver-rules, certificates are the disposable test ones.
 //
+// TLS is verified. Node checks chain and host name against the disposable CA (<cert dir>/ca.pem). Chrome cannot be given a
+// CA for one run without changing the machine's trust store, so it is told to accept exactly the public key of the test
+// server certificate (--ignore-certificate-errors-spki-list); every other certificate error still fails the page load.
+//
 //   node browser-xo.mjs <config.json> <export dir> <ca/cert dir>
 // config.json: { "tokenA": "...", "tripId": "...", "apiPort": 18443, "appPort": 18450, "chrome": "C:\\...\\chrome.exe" }
 import { spawn } from 'node:child_process';
+import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync, existsSync, statSync, mkdtempSync } from 'node:fs';
 import https from 'node:https';
 import path from 'node:path';
@@ -13,6 +18,10 @@ import os from 'node:os';
 const [cfgFile, exportDir, certDir] = process.argv.slice(2);
 const cfg = JSON.parse(readFileSync(cfgFile, 'utf8'));
 const vercel = JSON.parse(readFileSync(new URL('../../frontend/vercel.json', import.meta.url), 'utf8'));
+const ca = readFileSync(path.join(certDir, 'ca.pem'));
+const cert = readFileSync(path.join(certDir, 'fullchain.pem'));
+// First certificate in the chain file is the server's own.
+const spkiPin = createHash('sha256').update(new X509Certificate(cert).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0;
 const failed = [];
@@ -31,7 +40,7 @@ const page = readFileSync(new URL('./xo-page.html', import.meta.url), 'utf8');
 
 // Static host with Vercel semantics: an existing file first, then the rewrites, otherwise 404.
 const app = https
-  .createServer({ cert: readFileSync(path.join(certDir, 'fullchain.pem')), key: readFileSync(path.join(certDir, 'privkey.pem')) }, (req, res) => {
+  .createServer({ cert, key: readFileSync(path.join(certDir, 'privkey.pem')) }, (req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'https://x').pathname);
     if (p === '/__xo.html') {
       res.writeHead(200, { 'content-type': 'text/html' });
@@ -51,14 +60,28 @@ const app = https
   })
   .listen(cfg.appPort, '127.0.0.1');
 
-const get = (p) =>
+// Connects to the local listener but verifies the certificate for the public test host name, against the test CA only.
+const get = (p, { host = 'app.tripsync.test', port = cfg.appPort, trust = ca } = {}) =>
   new Promise((resolve) => {
-    https.get({ host: '127.0.0.1', port: cfg.appPort, path: p, rejectUnauthorized: false }, (r) => {
-      let b = '';
-      r.on('data', (c) => (b += c));
-      r.on('end', () => resolve({ status: r.statusCode, type: r.headers['content-type'], body: b }));
-    });
+    https
+      .get({ host: '127.0.0.1', port, path: p, servername: host, headers: { host }, ca: trust, agent: false }, (r) => {
+        let b = '';
+        r.on('data', (c) => (b += c));
+        r.on('end', () => resolve({ status: r.statusCode, type: r.headers['content-type'], body: b }));
+      })
+      .on('error', (e) => resolve({ status: 0, type: '', body: '', error: e.code ?? e.message }));
   });
+
+console.log('== TLS is verified against the disposable CA');
+const trusted = await get('/', {});
+check('app certificate chains to the test CA and names the app host', trusted.status === 200, trusted.error);
+const api = await get('/api/v1/health', { host: 'api.tripsync.test', port: cfg.apiPort });
+check('API (Nginx) certificate chains to the test CA and names the API host', api.status === 200, api.error ?? api.status);
+// `trust: null` is Node's public root store, which must not know the disposable CA.
+const untrusted = await get('/', { trust: null });
+check('the same certificate is refused without the test CA', untrusted.status === 0, `${untrusted.status}`);
+const wrongName = await get('/', { host: 'wrong.tripsync.test' });
+check('a host name outside the certificate is refused', wrongName.error === 'ERR_TLS_CERT_ALTNAME_INVALID', wrongName.error ?? `${wrongName.status}`);
 
 console.log('== Static export served with the vercel.json rewrites');
 for (const p of ['/', '/login', '/reset-password', '/auth/callback', '/invitations/0b7d3d1e-6c5a-4b7e-9d9b-7f3a1d2c4e5f', '/trips/0b7d3d1e-6c5a-4b7e-9d9b-7f3a1d2c4e5f', '/trips/new']) {
@@ -77,7 +100,7 @@ const chrome = spawn(
   cfg.chrome,
   [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`,
-    '--remote-debugging-port=9334', '--ignore-certificate-errors',
+    '--remote-debugging-port=9334', `--ignore-certificate-errors-spki-list=${spkiPin}`,
     `--host-resolver-rules=MAP api.tripsync.test 127.0.0.1:${cfg.apiPort}, MAP app.tripsync.test 127.0.0.1:${cfg.appPort}, MAP evil.tripsync.test 127.0.0.1:${cfg.appPort}`,
     'about:blank',
   ],
