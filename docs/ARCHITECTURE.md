@@ -272,7 +272,8 @@ Offline quality gates for candidates (including a pending human relevance review
 - No Content-Security-Policy; no automated backups or tested restore; no backend CD; no production load test.
 - Provider spend is limited by in-memory counters only. Geoapify and Unsplash terms need review before public release
   ([PLAN.md](../PLAN.md) section 15).
-- Invitation emails are implemented but off until approved and verified in production; delivery is not observed (no webhook),
+- Invitation emails work in production (one end-to-end delivery confirmed by the owner, 2026-12-21; see
+  [PHASE-13-CLOSURE.md](PHASE-13-CLOSURE.md)) but are controlled by a setting; delivery is not observed by the application (no webhook),
   and a gmail.com sender may land in spam. Invitations always appear in the invitee's in-app inbox.
 - Native (Android and iOS) apps are not validated beyond a manual development test; native maps are not implemented.
 - Routing, place search, candidates and covers are implemented and tested. Itinerary suggestions (Geoapify candidates) and map markers were confirmed in production by the owner's manual QA; production verification of covers (Unsplash), place search and routing is still pending.

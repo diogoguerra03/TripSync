@@ -353,7 +353,13 @@ as `avnadmin` before and after, including role attributes, memberships, limits a
 start-up and memory at 0.2 vCPU / 512 MB and the connection budget during the overlap; the previous image as a whole
 container; behaviour with real trips; email kept off, then live email checks; acceptance and human relevance acceptance.
 
-### Recommendation (2026-12-21)
+### Outcome (2026-12-21)
+
+The release was published, deployed by digest and checked in production by the owner; the evidence, its limits and the residual
+risks are in [PHASE-13-CLOSURE.md](PHASE-13-CLOSURE.md). The recommendation below is the one given before the deployment and is
+kept as a record.
+
+### Recommendation (2026-12-21, before deployment)
 
 Publishing the image: **GO** (it changes nothing in production). Deploying: the rehearsal gate is cleared, but deploy only
 after the checks above; until then **NO-GO**.

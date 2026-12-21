@@ -1,6 +1,9 @@
 # Transactional email (Phase 13: invitation notifications and branded authentication emails)
 
-Status: implemented and verified locally; **not deployed and not verified in production**. The feature is off by default.
+Status: implemented and verified locally. **Update 2026-12-21:** one invitation was sent end to end in production through Brevo
+(owner-confirmed: outbox row `ACCEPTED`, daily budget 1, delivered, accepted by the recipient); see
+[PHASE-13-CLOSURE.md](PHASE-13-CLOSURE.md). That is a single successful path, not a reliability measurement. The feature remains
+off by default and is enabled only through `TRIPSYNC_EMAIL_ENABLED`. Sections below that say "not deployed" describe the state before that check.
 
 Two independent paths share one Brevo account (free plan: 300 emails a day in total):
 

@@ -1,89 +1,59 @@
 # TripSync
 
-Collaborative group trip planning: one shared place for the itinerary, map, bookings, expenses and checklists, with
-every member's changes appearing live.
+A collaborative trip planner for groups: one shared place for the itinerary, map, bookings, expenses and checklists,
+with every member's changes appearing live.
 
 [![CI](https://github.com/diogoguerra03/TripSync/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/diogoguerra03/TripSync/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live_demo-tripsync--frontend--omega.vercel.app-0f766e)](https://tripsync-frontend-omega.vercel.app)
 ![Java 21](https://img.shields.io/badge/Java-21-informational)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.2-6db33f)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-336791)
-![Expo](https://img.shields.io/badge/Expo-React_Native_%2B_TypeScript-1f2937)
+![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6db33f)
+![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-336791)
 
-**Live demo:** <https://tripsync-frontend-omega.vercel.app>. It runs on free-tier infrastructure, so the first request
-after idle time can be slow.
+**Live demo: <https://tripsync-frontend-omega.vercel.app>** (web). It runs on free-tier infrastructure with a single
+backend instance, so the first request after idle time can be slow. Sign-up uses a real email address; there is no shared
+demo account.
 
-Planning a trip with friends is scattered across chats, spreadsheets and booking emails, and nobody knows which version
-is current. TripSync keeps one trip per group, with an owner and members, and updates everyone as changes happen.
+TripSync is a portfolio project, built to explore the hard parts of a small multi-user product: concurrent edits,
+authorization boundaries, safe retries, background email and a deployment pipeline that fits a zero-cost budget. It is a
+demo for a handful of users, not a service with an availability or scale commitment.
 
-**What it does:** a shared itinerary with a map, route legs, bookings, split expenses with balances and settlements,
-checklists, invitations by email or username, and rule-based planning suggestions.
+## Screenshots
 
-**What is worth a look technically:**
+_Screenshots, an animated walkthrough and a demonstration video will be added in Phase 14.3. This section is a
+placeholder on purpose: nothing here is mocked up._
 
-- A Spring Boot modular monolith with database-level concurrency control: versioned edits under row locks, `ON CONFLICT` idempotency, and consistent snapshot reads.
-- Live collaboration over Server-Sent Events that are only announced after the transaction commits.
-- Supabase JWT validation (ES256) with a single membership-based authorization component.
-- A fail-closed production profile, verified TLS to PostgreSQL, and separate migration and application database roles.
-- Deterministic itinerary optimisation, with the AI provider kept behind its own boundary.
-- A JVM tuned and measured to run in 512 MB and 0.2 vCPU on free-tier cloud services.
+## Features
 
-## Key features
+- **Trips and members.** Trips with dates, destination, currency and optional budget. One owner (transferable) and any number of members; invitations by email or username.
+- **Itinerary.** Activities with category, status, local-time scheduling, location and manual ordering within a day.
+- **Maps and routing.** Web map (MapLibre GL) with numbered markers per day, place search, walking and driving legs between activities, and warnings when a leg does not fit the schedule.
+- **Bookings.** Flights, trains, accommodation and more, with local times and time zones kept exactly as entered, linked to itinerary activities.
+- **Expenses.** Equal or exact splits, per-member balances, recorded settlements and suggested transfers. Amounts are integers in minor units; there is no floating point.
+- **Checklists.** Shared, assignable and ordered, with templates.
+- **Live updates.** Changes made by one member appear for the others through Server-Sent Events.
+- **Rule-based planning suggestions.** Trip insights (budget exceeded, overlaps, nights without accommodation), shorter day orderings, and itinerary suggestions built from real place candidates. These do not use a language model.
+- **Invitation emails.** Sent from a transactional outbox through Brevo; every invitation also appears in the invitee's in-app inbox.
 
-**Trips and members**
+**Not part of the current release:** AI features (a Gemini provider exists behind an internal boundary but is connected
+to nothing user-facing and is disabled in production); native Android and iOS builds (the app is validated as a web
+app; native was only tested manually in Expo Go during development); native maps; public transport routing.
 
-- Trips with dates, destination, currency, optional budget and an Unsplash cover photo; My Trips groups them as active, upcoming and past.
-- One owner per trip (ownership can be transferred), any number of members. Invitations by email or username; an invitation is bound to an immutable user ID, so a changed username cannot redirect it.
-- Members can leave; the owner can remove members. Removal takes effect on the next request.
+## Technology
 
-**Itinerary**
+| Area           | Technology                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| Backend        | Java 21, Spring Boot 4.2 (Web MVC, Security, Data JPA, Actuator), Maven; modular monolith, one package per feature |
+| Database       | PostgreSQL 18 in production (17 locally), Flyway (20 forward-only migrations), HikariCP           |
+| Frontend       | Expo SDK 58, React Native Web, TypeScript, Expo Router, TanStack Query                            |
+| Identity       | Supabase Auth (email/password, Google OAuth); the backend is a stateless OAuth2 resource server   |
+| Integrations   | MapLibre GL + OpenFreeMap, Geoapify, Unsplash, Wikidata, Brevo, Cloudflare Turnstile              |
+| Infrastructure | Vercel (frontend), Northflank (backend container), Aiven (PostgreSQL), GitHub Actions and GHCR    |
 
-- Activities with category, status (planned, completed, cancelled), local-time scheduling, optional location, and manual ordering within a day.
-- Edits carry a version: a concurrent change returns `409` and the app keeps what the user typed for review.
-
-**Maps and routing**
-
-- Web map (MapLibre GL, OpenFreeMap tiles) with numbered markers per day or for the whole trip; place search by Geoapify.
-- Walking and driving routes between consecutive activities, with schedule warnings when a leg does not fit.
-
-**Bookings, expenses, checklists**
-
-- Bookings (flight, train, bus, car rental, accommodation, restaurant, activity, other) with local times and time zones kept as entered, confirmation references and links to itinerary activities.
-- Shared expenses split among participants, per-member balances, recorded settlements, an optional budget and statistics. Amounts are integers in minor units (no floating point).
-- Shared checklists with templates, assignment and ordering.
-
-**Live collaboration**
-
-- Server-Sent Events push "something changed" signals per trip area (itinerary, expenses and so on) after the change commits; clients re-read the affected data.
-
-**Smart planning** (see [below](#ai-and-smart-planning))
-
-- Trip insights (budget exceeded, overlapping activities, nights without accommodation and similar), day-order suggestions that shorten a day's path, and itinerary suggestions built from real place candidates.
-
-The original per-phase feature notes are kept as [historical documentation](docs/DEVELOPMENT_HISTORY.md).
-
-## Technology stack
-
-| Area                  | Technology                                                                                                                        |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Frontend              | Expo (SDK 58), React Native 0.88 with React Native Web, TypeScript, Expo Router, TanStack Query                                   |
-| Backend               | Java 21, Spring Boot 4.2 (Web MVC, Security, Data JPA, Validation, Actuator), Maven; a modular monolith, one package per feature  |
-| Database              | PostgreSQL (17 locally, 18.7 in production), Flyway migrations (19, forward-only), HikariCP                                       |
-| Authentication        | Supabase Auth (email/password and Google OAuth); the backend is an OAuth2 resource server                                         |
-| Maps and integrations | MapLibre GL with OpenFreeMap; Geoapify (places, routes, candidates); Unsplash (covers); Wikidata (destination landmark snapshots); Brevo (invitation emails, off by default, see [docs/EMAIL.md](docs/EMAIL.md)) |
-| AI                    | Gemini provider behind an internal abstraction; disabled in production                                                            |
-| Testing               | JUnit and Spring test slices with Testcontainers or a local PostgreSQL; Jest with React Native Testing Library and jsdom          |
-| Infrastructure        | Vercel, Northflank (Docker), Aiven PostgreSQL, GitHub and GitHub Container Registry                                               |
-
-Choices worth a sentence: a **modular monolith** keeps transactions simple (a trip's data changes atomically) while
-packages stay independent; **JPA validates but never generates** the schema (`ddl-auto: validate`), so Flyway is the
-only source of schema changes; **Supabase** handles identity so the API never stores passwords.
-
-## System architecture
+## Architecture
 
 ```mermaid
 flowchart LR
-    user(["Browser / mobile web"])
+    user(["Browser"])
 
     subgraph runtime["Runtime"]
         fe["Vercel<br/>static Expo web export"]
@@ -96,136 +66,156 @@ flowchart LR
         map["OpenFreeMap tiles"]
         geo["Geoapify<br/>places, routes"]
         uns["Unsplash covers"]
+        brevo["Brevo<br/>invitation email"]
     end
 
     user -->|loads app| fe
     user -->|sign in| sb
     user -->|"HTTPS REST + SSE<br/>Bearer JWT"| api
-    user -->|"map tiles (MapLibre)"| map
+    user -->|"map tiles"| map
     api -->|"validate JWT via JWKS"| sb
     api -->|"JDBC, TLS"| db
     api -.->|"if key configured"| geo
     api -.->|"if key configured"| uns
+    api -.->|"outbox worker, if enabled"| brevo
 
-    subgraph deploy["Deployment (not runtime traffic)"]
+    subgraph deploy["Delivery (not runtime traffic)"]
         gh["GitHub monorepo"]
-        ghcr["GitHub Container Registry<br/>versioned backend image"]
+        ghcr["GitHub Container Registry<br/>backend image, immutable tags"]
     end
 
     gh ==>|"push: automatic build"| fe
-    gh -.->|"manual image build and push"| ghcr
-    ghcr -.->|"manual deploy of a pinned tag"| api
+    gh -.->|"manual, after CI: build, scan, publish"| ghcr
+    ghcr -.->|"manual deploy of a pinned digest"| api
 ```
 
-Solid lines are runtime traffic. Dotted lines are integrations that need an API key. The frontend deploys
-automatically from GitHub through Vercel; the backend image is built and deployed manually. Details:
+Solid lines are runtime traffic; dotted lines need a provider key or a setting. Detailed diagrams of the main flows
+(authorization, SSE, the email outbox, deployment) are planned for Phase 14.2. Full description:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Why these choices**
+
+- **Modular monolith.** A trip's data changes atomically in one transaction, and one container fits a 512 MB budget. The cost is that features share a database and release together.
+- **Flyway owns the schema.** JPA runs with `ddl-auto: validate`, so the schema changes only through reviewed, forward-only migrations.
+- **Supabase for identity.** The API never stores a password and only validates a standard JWT.
+- **Database locks and versions instead of a message bus.** Correctness is easier to reason about for a small collaborative domain, at the price that writes to one trip serialise.
+- **SSE sends "something changed", not the data.** Authorization stays on a single read path and there is no replay state to keep. Every event costs the client a re-read, and it works on a single instance only.
 
 ## Engineering highlights
 
-**Authorization in one place.** `TripAccess` is the only authorization rule: services call it, controllers never
-decide. Access comes from the membership table on every call (no caching, so a removal is immediate), and a
-non-member and a missing trip are indistinguishable (identical `404`), which avoids leaking which trips exist.
+Each item below is implemented in this repository and covered by tests; the linked documents say where.
 
-**Concurrency without lost updates.** Activity edits compare a version under a trip-level lock (`SELECT ... FOR UPDATE`)
-and answer `409` on a stale write, even for a no-op. Membership changes, ownership transfer, invitation acceptance and
-trip deletion serialise on the same row. Invitation creation uses partial unique indexes with `ON CONFLICT DO NOTHING`.
+**Authorization in one place.** `TripAccess` is the only authorization rule; controllers never decide. The role is read
+from `trip_members` on every call and never cached, so removing a member takes effect on the next request. A non-member
+and a non-existent trip are indistinguishable (identical `404`), so trip IDs cannot be probed.
 
-**Consistent reads.** Trip insights are computed in one `REPEATABLE READ` read-only transaction, so membership and
-data belong to the same moment.
+**Optimistic locking and concurrency control.** Activity edits carry a version, compared under a trip-row lock
+(`SELECT ... FOR UPDATE`); a stale write gets `409`, and the app keeps what the user typed for review. Membership
+changes, ownership transfer, invitation acceptance and trip deletion serialise on the same row. Insights are computed in
+one `REPEATABLE READ` read-only transaction so membership and data come from the same moment.
 
-**Real-time that cannot announce uncommitted data.** Changes are handed to the event hub from a transaction
-synchronization `afterCommit` hook, and creating one outside a transaction fails fast. Streams are bounded (per user
-and in total), written by one writer each so a slow client blocks only itself, send a 20 s heartbeat, and close when
-access ends, the token expires or the server shuts down. Delivery is best effort by design: a client re-reads after
-every `ready`.
+**Idempotency and safe retries.** Creating an expense or settlement carries a client-generated key, enforced by a unique
+constraint, so a retry after a lost response returns the original record. A client that never saw an answer can cancel
+the key; a "cancellation tombstone" row, backed by database triggers, guarantees the creation will never happen, even
+against an older application instance still running during a deployment. Invitation creation uses partial unique indexes
+with `ON CONFLICT DO NOTHING`.
 
-**JWT validation.** Spring Security as a stateless resource server accepting only ES256 tokens from the Supabase
-JWKS, with issuer, audience and mandatory expiry checks. Default-deny: only the health endpoints are public.
+**Expense allocation and settlement.** Splits use exact integer arithmetic: an equal split gives everyone `total / n`
+and the first `total % n` participants (in a defined, database-consistent order) one extra minor unit, so shares always
+add up to the total. Suggested transfers are derived on demand by deterministic debtor-creditor matching. The code is
+explicit that this is not guaranteed to be the fewest possible payments.
+
+**Real-time collaboration over SSE.** Events are handed to the hub from a transaction `afterCommit` hook, so a client
+can never be told about uncommitted data, and creating one outside a transaction fails fast. Streams are bounded (per
+user and in total), each has one writer so a slow client blocks only itself, send a 20 s heartbeat, and close when
+access ends, the token expires or the server shuts down. Delivery is best effort by design: clients re-read after every
+`ready`.
+
+**Transactional email outbox.** The invitation, its send event and the outbox row are written in one transaction; a
+single worker claims rows with `FOR UPDATE SKIP LOCKED` and calls the provider with no database connection held.
+Only failures that provably sent nothing are retried; anything ambiguous becomes `UNCERTAIN` and is never retried
+automatically. The `ACCEPTED` status means the provider returned 2xx, not that the email was delivered, and the project
+does not claim exactly-once delivery.
+
+**Persistent email quotas and rate limiting.** A daily budget is reserved with one atomic
+`INSERT ... ON CONFLICT DO UPDATE ... WHERE used < limit` before each send, survives restarts and is shared between
+instances. Per-recipient and per-inviter daily limits sit on top of the existing per-invitation and per-trip limits.
+The budget counts only this application's email, not the provider account as a whole.
+
+**Authentication.** Spring Security as a stateless resource server accepting only ES256 JWTs from the Supabase JWKS,
+with issuer, audience and mandatory expiry checks; default-deny with only health endpoints public. Google OAuth is
+handled by Supabase. Cloudflare Turnstile protects sign-in, sign-up and password flows on the web and is verified by
+Supabase; native clients are not supported.
 
 **Fail-closed production configuration.** `ProductionConfigGuard` runs before any bean and refuses to start the `prod`
-profile without a verifying TLS mode for the database, exact `https` CORS origins, an https Supabase URL and a
-publishable (not secret) Supabase key, and refuses the provider's administrator role for the application or Flyway. Messages name the setting, never the value.
+profile without verified database TLS (`verify-full`), exact `https` CORS origins, an https Supabase URL and a
+publishable (not secret) key, and refuses an administrator database role. Messages name the setting, never its value.
 
-**Least-privilege database roles.** Flyway runs as a migration role that owns the schema; the application runs as a
-role with DML only (no DDL, no `TRUNCATE`, no access to `flyway_schema_history`) and a connection limit sized for the
-provider's 20 connections. The privilege checks are scripted (`deploy/postgres/`).
+**Least-privilege database roles.** Flyway runs as a migration role that owns the schema. The application runs as a role
+with DML only: no DDL, no `TRUNCATE`, no access to `flyway_schema_history`, with a connection limit sized to the
+provider's. The checks are scripted ([deploy/postgres/](deploy/postgres/)) and were run before and after the V20
+migration in production.
 
-**Bounded caches and provider limits.** Route and destination caches are in-memory LRU with TTL, entry and size
-bounds, and distrust a clock that moved backwards. Every outbound provider call goes through per-user and global rate
-limits and concurrency gates, so a free API quota cannot be exhausted by one account. These limits are per instance and
-are not spending caps.
+**Container hardening and a measured resource budget.** Layered jar, JRE-only Alpine base pinned by digest, non-root
+user, no secrets in layers (scanned), a private management port. The JVM settings (160 MB heap, serial GC, C1-only JIT)
+were measured on the real image under the production limits of 0.2 vCPU and 512 MB, because that constraint, not cost,
+shaped them.
 
-**Deterministic itinerary optimisation.** Day-order suggestions search for a shorter path through a day's unscheduled
-activities (optimal by dynamic programming up to 12 movable stops, heuristic beyond), only suggest a change that saves at least 300 m and 10 %, and
-refuse when any point lacks coordinates. Proposals are opaque AES-256-GCM tokens, so the server stores nothing and a
-tampered or foreign token does not open.
+**Delivery pipeline.** GitHub Actions run backend tests against a real PostgreSQL 18 service container with Flyway, and
+the frontend checks and exports. Image publication is a deliberate manual step that rebuilds nothing: the validated image
+file from the CI run is smoke-tested, scanned with Trivy (fixed critical vulnerabilities block publication), given an
+SBOM, pushed under an immutable tag and given a provenance attestation. Actions are pinned by commit SHA. Production runs
+a pinned image digest, not a tag.
 
-**AI behind a provider boundary.** A package-private `AiProvider` is reachable only through `AiService`, which applies
-a budget and a circuit breaker; failures fall back instead of retrying. See [AI and smart planning](#ai-and-smart-planning).
-
-**Running a JVM in 512 MB and 0.2 vCPU.** The image uses a layered jar, JRE-only Alpine base pinned by digest, a
-non-root user, C1-only JIT, a serial GC, a 160 MB heap with capped metaspace and code cache, 20 request threads and a
-pool of 6. The settings were measured locally on the real image under those limits; the constraint, not cost, shaped
-them (see [Deployment](#deployment)).
-
-**Frontend.** One breakpoint design system with tokens, reduced-motion support (durations drop to zero), 44 px touch
-targets, focus trapping in sheets, ARIA/keyboard tests in jsdom, and a build step that fails if a public variable
-looks like a secret or the API URL is not https.
-
-## Security
-
-- Stateless bearer-token authentication: Supabase ES256 JWTs checked for signature, issuer, audience and expiry; every route except health requires authentication.
-- Membership-based authorization on every trip route; a non-member cannot tell a trip exists.
-- PostgreSQL over TLS with `sslmode=verify-full`; separate migration and application roles, the latter without DDL rights.
-- CORS restricted to the frontend origin; static security headers on the frontend; the Actuator management port is private.
-- Optional Cloudflare Turnstile CAPTCHA for sign-in, sign-up, password recovery and Change password (web, off by default, verified by Supabase; native not yet supported): [docs/TURNSTILE.md](docs/TURNSTILE.md).
-- Only public `EXPO_PUBLIC_*` values reach the browser; the build fails on a non-https API URL or a secret-looking variable, and the export is scanned for credentials.
-
-Limitations (no CSP yet, no per-IP rate limiting, in-memory provider limits, not ready for public release) are listed in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#11-known-limitations).
-
-## AI and smart planning
-
-| Capability                                                                      | Uses a model? | State                                                                                 |
-| ------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------- |
-| Trip insights (rule-based checks)                                               | No            | Implemented                                                                           |
-| Day-order suggestions (shortest path through a day)                             | No            | Implemented                                                                           |
-| Itinerary suggestions from real place candidates (Geoapify, Wikidata snapshots) | No            | Implemented; working in production (owner-reported manual QA)                         |
-| Gemini provider with budget and circuit breaker                                 | Yes           | Infrastructure only: not connected to any user-facing feature, disabled in production |
-
-Smart planning is deterministic and does not depend on Gemini. Every suggestion carries its origin (`AI` or
-`DETERMINISTIC`) so one can never be presented as the other.
+**Backup, restore and rollback.** A production dump was restored into an isolated cluster and the V20 migration and a
+rollback to the previous image's application files were rehearsed on it before deployment. Rollback needs no down
+migration. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#13-v20-release-backup-deployment-and-rollback).
 
 ## Testing and quality
 
-- **Backend:** JUnit and Spring tests against a real PostgreSQL (Testcontainers or a local instance), covering persistence, authorization, concurrency, migrations and the production configuration guard.
-- **Frontend:** Jest with React Native Testing Library, in a native-renderer project and a jsdom project for ARIA, keyboard and focus behaviour.
-- **Static checks:** TypeScript (`tsc --noEmit`), ESLint, Prettier.
-- **Build checks:** public-environment validation and a credential scan of the web export on every frontend build.
-- **Deployment checks:** Docker-based integration tests in `deploy/tests/` for configuration refusal, TLS, authentication, CORS, streams and database roles, run locally.
+| What                          | Evidence                                                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Backend test suite            | 5528 passing tests, owner-reported; JUnit and Spring slices against a real PostgreSQL (Testcontainers locally, a service container in CI) |
+| Frontend test suite           | 4298 passing tests (Jest, React Native Testing Library, plus a jsdom project for ARIA, keyboard and focus)  |
+| CI on every pull request      | Backend tests with the check that no database test was skipped; TypeScript, ESLint, Prettier; web export checks |
+| Deployment integration tests  | Docker-based tests in `deploy/tests/` for configuration refusal, TLS, authentication, CORS, streams and database roles; run locally by the owner, not in CI |
+| Rehearsals                    | V20 migration and rollback rehearsed on synthetic data and on a restored production backup (56 passed, 0 failed) |
 
-Historical test results are recorded in [PLAN.md](PLAN.md) and [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md).
+Automated tests, rehearsals and production smoke tests are different kinds of evidence, and the project records them
+separately: see the [Phase 13 closure report](docs/PHASE-13-CLOSURE.md). There is no automated browser end-to-end suite
+in CI and no production load test.
 
-## Deployment
+## Security
 
-| Component      | Provider                                         |
-| -------------- | ------------------------------------------------ |
-| Frontend       | Vercel (Hobby), static Expo web export           |
-| Backend        | Northflank (free plan), Docker, 0.2 vCPU, 512 MB |
-| Database       | Aiven free PostgreSQL 18.7                       |
-| Authentication | Supabase                                         |
-| Image registry | GitHub Container Registry                        |
-| CI/CD          | GitHub Actions (free runners, manual image publication) |
+- Stateless bearer-token authentication; every route except health requires a valid token. No cookie ever authenticates a request, which is why CSRF protection is disabled ([reasoning and a regression test](docs/SECURITY-REVIEW.md)).
+- Membership-based authorization on every trip route, with identical responses for "not a member" and "does not exist".
+- PostgreSQL over TLS with `sslmode=verify-full` and a pinned CA; separate migration and application roles.
+- CORS restricted to the frontend origin; static security headers on the frontend; the Actuator management port is private.
+- Only public `EXPO_PUBLIC_*` values reach the browser; the build fails on a non-https API URL or a secret-looking variable, and the web export is scanned for credentials.
+- CodeQL and Dependabot are enabled, GitHub Actions are pinned by SHA, and `main` requires a pull request and passing CI (solo maintainer, so no required reviewer).
 
-The target cost is €0 per month, and that constraint shaped the engineering: a measured JVM budget, a 20-connection
-database limit shared by two overlapping instances during a deploy, and no reverse proxy. Operational limits (single
-instance, shared CPU, possible database suspension, provider quotas) and procedures are in
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Security is a continuing process here, not a finished state. Open items are listed under
+[Known limitations](#known-limitations) and in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md). No scanner result is
+treated as proof that the application is secure, and no alert has been dismissed to make a report look clean.
+
+## CI/CD and deployment
+
+| Component      | Provider                                                                 |
+| -------------- | ------------------------------------------------------------------------ |
+| Frontend       | Vercel (Hobby), static Expo web export, deployed automatically from `main` |
+| Backend        | Northflank free plan (0.2 vCPU, 512 MB), Docker image pinned by digest   |
+| Database       | Aiven free PostgreSQL (1 CPU, 1 GB RAM, 1 GB storage, 20 connections)    |
+| Authentication | Supabase                                                                 |
+| Registry       | GitHub Container Registry                                                |
+
+Backend deployment is manual by design: publish the validated image, record its digest, back up, check privileges,
+deploy the digest, check again. The full procedure and rollback are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and
+[docs/CI-CD.md](docs/CI-CD.md). The recurring-cost target is zero, and that shaped the design: a measured JVM budget, a
+connection budget that tolerates two overlapping instances during a deploy, and no reverse proxy.
 
 ## Local development
 
-Prerequisites: Docker with Compose v2, JDK 21, Node.js 20+, pnpm 10, and a free [Supabase](https://supabase.com) project.
+Prerequisites: Docker with Compose v2, JDK 21, Node.js 20+, pnpm 10 and a free [Supabase](https://supabase.com) project.
 
 ```bash
 cp .env.example .env                      # set POSTGRES_PASSWORD, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
@@ -245,22 +235,31 @@ cd backend && ./mvnw verify               # needs PostgreSQL
 cd frontend && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ```
 
-`make run`, `make test`, `make lint` and `make build` wrap the same commands. Google sign-in and other setup notes are in
-the [historical reference](docs/DEVELOPMENT_HISTORY.md#google-sign-in).
+`make run`, `make test`, `make lint` and `make build` wrap the same commands. Google sign-in setup notes are in the
+[historical reference](docs/DEVELOPMENT_HISTORY.md#google-sign-in).
 
-## Roadmap
+## Known limitations
 
-Done: trips and collaboration, itinerary, maps and place search, expenses, checklists, bookings, live updates, routing,
-deterministic smart planning, containerisation and a first cloud deployment.
+- **Scale and availability.** One backend instance on a shared 0.2 vCPU; a deploy or crash is a visible outage of about 45 s. SSE state and provider limits are per instance. There is no high-availability design and no load test. Resource observations in production (about 360 MiB of memory, six database connections) come from a short period of light traffic and say nothing about long-term stability or scale.
+- **Operations.** No automated backups (a manual backup and restore were verified), no monitoring or alerting, no backend continuous deployment, and the free database can be suspended by its provider.
+- **Abuse protection.** No per-IP rate limiting in front of the API, no Content-Security-Policy, and provider spend is limited only by in-memory counters that reset on restart.
+- **Authentication.** Cloudflare Turnstile is web-only; rejection of an invalid token still needs a controlled check. Supabase "Require current password" is off until its interaction with password recovery is verified. Access tokens stay valid until expiry (one hour) after other sessions are revoked.
+- **Email.** `ACCEPTED` is provider acceptance, not delivery, and no delivery webhook is consumed. Email tracking could not be fully disabled in the provider dashboard.
+- **Dependencies.** Five Moderate advisories in frontend development tooling (`glob`, `minimatch`) are open, deliberately deferred and documented; one CodeQL alert about disabled CSRF protection awaits the owner's decision. See [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
+- **Product.** Native apps and native maps are not validated; the place and routing providers' terms need review before any public launch; account deletion and a privacy policy do not exist yet; some acceptance scenarios were never verified (listed in the closure report).
+- **Licence.** No open-source licence has been chosen yet, so by default all rights are reserved.
 
-Next: production verification of the Unsplash covers, place search and routing, backend CI/CD, backups with a tested restore,
-a Content-Security-Policy, persistent provider-cost accounting, invitation emails, and a privacy policy with account
-deletion. The detailed development record (in Portuguese) is [PLAN.md](PLAN.md).
+Roadmap: the remaining portfolio work (architecture diagrams, screenshots, a demonstration video) is tracked in
+[PLAN.md](PLAN.md) as Phase 14. No new features are planned while the project is feature-frozen.
 
 ## Documentation
 
+- [docs/PHASE-13-CLOSURE.md](docs/PHASE-13-CLOSURE.md): production evidence, residual risks and maintenance tasks
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture, domain model, flows and trade-offs
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): production infrastructure and procedures
-- [docs/CI-CD.md](docs/CI-CD.md): GitHub Actions, image publication to GHCR, repository security and the release procedure
-- [docs/TURNSTILE.md](docs/TURNSTILE.md): Cloudflare Turnstile configuration, rollout and rollback
-- [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md): historical development reference (not current)
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): production infrastructure, release sequence and rollback
+- [docs/CI-CD.md](docs/CI-CD.md): GitHub Actions, image publication and repository security
+- [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md): CodeQL and Dependabot review
+- [docs/EMAIL.md](docs/EMAIL.md): the email outbox, limits and behaviour
+- [docs/TURNSTILE.md](docs/TURNSTILE.md): Cloudflare Turnstile configuration and rollback
+- [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md): historical development record (not current)
+- [PLAN.md](PLAN.md): the detailed development plan and phase log (in Portuguese)
