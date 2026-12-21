@@ -288,7 +288,7 @@ account deletion. The ordered list is in [PLAN.md](../PLAN.md), Phase 13.
 
 ## 13. V20 release: backup, deployment and rollback
 
-### What has been confirmed (2026-12-19)
+### What has been confirmed (2026-12-19 and 2026-12-21)
 
 - **Backup and restore.** The owner took a custom-format dump of production (PostgreSQL 18.7, 19 tables with data) and
   restored it into an isolated local cluster. Restoring with **PostgreSQL 18.1 failed** on a `pg_attver` compatibility
@@ -300,6 +300,18 @@ account deletion. The ordered list is in [PLAN.md](../PLAN.md), Phase 13.
 - **V20 and rollback, on synthetic data:** V20 applies through the application; the previous image's jar starts on the
   V20 schema (Flyway warns that the schema is newer than its latest migration, and continues), serves requests and
   deletes trips that have outbox rows. No down migration is needed.
+- **V20 and rollback, on the restored production backup (2026-12-21, run by the owner, 56 passed, 0 failed):** PostgreSQL
+  18.7 on an isolated loopback cluster; backup SHA-256 verified; restored with ownership and ACLs; V19 to V20 applied by
+  the application's own Flyway configuration; existing rows and history preserved; all 11 new constraints and 8 indexes
+  present; runtime permissions verified before and after V20 without re-running the grants; unauthorised DDL and access
+  to `flyway_schema_history` refused; no queued emails and no email budget used. The application files extracted from the
+  previous GHCR image then started on the V20 schema, changed nothing, and the new version rolled forward cleanly. The
+  original restored baseline was unchanged.
+- **What that rehearsal is not.** It is distinct from the synthetic rehearsal (generated users and trips, with traffic) and
+  from the old revision's 5476 regression tests (code against the V20 schema, no production data). The production backup
+  holds **three users and no trips**, so no real trip, invitation or outbox row was exercised, and on this copy the old
+  version was only started and health-checked. Only the application files of the previous image ran, **not the full
+  previous container**.
 
 The previous image is `ghcr.io/diogoguerra03/tripsync-backend@sha256:973390c7c7ffbae4a707e4f8780d921dbf0dc4ac721c3de23273754d7ea463dd`
 (tag `0.0.1-c2023d2799ca`, revision `c2023d2`). Northflank is configured by tag, so which digest is actually running
@@ -307,7 +319,8 @@ has not been independently verified.
 
 ### Sequence
 
-1. Run the rehearsal on the restored copy and require zero failures.
+1. ~~Run the rehearsal on the restored copy and require zero failures.~~ Done on 2026-12-21 (56/56). Drop the copy
+   `tripsync_rehearsal_v20` and its roles when reviewed; repeat the rehearsal if the backup or the migrations change.
 2. In Northflank, set the running service to the **digest** above (not the tag), and confirm it is healthy. This
    fixes the rollback target before anything changes. Keep it noted outside the repository too.
 3. Publish the new image ([CI-CD.md](CI-CD.md) section 4) and note its digest.
@@ -331,7 +344,19 @@ has not been independently verified.
 4. The previous version cannot resend a username invitation (it answers 409) and sends no application email.
 5. **If email had already been enabled:** unsent `PENDING` rows stay in `email_outbox` and are sent when the new version
    returns with email on, possibly long after the invitation. Review them before re-enabling. Invitations sent while
-   rolled back are never emailed.
+   rolled back are never emailed. Not reachable on the first deploy, which keeps email off.
+
+### Production-only checks that remain
+
+Not provable from a restored copy: the digest Northflank actually runs (pin it first); a fresh backup; `verify-privileges.sql`
+as `avnadmin` before and after, including role attributes, memberships, limits and database `CONNECT`; V20 on live Aiven,
+start-up and memory at 0.2 vCPU / 512 MB and the connection budget during the overlap; the previous image as a whole
+container; behaviour with real trips; email kept off, then live email checks; acceptance and human relevance acceptance.
+
+### Recommendation (2026-12-21)
+
+Publishing the image: **GO** (it changes nothing in production). Deploying: the rehearsal gate is cleared, but deploy only
+after the checks above; until then **NO-GO**.
 
 The restored dump is the last resort for data corruption only, into an empty database, with the writes since the backup
 lost.
