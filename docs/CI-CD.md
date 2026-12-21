@@ -1,10 +1,10 @@
 # CI/CD and repository security
 
-Status (2026-12-19): `CI` and the `linux/amd64` image validation pass on GitHub and pull request #1 is merged into
-`main` (`4ece93f`); the repository protections of section 7 are enabled. The first CodeQL and Dependabot results are under
-review ([SECURITY-REVIEW.md](SECURITY-REVIEW.md)) and **publication of the backend image is paused** until the owner has
-accepted it. Nothing has been published by this workflow or deployed. Phase 13 stays open until production deployment and
-manual acceptance are complete. Sections 12 to 14 are the history of the first runs.
+Status (2026-12-19): pull requests #1 and #5 are merged into `main` (`8c2b89e`); the repository protections of section 7
+are enabled; a backend image workflow run succeeded after a rerun. **No new image has been published or deployed**;
+publication and deployment wait for the owner's decision. The V20 rehearsal on the restored production backup passed on
+2026-12-21 (56 checks, 0 failed; the backup has three users and no trips); the remaining production-only checks are in
+[DEPLOYMENT.md](DEPLOYMENT.md) section 13. Phase 13 stays open. Sections 12 to 14 are the history of the first runs.
 
 Everything uses standard free GitHub-hosted Linux runners, the existing public GHCR package and no paid service. No workflow
 deploys, and none holds a Vercel, Northflank, Aiven, Supabase, Brevo or Cloudflare credential.
@@ -220,10 +220,18 @@ Procedure:
 8. Only then set `TRIPSYNC_EMAIL_ENABLED=true`, redeploy/restart, and run the checklist of [EMAIL.md](EMAIL.md) section 6.
 9. Monitor database connections (limit 20), memory, CPU and the outbox worker for a day.
 
+The full V20 release sequence, with the digest-pinned rollback target, is in [DEPLOYMENT.md](DEPLOYMENT.md) section 13.
+The rehearsal confirmed that V20 applies to the restored data and that the previous image's application files start on the
+V20 schema; it did not run the previous container or verify which digest Northflank runs, so step 1 above (record the
+running digest) stays mandatory.
+
 **Rollback.** _Application:_ set the service image back to the recorded previous reference (and `TRIPSYNC_EMAIL_ENABLED=false`).
 _Database:_ V20 only adds the outbox table and its indexes; the old image ignores it, so rolling the image back needs no
 database change. Do **not** drop the table or remove the Flyway history row to "undo" it: Flyway would refuse a re-deploy, and
 the additive table is harmless. Restoring the dump is a last resort for data corruption, not for a bad image.
+
+A backend image workflow run that failed while downloading the Maven distribution through the wrapper succeeded on a
+rerun (owner report, 2026-12-19). Probably a transient download failure; the root cause was not established.
 
 ## 10. Cost
 
@@ -245,7 +253,7 @@ metered for public repositories, but a limit on concurrent jobs applies.
   after other sessions are revoked.
 - Brevo: IP blocking is disabled on purpose (dynamic Northflank egress IPs); open/click tracking could not be fully turned off
   in the current dashboard, so do not claim it is disabled.
-- Production: V20 verification, live email delivery and acceptance, real-device Change password, Phase 13 acceptance and
+- Production: V20 on live PostgreSQL (the restored-data rehearsal passed locally, 2026-12-21), live email delivery and acceptance, real-device Change password, Phase 13 acceptance and
   human-relevance acceptance remain open.
 
 ## 12. First remote run (pull request #1, 2026-12-18): findings and corrections

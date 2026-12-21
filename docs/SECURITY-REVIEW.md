@@ -73,3 +73,23 @@ move to the patched majors, or earlier if any tool starts taking patterns from o
 
 `cd frontend && pnpm audit` (expected: the five moderate advisories above, no low, high or critical). Alerts close only
 when GitHub rescans `main`.
+
+## After the merge (PR #5, `8c2b89e`)
+
+The owner confirmed that Dependabot closed five findings and that five Moderate tooling findings remain open; none has
+been dismissed. The assumptions behind CodeQL #2 were re-checked on `8c2b89e`: the backend still sets and reads no
+cookie, creates no session and accepts no token outside the `Authorization` header. Whether CodeQL #1 shows as closed,
+and the owner's decision on #2, have not been recorded here.
+
+## After the restored-data rehearsal (2026-12-21)
+
+The V20 rehearsal on the restored production backup (isolated PostgreSQL 18.7, loopback only, no outbound connection)
+passed 56 of 56 checks. Security-relevant results: the runtime role keeps DML on the two new tables and is refused
+`CREATE TABLE`, `CREATE SCHEMA`, `CREATE TEMP TABLE`, `ALTER`, `DROP`, `TRUNCATE`, `CREATE INDEX` and any read of
+`flyway_schema_history`, before and after V20, without re-running the grants. Statement logging was off, and no rehearsal
+output contains rows, passwords or tokens. The rehearsal left a second copy of the backup's personal data (three users) in
+the isolated cluster; the owner should drop `tripsync_rehearsal_v20` and its two roles after review.
+
+The five Moderate `glob`/`minimatch` findings remain **open**, with the justification given above (development tooling, no
+pattern taken from outside the repository). No alert has been or will be dismissed automatically. Role attributes,
+memberships and database-level grants cannot be seen in a dump and still need `verify-privileges.sql` on Aiven.
