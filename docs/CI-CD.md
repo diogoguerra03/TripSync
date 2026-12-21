@@ -295,6 +295,12 @@ itself (event-driven, no sleep, no polling, no retry) before fake time advances.
 the per-request deadline (`limited()`, the hanging exchange, the token-refresh update). Verified: 30 of 30 consecutive runs of the
 file pass (both Jest projects), then the full suite with the CI command (181 suites, 4298 tests).
 
+### Intermittent failure in the Phase 14.1 pull request (2026-12-21): deferred
+
+`passwordRecoveryClient.test.ts` failed once in the frontend job of PR #7; re-running the failed job passed. The cause was not
+investigated and the test was not changed, so the fix above should not be assumed to have removed every timing sensitivity in
+that file. Tracked as a deferred test-reliability issue (see [PLAN.md](../PLAN.md), Phase 14). No application code is involved.
+
 ## 13. Still to be verified by the next run (owner)
 
 The corrected pnpm cache (cold and restored), the new export checks, the layer scan on the real image (including that the two

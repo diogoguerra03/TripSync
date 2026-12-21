@@ -51,46 +51,15 @@ app; native was only tested manually in Expo Go during development); native maps
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    user(["Browser"])
+![TripSync system architecture: users reach a static Expo web app on Vercel, which calls a Spring Boot API container on Northflank over HTTPS REST and SSE; the API uses PostgreSQL 18 on Aiven over verified TLS, validates Supabase JWTs, sends invitations through Brevo and queries Geoapify; Cloudflare Turnstile protects sign-in.](docs/assets/architecture/system-architecture.svg)
 
-    subgraph runtime["Runtime"]
-        fe["Vercel<br/>static Expo web export"]
-        sb["Supabase Auth<br/>JWT + Google OAuth"]
-        api["Northflank<br/>Spring Boot container<br/>Java 21"]
-        db[("Aiven PostgreSQL 18<br/>TLS verify-full")]
-    end
-
-    subgraph ext["External providers"]
-        map["OpenFreeMap tiles"]
-        geo["Geoapify<br/>places, routes"]
-        uns["Unsplash covers"]
-        brevo["Brevo<br/>invitation email"]
-    end
-
-    user -->|loads app| fe
-    user -->|sign in| sb
-    user -->|"HTTPS REST + SSE<br/>Bearer JWT"| api
-    user -->|"map tiles"| map
-    api -->|"validate JWT via JWKS"| sb
-    api -->|"JDBC, TLS"| db
-    api -.->|"if key configured"| geo
-    api -.->|"if key configured"| uns
-    api -.->|"outbox worker, if enabled"| brevo
-
-    subgraph deploy["Delivery (not runtime traffic)"]
-        gh["GitHub monorepo"]
-        ghcr["GitHub Container Registry<br/>backend image, immutable tags"]
-    end
-
-    gh ==>|"push: automatic build"| fe
-    gh -.->|"manual, after CI: build, scan, publish"| ghcr
-    ghcr -.->|"manual deploy of a pinned digest"| api
-```
-
-Solid lines are runtime traffic; dotted lines need a provider key or a setting. This Mermaid diagram stays until replacement diagrams (system architecture, backend architecture, email outbox, CI/CD pipeline), drawn as editable Draw.io sources with SVG exports, are ready in Phase 14.2; more detailed ones will live in the technical documentation. Full description:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The browser loads a static Expo web export from Vercel, signs in with Supabase Auth (email/password or Google, behind a
+Cloudflare Turnstile challenge) and then talks to the Spring Boot API directly with a bearer JWT over HTTPS REST and one
+SSE stream. The API validates tokens against Supabase's public keys, reads and writes PostgreSQL 18 on Aiven over
+`verify-full` TLS with a restricted role, and calls Geoapify and Brevo only when configured. Frontend and backend deploy
+independently on separate origins, which costs a CORS configuration but keeps each on a free plan. The diagram shows
+selected production integrations only; Unsplash, OpenFreeMap tiles and Wikidata, AI and native clients are not drawn.
+Editable source and the other diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#architecture-diagrams).
 
 **Why these choices**
 
@@ -103,6 +72,14 @@ Solid lines are runtime traffic; dotted lines need a provider key or a setting. 
 ## Engineering highlights
 
 Each item below is implemented in this repository and covered by tests; the linked documents say where.
+
+![Backend architecture: requests pass a Spring Security filter chain with ES256 JWT validation, then REST controllers with validation, application services that use TripAccess, transactions, trip-row locks, version checks and idempotency, then repositories to PostgreSQL; SSE notifications fire after commit and an email worker claims outbox rows asynchronously.](docs/assets/architecture/backend-architecture.svg)
+
+A request passes the default-deny security filter chain, then thin REST controllers that validate input, then application
+services, which are the only place that decides authorization (`TripAccess`), opens transactions, takes trip-row locks,
+compares versions and applies idempotency keys. Repositories do the SQL. Two things leave the request path on purpose:
+SSE change notifications, registered to fire after commit, and email, written to an outbox in the same transaction and
+sent later by a worker. The diagram is a logical view, not a package dependency graph.
 
 **Authorization in one place.** `TripAccess` is the only authorization rule; controllers never decide. The role is read
 from `trip_members` on every call and never cached, so removing a member takes effect on the next request. A non-member
@@ -136,6 +113,13 @@ Only failures that provably sent nothing are retried; anything ambiguous becomes
 automatically. The `ACCEPTED` status means the provider returned 2xx, not that the email was delivered, and the project
 does not claim exactly-once delivery.
 
+![Transactional email outbox sequence: the invitation request writes the invitation and the email intent in one database transaction; a separate worker claims the pending row with SKIP LOCKED and a lease, checks the daily budget, calls Brevo with no transaction open, and persists the outcome as ACCEPTED, PENDING for retry, UNCERTAIN, FAILED or SKIPPED.](docs/assets/architecture/transactional-email-outbox.svg)
+
+The invitation and the email intent commit together, so a provider outage can never fail an invitation. The worker claims
+rows under a lease, reserves one unit of a persistent daily budget, and calls Brevo with no database transaction open.
+Retries are limited to failures known to have sent nothing (a connection that never opened, an explicit `429`); an
+ambiguous outcome becomes `UNCERTAIN` and is not retried automatically. The diagram shows a simplified email-enabled path.
+
 **Persistent email quotas and rate limiting.** A daily budget is reserved with one atomic
 `INSERT ... ON CONFLICT DO UPDATE ... WHERE used < limit` before each send, survives restarts and is shared between
 instances. Per-recipient and per-inviter daily limits sit on top of the existing per-invitation and per-trip limits.
@@ -165,6 +149,8 @@ the frontend checks and exports. Image publication is a deliberate manual step t
 file from the CI run is smoke-tested, scanned with Trivy (fixed critical vulnerabilities block publication), given an
 SBOM, pushed under an immutable tag and given a provenance attestation. Actions are pinned by commit SHA. Production runs
 a pinned image digest, not a tag.
+
+The pipeline is drawn in [CI/CD and deployment](#cicd-and-deployment) below.
 
 **Backup, restore and rollback.** A production dump was restored into an isolated cluster and the V20 migration and a
 rollback to the previous image's application files were rehearsed on it before deployment. Rollback needs no down
@@ -207,6 +193,14 @@ treated as proof that the application is secure, and no alert has been dismissed
 | Authentication | Supabase                                                                 |
 | Registry       | GitHub Container Registry                                                |
 
+![CI/CD pipeline: pull requests run full CI against a protected main branch; Vercel deploys the frontend automatically from main; a manual workflow run on main repeats full CI, builds and validates the backend image once, scans it with Trivy, publishes it to GHCR with an SBOM and provenance attestation, and the owner then deploys the pinned digest to Northflank by hand, with rollback to a known prior digest.](docs/assets/architecture/cicd-pipeline.svg)
+
+Pull requests run the full CI; `main` is protected and requires those checks. The frontend deploys automatically from
+`main` through Vercel. The backend does not: a manual workflow run repeats the full CI for the selected commit, builds the
+image once, smoke-tests and scans it (a fixable critical finding blocks publication), and publishes it to GHCR. Rolling it
+out to Northflank is a separate manual step by digest. CodeQL and Dependabot run independently and are not part of that
+gate.
+
 Backend deployment is manual by design: publish the validated image, record its digest, back up, check privileges,
 deploy the digest, check again. The full procedure and rollback are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and
 [docs/CI-CD.md](docs/CI-CD.md). The recurring-cost target is zero, and that shaped the design: a measured JVM budget, a
@@ -248,7 +242,7 @@ cd frontend && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 - **Product.** Native apps and native maps are not validated; the place and routing providers' terms need review before any public launch; account deletion and a privacy policy do not exist yet; some acceptance scenarios were never verified (listed in the closure report).
 - **Licence.** No open-source licence has been chosen yet, so by default all rights are reserved.
 
-Roadmap: the remaining portfolio work (architecture diagrams, screenshots, a demonstration video) is tracked in
+Roadmap: the remaining portfolio work (screenshots, a demonstration video, CV and interview material) is tracked in
 [PLAN.md](PLAN.md) as Phase 14. No new features are planned while the project is feature-frozen.
 
 ## Documentation

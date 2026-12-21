@@ -4,6 +4,23 @@ This document describes the system as implemented and deployed. Where something 
 production, it says so. The feature-by-feature record is [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md); the deployment procedure is
 [DEPLOYMENT.md](DEPLOYMENT.md).
 
+## Architecture diagrams
+
+Four approved diagrams, each an SVG export with its editable [Draw.io](https://www.drawio.com/) source, in
+[assets/architecture/](assets/architecture/). Edit the `.drawio` file and re-export the SVG; do not edit the SVG by hand.
+
+| Diagram | SVG | Editable source | Shows |
+| --- | --- | --- | --- |
+| System architecture | [svg](assets/architecture/system-architecture.svg) | [drawio](assets/architecture/system-architecture.drawio) | Production topology and selected integrations |
+| Backend architecture | [svg](assets/architecture/backend-architecture.svg) | [drawio](assets/architecture/backend-architecture.drawio) | Request path, services, persistence, SSE and the email worker (logical view) |
+| Transactional email outbox | [svg](assets/architecture/transactional-email-outbox.svg) | [drawio](assets/architecture/transactional-email-outbox.drawio) | Atomic write, lease-based claim, outcomes and retry boundaries (simplified, not exactly-once) |
+| CI/CD pipeline | [svg](assets/architecture/cicd-pipeline.svg) | [drawio](assets/architecture/cicd-pipeline.drawio) | Pull request CI, manual image publication and deployment, automatic frontend deployment |
+
+The Mermaid diagrams below are kept because they carry detail the SVGs omit (OpenFreeMap, Unsplash and Wikidata in
+section 1, the domain model, the authentication sequence, the smart-planning flow). Further diagrams (authentication and
+authorization, concurrent editing and SSE, idempotency and cancellation, entity-relationship, database roles, migration and
+rollback) are optional future documentation, not planned work.
+
 ## 1. System overview
 
 ```mermaid
