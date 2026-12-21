@@ -269,7 +269,7 @@ Offline quality gates for candidates (including a pending human relevance review
 - Single backend instance; every deploy or crash is a visible outage of roughly 45 s. Real-time state and provider
   limits are per instance.
 - No per-IP rate limiting in front of the API; unauthenticated flooding of a 0.2 vCPU instance is cheap.
-- No Content-Security-Policy; no automated backups or tested restore; no backend CD; no production load test.
+- No Content-Security-Policy; no independent off-site backups (Aiven's managed backups exist but were not restored; one manual backup was restored); no backend CD; no production load test.
 - Provider spend is limited by in-memory counters only. Geoapify and Unsplash terms need review before public release
   ([PLAN.md](../PLAN.md) section 15).
 - Invitation emails work in production (one end-to-end delivery confirmed by the owner, 2026-12-21; see

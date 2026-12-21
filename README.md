@@ -89,8 +89,7 @@ flowchart LR
     ghcr -.->|"manual deploy of a pinned digest"| api
 ```
 
-Solid lines are runtime traffic; dotted lines need a provider key or a setting. Detailed diagrams of the main flows
-(authorization, SSE, the email outbox, deployment) are planned for Phase 14.2. Full description:
+Solid lines are runtime traffic; dotted lines need a provider key or a setting. This Mermaid diagram stays until replacement diagrams (system architecture, backend architecture, email outbox, CI/CD pipeline), drawn as editable Draw.io sources with SVG exports, are ready in Phase 14.2; more detailed ones will live in the technical documentation. Full description:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **Why these choices**
@@ -129,7 +128,7 @@ explicit that this is not guaranteed to be the fewest possible payments.
 can never be told about uncommitted data, and creating one outside a transaction fails fast. Streams are bounded (per
 user and in total), each has one writer so a slow client blocks only itself, send a 20 s heartbeat, and close when
 access ends, the token expires or the server shuts down. Delivery is best effort by design: clients re-read after every
-`ready`.
+`ready`. The owner manually confirmed live updates between authenticated browser sessions in production; this is manual acceptance evidence, not an automated or independently reproduced result.
 
 **Transactional email outbox.** The invitation, its send event and the outbox row are written in one transaction; a
 single worker claims rows with `FOR UPDATE SKIP LOCKED` and calls the provider with no database connection held.
@@ -241,7 +240,7 @@ cd frontend && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ## Known limitations
 
 - **Scale and availability.** One backend instance on a shared 0.2 vCPU; a deploy or crash is a visible outage of about 45 s. SSE state and provider limits are per instance. There is no high-availability design and no load test. Resource observations in production (about 360 MiB of memory, six database connections) come from a short period of light traffic and say nothing about long-term stability or scale.
-- **Operations.** No automated backups (a manual backup and restore were verified), no monitoring or alerting, no backend continuous deployment, and the free database can be suspended by its provider.
+- **Operations.** Aiven's managed backups exist (owner saw a latest backup about 23 hours old and an oldest about five days old), but there is no independent off-site backup procedure; only a manual backup and restore were verified, and the managed backups were never restored. Northflank and Aiven dashboards give provider monitoring (reviewed manually by the owner), but there is no external uptime monitoring, application-level observability or automated alerting. There is no backend continuous deployment, and the free database can be suspended by its provider.
 - **Abuse protection.** No per-IP rate limiting in front of the API, no Content-Security-Policy, and provider spend is limited only by in-memory counters that reset on restart.
 - **Authentication.** Cloudflare Turnstile is web-only; rejection of an invalid token still needs a controlled check. Supabase "Require current password" is off until its interaction with password recovery is verified. Access tokens stay valid until expiry (one hour) after other sessions are revoked.
 - **Email.** `ACCEPTED` is provider acceptance, not delivery, and no delivery webhook is consumed. Email tracking could not be fully disabled in the provider dashboard.

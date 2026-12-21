@@ -46,6 +46,16 @@ This is a single successful path, run once. It shows the pipeline works; it is n
 reliability. TripSync itself records `ACCEPTED` (provider acceptance), not delivery: the delivery confirmation came from
 the provider's dashboard and the recipient, because no webhook is consumed.
 
+### Manual acceptance evidence (owner-confirmed, not independently reproduced)
+
+| Evidence | Result |
+| --- | --- |
+| Aiven managed backups | Present in the dashboard: latest about 23 hours old, oldest about five days old. Never restored by this project. |
+| Provider monitoring | Northflank and Aiven dashboards reviewed manually for CPU, memory, disk, health probes, container restarts and PostgreSQL connections |
+| Real-time collaboration (SSE) | Tested manually between authenticated browser sessions in production |
+
+These are manual observations, not automated tests or reproducible measurements.
+
 ### Resource observations (production, short period, light traffic)
 
 | Observation | Value |
@@ -65,7 +75,7 @@ capacity or scalability. For comparison, the earlier CI-runner start-up measurem
 Phase 13 is closed for the portfolio release on the basis of section 1. The following were **not** shown and are not
 claimed: high availability, zero-downtime deployment (a deploy is an outage of about 45 s), scalability, exactly-once or
 guaranteed email delivery, production-grade security, absence of vulnerabilities, long-term stability, a load test, an
-automated backup schedule, or acceptance by users other than the owner.
+independent off-site backups, external uptime monitoring or automated alerting, or acceptance by users other than the owner.
 
 ## 3. Residual risks (open, not dismissed)
 
@@ -78,7 +88,8 @@ automated backup schedule, or acceptance by users other than the owner.
 | No Content-Security-Policy | Open |
 | Provider spend limited only by in-memory counters that reset on restart | Open |
 | Single instance; deploy or crash is a visible outage; the free database can be suspended | Open, inherent to the free plans |
-| No monitoring or alerting; no automated backups | Open. A manual backup and restore were verified. |
+| Backups: only provider-managed (Aiven) backups plus a manual backup; no independent automated off-site procedure | Open. The managed backups exist but have not been restored; a manual backup and restore were verified. |
+| Monitoring: provider dashboards only; no external uptime monitoring, application-level observability or automated alerting | Open |
 | Turnstile: rejection of a missing or invalid token not yet verified in a controlled check; native clients unsupported | Open |
 | Supabase "Require current password" disabled; access tokens valid up to one hour after other sessions are revoked | Open |
 | Brevo: IP blocking disabled on purpose (dynamic egress IPs); open and click tracking could not be fully disabled; no delivery webhook | Open |
@@ -92,7 +103,7 @@ automated backup schedule, or acceptance by users other than the owner.
 - Rollback was rehearsed, not performed in production.
 - Production verification of Unsplash covers, place search and routing is still pending (itinerary suggestions and map
   markers were confirmed by the owner's manual QA).
-- Long-lived SSE streams through the Northflank ingress (buffering, idle timeouts) were not verified in production.
+- SSE works between authenticated browser sessions in production (owner's manual test). Long-lived behaviour through the Northflank ingress (idle timeouts, reconnection over hours) and many concurrent streams were not verified.
 - Change password and the CAPTCHA on a physical device; any native (Android or iOS) behaviour beyond a manual Expo Go test.
 - Human relevance acceptance of the suggestion features: an AI-assisted pass did not close that gate.
 
