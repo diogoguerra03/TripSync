@@ -243,7 +243,8 @@ metered for public repositories, but a limit on concurrent jobs applies.
 
 ## 11. Remaining limitations and blockers
 
-- GHCR publication and the provenance attestation have never run.
+- Update 2026-12-21: GHCR publication has run (backend image from `e2300fa`, deployed by digest; see
+  [PHASE-13-CLOSURE.md](PHASE-13-CLOSURE.md)). The remaining open items are those listed below.
 - Five Moderate frontend tooling advisories are deferred and one CodeQL alert awaits the owner's decision
   ([SECURITY-REVIEW.md](SECURITY-REVIEW.md)).
 - Docker is not installed locally; start-up time and memory measured on a runner are not Northflank figures.

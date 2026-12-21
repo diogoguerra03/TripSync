@@ -281,9 +281,9 @@ objects that need it (default privileges normally cover them); check the health 
 **CI/CD** (`.github/workflows/`, [CI-CD.md](CI-CD.md)) passes on GitHub; image publication is manual and paused pending the
 [security review](SECURITY-REVIEW.md), and deploying the published digest to Northflank stays manual.
 
-**Pending operational work:** backups and a restore test,
+**Pending operational work:** an independent off-site backup procedure and a restore test of the provider-managed backups (Aiven's managed backups exist; owner-confirmed 2026-12-21),
 per-IP rate limiting in front of the API, a Content-Security-Policy (report-only trial first), persistent provider-cost
-accounting, monitoring and alerting, production verification of Geoapify and Unsplash features, and a privacy policy with
+accounting, external uptime monitoring and automated alerting (provider dashboards exist), production verification of Geoapify and Unsplash features, and a privacy policy with
 account deletion. The ordered list is in [PLAN.md](../PLAN.md), Phase 13.
 
 ## 13. V20 release: backup, deployment and rollback
@@ -353,7 +353,13 @@ as `avnadmin` before and after, including role attributes, memberships, limits a
 start-up and memory at 0.2 vCPU / 512 MB and the connection budget during the overlap; the previous image as a whole
 container; behaviour with real trips; email kept off, then live email checks; acceptance and human relevance acceptance.
 
-### Recommendation (2026-12-21)
+### Outcome (2026-12-21)
+
+The release was published, deployed by digest and checked in production by the owner; the evidence, its limits and the residual
+risks are in [PHASE-13-CLOSURE.md](PHASE-13-CLOSURE.md). The recommendation below is the one given before the deployment and is
+kept as a record.
+
+### Recommendation (2026-12-21, before deployment)
 
 Publishing the image: **GO** (it changes nothing in production). Deploying: the rehearsal gate is cleared, but deploy only
 after the checks above; until then **NO-GO**.
